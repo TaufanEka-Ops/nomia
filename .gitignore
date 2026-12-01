@@ -1,0 +1,16 @@
+# Clean-Room isolation: never track harvested ERPNext reference artifacts
+/erpnext-harvest/
+
+# Build & dependencies
+/target/
+**/node_modules/
+apps/desktop/dist/
+apps/desktop/src-tauri/target/
+
+# Generated runtime/build caches & local env
+.env
+.env.*
+*.log
+*.tmp
+.DS_Store
+.directory
