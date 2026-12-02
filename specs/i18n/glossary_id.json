@@ -1,0 +1,645 @@
+{
+  "version": "1.0",
+  "total_terms": 71,
+  "terms": [
+    {
+      "glossary_key": "tax",
+      "istilah_en": "Tax",
+      "label_id": "Pajak",
+      "kategori": "Akuntansi & Pajak",
+      "hint_awam": "Pungutan resmi negara atas transaksi jual-beli atau penghasilan usaha (misalnya PPN 11%/12% atau PPh).",
+      "contoh_umkm": "Penjualan barang Rp10.000.000 dikenakan PPN sesuai ketentuan pajak usaha.",
+      "posisi_default": "Tooltip (?) + Helper Field Pajak"
+    },
+    {
+      "glossary_key": "invoice",
+      "istilah_en": "Invoice",
+      "label_id": "Faktur / Tagihan",
+      "kategori": "Penjualan & Pembelian",
+      "hint_awam": "Bukti tagihan resmi atas barang yang dijual atau jasa yang diberikan, menjadi dasar pencatatan utang/piutang.",
+      "contoh_umkm": "Tagihan bernomor resmi yang dikirim ke toko rekanan setelah pengiriman barang.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "sales_invoice",
+      "istilah_en": "Sales Invoice",
+      "label_id": "Faktur Penjualan",
+      "kategori": "Penjualan & Akuntansi",
+      "hint_awam": "Tagihan resmi yang kita kirim ke pelanggan setelah menjual barang/jasa; otomatis menambah catatan omzet dan piutang.",
+      "contoh_umkm": "Mengirim faktur penjualan untuk 20 dus keripik ke distributor.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "purchase_invoice",
+      "istilah_en": "Purchase Invoice",
+      "label_id": "Faktur Pembelian",
+      "kategori": "Pembelian & Akuntansi",
+      "hint_awam": "Tagihan resmi yang kita terima dari pemasok/supplier saat membeli bahan baku atau barang dagang; mencatat utang usaha.",
+      "contoh_umkm": "Mencatat tagihan masuk dari supplier tepung terigu jatuh tempo 30 hari.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "proforma_invoice",
+      "istilah_en": "Proforma Invoice",
+      "label_id": "Faktur Sementara (Proforma)",
+      "kategori": "Penjualan",
+      "hint_awam": "Perkiraan tagihan awal sebelum barang dikirim atau transaksi final (belum masuk pembukuan maupun faktur pajak resmi).",
+      "contoh_umkm": "Mengirim perkiraan tagihan ke pembeli agar dapat memproses uang muka.",
+      "posisi_default": "Tooltip (?) + Inline Helper"
+    },
+    {
+      "glossary_key": "tax_invoice",
+      "istilah_en": "Tax Invoice",
+      "label_id": "Faktur Pajak",
+      "kategori": "Pajak Indonesia",
+      "hint_awam": "Bukti pungutan PPN resmi untuk dilaporkan ke Direktorat Jenderal Pajak (DJP) melalui sistem CoreTax.",
+      "contoh_umkm": "Faktur pajak keluaran yang diterbitkan saat usaha PKP menjual barang kena PPN.",
+      "posisi_default": "Tooltip (?) + Inline Helper"
+    },
+    {
+      "glossary_key": "credit_note",
+      "istilah_en": "Credit Note",
+      "label_id": "Nota Kredit (Retur Penjualan)",
+      "kategori": "Penjualan & Akuntansi",
+      "hint_awam": "Dokumen pengurang tagihan ke pelanggan jika ada barang dikembalikan (retur) atau potongan harga setelah faktur terbit.",
+      "contoh_umkm": "Pelanggan mengembalikan 2 unit barang rusak, sehingga piutangnya dipotong lewat Nota Kredit.",
+      "posisi_default": "Tooltip (?) + Inline Helper"
+    },
+    {
+      "glossary_key": "debit_note",
+      "istilah_en": "Debit Note",
+      "label_id": "Nota Debit (Retur Pembelian)",
+      "kategori": "Pembelian & Akuntansi",
+      "hint_awam": "Dokumen pengurang utang kita ke pemasok jika kita mengembalikan barang cacat atau ada koreksi harga beli.",
+      "contoh_umkm": "Mengembalikan 5 karung bahan cacat ke pemasok untuk mengurangi utang pembelian.",
+      "posisi_default": "Tooltip (?) + Inline Helper"
+    },
+    {
+      "glossary_key": "general_ledger",
+      "istilah_en": "General Ledger",
+      "label_id": "Buku Besar",
+      "kategori": "Akuntansi",
+      "hint_awam": "Catatan lengkap seluruh keluar-masuk uang dan nilai transaksi pada setiap akun dari awal sampai akhir periode.",
+      "contoh_umkm": "Melihat seluruh mutasi akun Kas Kecil dan Bank BCA selama bulan berjalan.",
+      "posisi_default": "Tooltip (?) + Subjudul Laporan"
+    },
+    {
+      "glossary_key": "trial_balance",
+      "istilah_en": "Trial Balance",
+      "label_id": "Neraca Saldo",
+      "kategori": "Akuntansi",
+      "hint_awam": "Ringkasan saldo seluruh akun (Debit dan Kredit) pada periode tertentu untuk memastikan pembukuan seimbang.",
+      "contoh_umkm": "Memeriksa total saldo Debit sama persis dengan Kredit sebelum tutup buku bulanan.",
+      "posisi_default": "Tooltip (?) + Subjudul Laporan"
+    },
+    {
+      "glossary_key": "balance_sheet",
+      "istilah_en": "Balance Sheet",
+      "label_id": "Neraca Keuangan",
+      "kategori": "Akuntansi",
+      "hint_awam": "Laporan yang menunjukkan posisi kekayaan usaha (Aset), total kewajiban (Utang), dan Modal pemilik pada tanggal tertentu.",
+      "contoh_umkm": "Mengetahui jumlah kas, stok barang, aset mesin, dan sisa utang di akhir tahun.",
+      "posisi_default": "Tooltip (?) + Subjudul Laporan"
+    },
+    {
+      "glossary_key": "profit_and_loss",
+      "istilah_en": "Profit and Loss",
+      "label_id": "Laporan Laba Rugi",
+      "kategori": "Akuntansi",
+      "hint_awam": "Laporan yang menunjukkan total pendapatan penjualan dikurangi biaya-biaya sehingga terlihat usaha untung atau rugi.",
+      "contoh_umkm": "Membandingkan omzet bulan ini dengan total HPP, gaji, dan biaya listrik.",
+      "posisi_default": "Tooltip (?) + Subjudul Laporan"
+    },
+    {
+      "glossary_key": "cash_flow",
+      "istilah_en": "Cash Flow",
+      "label_id": "Laporan Arus Kas",
+      "kategori": "Akuntansi",
+      "hint_awam": "Laporan aliran uang tunai dan bank yang benar-benar masuk dan keluar dari operasional, investasi, dan pendanaan usaha.",
+      "contoh_umkm": "Melacak kenapa laba tinggi tetapi uang kas menipis karena piutang belum tertagih.",
+      "posisi_default": "Tooltip (?) + Subjudul Laporan"
+    },
+    {
+      "glossary_key": "accounts_receivable",
+      "istilah_en": "Accounts Receivable",
+      "label_id": "Piutang Usaha",
+      "kategori": "Akuntansi & Penjualan",
+      "hint_awam": "Daftar uang yang masih harus dibayar oleh pelanggan kepada kita (tagihan penjualan yang belum lunas).",
+      "contoh_umkm": "Menagih toko langganan yang jatuh tempo pembayaran minggu ini.",
+      "posisi_default": "Tooltip (?) + Subjudul Laporan"
+    },
+    {
+      "glossary_key": "accounts_payable",
+      "istilah_en": "Accounts Payable",
+      "label_id": "Utang Usaha",
+      "kategori": "Akuntansi & Pembelian",
+      "hint_awam": "Daftar uang yang masih harus kita bayarkan kepada pemasok/supplier (tagihan pembelian yang belum kita lunasi).",
+      "contoh_umkm": "Menjadwalkan transfer pelunasan ke supplier kemasan sebelum jatuh tempo.",
+      "posisi_default": "Tooltip (?) + Subjudul Laporan"
+    },
+    {
+      "glossary_key": "cogs",
+      "istilah_en": "Cost of Goods Sold (COGS)",
+      "label_id": "Harga Pokok Penjualan (HPP)",
+      "kategori": "Akuntansi & Manufaktur",
+      "hint_awam": "Total biaya modal langsung untuk membeli atau memproduksi barang yang terjual (bahan baku + ongkos produksi).",
+      "contoh_umkm": "Modal Rp35.000 untuk memproduksi 1 baju sebelum dijual seharga Rp75.000.",
+      "posisi_default": "Tooltip (?) + Inline Helper"
+    },
+    {
+      "glossary_key": "journal_entry",
+      "istilah_en": "Journal Entry",
+      "label_id": "Jurnal Umum",
+      "kategori": "Akuntansi",
+      "hint_awam": "Pencatatan transaksi keuangan manual langsung ke akun Debit dan Kredit (misalnya bayar listrik, setor modal, atau koreksi).",
+      "contoh_umkm": "Mencatat biaya listrik pabrik bulanan Rp1.500.000 dari Kas Bank.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "payment_entry",
+      "istilah_en": "Payment Entry",
+      "label_id": "Bukti Pembayaran",
+      "kategori": "Kas & Bank",
+      "hint_awam": "Pencatatan uang masuk dari pelunasan pelanggan atau uang keluar untuk membayar tagihan pemasok.",
+      "contoh_umkm": "Mencatat transfer masuk Rp5.000.000 untuk melunasi Faktur Penjualan INV-1135.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "bank_reconciliation",
+      "istilah_en": "Bank Reconciliation",
+      "label_id": "Rekonsiliasi Bank",
+      "kategori": "Kas & Bank",
+      "hint_awam": "Proses mencocokkan catatan transaksi bank di Countimo dengan mutasi rekening koran bank asli agar tidak ada selisih.",
+      "contoh_umkm": "Mencocokkan mutasi rekening koran BCA akhir bulan dengan bukti pembayaran di sistem.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "fiscal_year",
+      "istilah_en": "Fiscal Year",
+      "label_id": "Tahun Buku (Tahun Fiskal)",
+      "kategori": "Akuntansi & Setup",
+      "hint_awam": "Rentang waktu 12 bulan untuk menghitung laporan keuangan dan pajak tahunan perusahaan (umumnya 1 Jan – 31 Des).",
+      "contoh_umkm": "Tahun buku 2026 dari 01-01-2026 sampai 31-12-2026.",
+      "posisi_default": "Tooltip (?) + Inline Helper"
+    },
+    {
+      "glossary_key": "cost_center",
+      "istilah_en": "Cost Center",
+      "label_id": "Pusat Biaya",
+      "kategori": "Akuntansi",
+      "hint_awam": "Unit, cabang, atau divisi (mis. Pabrik A, Toko B) yang dipakai untuk melacak biaya dan menghitung untung-rugi per bagian.",
+      "contoh_umkm": "Memisahkan laba-rugi antara Cabang Toko Bandung dan Workshop Produksi.",
+      "posisi_default": "Tooltip (?) + Inline Helper"
+    },
+    {
+      "glossary_key": "budget",
+      "istilah_en": "Budget",
+      "label_id": "Anggaran",
+      "kategori": "Akuntansi",
+      "hint_awam": "Batas rencana pengeluaran biaya per divisi/akun dalam satu periode agar pengeluaran usaha tetap terkontrol.",
+      "contoh_umkm": "Batas anggaran biaya promosi maksimal Rp3.000.000 per bulan.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "depreciation",
+      "istilah_en": "Depreciation",
+      "label_id": "Penyusutan Aset",
+      "kategori": "Aset Tetap",
+      "hint_awam": "Penurunan nilai mesin, kendaraan, atau peralatan secara bertahap tiap bulan karena pemakaian dan umur ekonomis.",
+      "contoh_umkm": "Mesin jahit Rp12.000.000 disusutkan Rp250.000 tiap bulan selama 4 tahun.",
+      "posisi_default": "Tooltip (?) + Inline Helper"
+    },
+    {
+      "glossary_key": "quotation",
+      "istilah_en": "Quotation",
+      "label_id": "Penawaran Penjualan",
+      "kategori": "Penjualan",
+      "hint_awam": "Surat penawaran harga resmi ke calon pelanggan sebelum mereka sepakat memesan barang/jasa.",
+      "contoh_umkm": "Mengirim rincian harga paket seragam kerja ke calon klien kantor.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "sales_order",
+      "istilah_en": "Sales Order",
+      "label_id": "Pesanan Penjualan",
+      "kategori": "Penjualan",
+      "hint_awam": "Konfirmasi pesanan resmi dari pelanggan yang menjadi dasar tim gudang mengirim barang atau tim pabrik mulai produksi.",
+      "contoh_umkm": "Pesanan 100 unit meja kayu yang sudah disetujui pembeli untuk diproduksi.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "delivery_note",
+      "istilah_en": "Delivery Note",
+      "label_id": "Surat Jalan",
+      "kategori": "Persediaan & Penjualan",
+      "hint_awam": "Bukti fisik pengiriman barang keluar dari gudang ke pelanggan; otomatis mengurangi jumlah stok barang di gudang.",
+      "contoh_umkm": "Surat jalan yang dibawa sopir saat mengirim barang ke alamat pembeli.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "purchase_order",
+      "istilah_en": "Purchase Order",
+      "label_id": "Pesanan Pembelian",
+      "kategori": "Pembelian",
+      "hint_awam": "Surat pesanan resmi dari perusahaan kita ke pemasok berisi rincian barang, jumlah, dan harga beli yang disepakati.",
+      "contoh_umkm": "PO pembelian 200 lembar kayu lapis kepada supplier material.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "purchase_receipt",
+      "istilah_en": "Purchase Receipt",
+      "label_id": "Penerimaan Barang",
+      "kategori": "Persediaan & Pembelian",
+      "hint_awam": "Bukti fisik barang dari pemasok sudah tiba dan diperiksa di gudang kita; otomatis menambah jumlah stok barang.",
+      "contoh_umkm": "Petugas gudang mengecek dan mencatat masuknya 200 lembar kayu sesuai PO.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "material_request",
+      "istilah_en": "Material Request",
+      "label_id": "Permintaan Material",
+      "kategori": "Persediaan & Pembelian",
+      "hint_awam": "Pengajuan kebutuhan barang/bahan baku dari staf gudang atau produksi ke bagian pembelian atau antar-gudang.",
+      "contoh_umkm": "Kepala produksi mengajukan permintaan 50 kg benang karena stok menipis.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "pick_list",
+      "istilah_en": "Pick List",
+      "label_id": "Daftar Pengambilan Barang",
+      "kategori": "Persediaan",
+      "hint_awam": "Daftar petunjuk bagi petugas gudang mengenai barang dan rak mana saja yang harus diambil untuk pesanan atau produksi.",
+      "contoh_umkm": "Daftar barang yang harus disiapkan staf gudang sebelum dikirim ke area packing.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "packing_slip",
+      "istilah_en": "Packing Slip",
+      "label_id": "Daftar Kemasan",
+      "kategori": "Persediaan",
+      "hint_awam": "Rincian isi paket/kardus yang ditempel pada kiriman agar penerima mudah mencocokkan jumlah barang per koli.",
+      "contoh_umkm": "Label isi Kardus #1 berisi 20 pcs kaos ukuran M dan 10 pcs ukuran L.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "stock_entry",
+      "istilah_en": "Stock Entry",
+      "label_id": "Mutasi Stok",
+      "kategori": "Persediaan & Manufaktur",
+      "hint_awam": "Pencatatan perpindahan barang di dalam perusahaan: pindah gudang, masuk bahan ke produksi, hasil produksi jadi, atau barang rusak.",
+      "contoh_umkm": "Memindahkan kain dari Gudang Bahan Baku ke Gudang Produksi.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "stock_reconciliation",
+      "istilah_en": "Stock Reconciliation",
+      "label_id": "Opname / Penyesuaian Stok",
+      "kategori": "Persediaan",
+      "hint_awam": "Penyesuaian data stok di sistem agar cocok dengan hasil hitung fisik barang nyata di gudang.",
+      "contoh_umkm": "Penghitungan stok fisik akhir bulan yang menemukan selisih 2 pcs barang.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "landed_cost_voucher",
+      "istilah_en": "Landed Cost Voucher",
+      "label_id": "Biaya Tambahan Pembelian",
+      "kategori": "Persediaan & Pembelian",
+      "hint_awam": "Pembagian biaya ongkir, asuransi, atau bea masuk ke harga pokok barang yang baru dibeli agar modal barang akurat.",
+      "contoh_umkm": "Membagi ongkos truk Rp500.000 secara merata ke modal 100 unit barang beli.",
+      "posisi_default": "Tooltip (?) + Inline Helper"
+    },
+    {
+      "glossary_key": "quality_inspection",
+      "istilah_en": "Quality Inspection",
+      "label_id": "Inspeksi Mutu",
+      "kategori": "Persediaan & Mutu",
+      "hint_awam": "Pemeriksaan kelayakan barang masuk, barang sedang diproduksi, atau barang jadi sebelum dikirim ke pelanggan.",
+      "contoh_umkm": "Memeriksa ukuran dan kerapian jahitan sebelum barang masuk Gudang Jadi.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "work_order",
+      "istilah_en": "Work Order",
+      "label_id": "Perintah Kerja Produksi",
+      "kategori": "Manufaktur",
+      "hint_awam": "Surat perintah resmi ke bagian pabrik/bengkel untuk memproduksi sejumlah barang jadi berdasarkan resep bahan baku (BOM).",
+      "contoh_umkm": "Perintah produksi 50 unit Meja Kayu Jati untuk pesanan minggu ini.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "production_plan",
+      "istilah_en": "Production Plan",
+      "label_id": "Rencana Produksi",
+      "kategori": "Manufaktur",
+      "hint_awam": "Perhitungan otomatis jumlah produk yang perlu dibuat dan bahan baku yang kurang berdasarkan seluruh pesanan pelanggan.",
+      "contoh_umkm": "Menggabungkan 5 pesanan pelanggan agar pembelian bahan baku sekalian sekaligus.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "workstation",
+      "istilah_en": "Workstation",
+      "label_id": "Stasiun Kerja / Mesin",
+      "kategori": "Manufaktur",
+      "hint_awam": "Lokasi mesin, meja kerja, atau lini produksi tempat pengerjaan berlangsung beserta tarif biaya listrik/tenaga kerjanya per jam.",
+      "contoh_umkm": "Mesin CNC #1 atau Meja Jahit Lini A dengan tarif operasional Rp45.000/jam.",
+      "posisi_default": "Tooltip (?) + Inline Helper"
+    },
+    {
+      "glossary_key": "operation",
+      "istilah_en": "Operation",
+      "label_id": "Tahap Operasi Produksi",
+      "kategori": "Manufaktur",
+      "hint_awam": "Langkah kerja spesifik dalam produksi (misalnya Pemotongan, Perakitan, Pengecatan, Pengepakan).",
+      "contoh_umkm": "Tahap Pemotongan Kayu diikuti tahap Perakitan dan Finishing.",
+      "posisi_default": "Tooltip (?) + Inline Helper"
+    },
+    {
+      "glossary_key": "scrap",
+      "istilah_en": "Scrap",
+      "label_id": "Sisa / Limbah Produksi",
+      "kategori": "Manufaktur",
+      "hint_awam": "Sisa bahan atau produk sampingan yang dihasilkan selama produksi dan masih bisa dijual atau dicatat nilainya.",
+      "contoh_umkm": "Potongan kain perca atau serbuk kayu yang dicatat terpisah dari bahan terpakai.",
+      "posisi_default": "Tooltip (?) + Inline Helper"
+    },
+    {
+      "glossary_key": "warehouse",
+      "istilah_en": "Warehouse",
+      "label_id": "Gudang",
+      "kategori": "Persediaan",
+      "hint_awam": "Tempat penyimpanan fisik atau virtual untuk barang dagang, bahan baku, barang setengah jadi, maupun barang jadi.",
+      "contoh_umkm": "Gudang Bahan Baku, Gudang WIP Pabrik, dan Gudang Toko Utama.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "fixed_asset",
+      "istilah_en": "Fixed Asset",
+      "label_id": "Aset Tetap",
+      "kategori": "Aset Tetap",
+      "hint_awam": "Harta berwujud milik usaha untuk operasional jangka panjang (mesin produksi, kendaraan, komputer, bangunan), bukan untuk dijual.",
+      "contoh_umkm": "Mobil box pengiriman, mesin oven, dan komputer kasir.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "dunning",
+      "istilah_en": "Dunning",
+      "label_id": "Pengingat Tunggakan",
+      "kategori": "Akuntansi & Penjualan",
+      "hint_awam": "Surat peringatan dan perhitungan denda keterlambatan untuk tagihan pelanggan yang melewati tanggal jatuh tempo.",
+      "contoh_umkm": "Surat pengingat untuk faktur yang sudah lewat 14 hari dari batas bayar.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "timesheet",
+      "istilah_en": "Timesheet",
+      "label_id": "Catatan Jam Kerja",
+      "kategori": "Proyek & Jasa",
+      "hint_awam": "Rekaman durasi waktu kerja karyawan pada proyek atau layanan untuk menghitung biaya tenaga kerja atau tagihan jasa.",
+      "contoh_umkm": "Mencatat 6 jam pengerjaan instalasi di lokasi klien untuk ditagihkan.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "warranty_claim",
+      "istilah_en": "Warranty Claim",
+      "label_id": "Klaim Garansi",
+      "kategori": "Dukungan Pelanggan",
+      "hint_awam": "Pencatatan permintaan perbaikan atau penggantian produk rusak dari pelanggan yang masih dalam masa garansi.",
+      "contoh_umkm": "Pelanggan mengajukan servis gratis karena produk baru dipakai 2 bulan.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "bom",
+      "istilah_en": "BOM (Bill of Materials)",
+      "label_id": "Daftar Bahan Baku (BOM)",
+      "kategori": "Manufaktur",
+      "hint_awam": "Resep atau daftar rincian bahan baku beserta takaran dan ongkos kerja yang diperlukan untuk membuat 1 unit barang jadi.",
+      "contoh_umkm": "1 Meja Kayu butuh 2 papan kayu + 16 sekrup + 0,5 liter pernis.",
+      "posisi_default": "Tooltip (?) + Subjudul + Ctrl+K"
+    },
+    {
+      "glossary_key": "wip",
+      "istilah_en": "WIP (Work in Progress)",
+      "label_id": "Barang Setengah Jadi (WIP)",
+      "kategori": "Manufaktur",
+      "hint_awam": "Barang yang bahan bakunya sudah keluar dari gudang dan sedang dalam proses pengerjaan di pabrik, belum menjadi barang jadi.",
+      "contoh_umkm": "Kain yang sudah dipotong tapi belum selesai dijahit jadi baju.",
+      "posisi_default": "Tooltip (?) + Inline Helper Gudang WIP"
+    },
+    {
+      "glossary_key": "sku",
+      "istilah_en": "SKU (Stock Keeping Unit)",
+      "label_id": "Kode Barang (SKU)",
+      "kategori": "Persediaan",
+      "hint_awam": "Kode unik identitas untuk membedakan tiap jenis, ukuran, atau warna barang di gudang agar tidak tertukar.",
+      "contoh_umkm": "KAOS-HTM-L untuk Kaos Hitam ukuran L.",
+      "posisi_default": "Tooltip (?) + Inline Helper Kode Barang"
+    },
+    {
+      "glossary_key": "fifo",
+      "istilah_en": "FIFO (First In, First Out)",
+      "label_id": "Metode FIFO",
+      "kategori": "Persediaan & Akuntansi",
+      "hint_awam": "Cara hitung nilai stok dengan aturan barang yang pertama kali masuk gudang dianggap keluar/terjual paling dulu.",
+      "contoh_umkm": "Beli gula batch 1 Rp14.000 lalu batch 2 Rp15.000; saat terjual, modal pakai Rp14.000 dulu.",
+      "posisi_default": "Tooltip (?) + Inline Helper Pengaturan Stok"
+    },
+    {
+      "glossary_key": "moving_average",
+      "istilah_en": "Moving Average",
+      "label_id": "Rata-rata Bergerak (Moving Average)",
+      "kategori": "Persediaan & Akuntansi",
+      "hint_awam": "Cara hitung harga modal barang dengan merata-ratakan nilai stok lama dan stok baru setiap kali ada pembelian masuk.",
+      "contoh_umkm": "Stok lama 10 pcs @Rp10.000 + beli 10 pcs @Rp12.000 -> modal baru jadi @Rp11.000.",
+      "posisi_default": "Tooltip (?) + Inline Helper Pengaturan Stok"
+    },
+    {
+      "glossary_key": "coa",
+      "istilah_en": "COA (Chart of Accounts)",
+      "label_id": "Bagan Akun (COA)",
+      "kategori": "Akuntansi",
+      "hint_awam": "Daftar lengkap kode dan nama pos keuangan (Kas, Bank, Piutang, Persediaan, Penjualan, Biaya) yang menjadi kerangka laporan keuangan.",
+      "contoh_umkm": "1101 Kas Kecil, 1102 Bank BCA, 4101 Penjualan Produk.",
+      "posisi_default": "Tooltip (?) + Subjudul + Ctrl+K"
+    },
+    {
+      "glossary_key": "rfq",
+      "istilah_en": "RFQ (Request for Quotation)",
+      "label_id": "Permintaan Penawaran (RFQ)",
+      "kategori": "Pembelian",
+      "hint_awam": "Surat permintaan harga yang dikirim serentak ke beberapa pemasok untuk membandingkan harga termurah dan terbaik sebelum membeli.",
+      "contoh_umkm": "Minta penawaran harga 500 kg tepung ke 3 distributor sekaligus.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "pos",
+      "istilah_en": "POS (Point of Sale)",
+      "label_id": "Kasir (POS)",
+      "kategori": "Penjualan",
+      "hint_awam": "Layar kasir cepat untuk melayani pembeli langsung di toko/outlet, menghitung kembalian, dan langsung mencetak struk.",
+      "contoh_umkm": "Transaksi penjualan eceran harian di meja kasir toko.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "uom",
+      "istilah_en": "UOM (Unit of Measure)",
+      "label_id": "Satuan (UOM)",
+      "kategori": "Persediaan & Setup",
+      "hint_awam": "Satuan hitung atau ukuran barang beserta konversinya antara satuan beli dan satuan jual.",
+      "contoh_umkm": "Beli 1 Dus = 24 Pcs; jual eceran per Pcs.",
+      "posisi_default": "Tooltip (?) + Inline Helper"
+    },
+    {
+      "glossary_key": "routing",
+      "istilah_en": "Routing",
+      "label_id": "Alur Proses (Routing)",
+      "kategori": "Manufaktur",
+      "hint_awam": "Daftar urutan langkah pengerjaan produk di pabrik dari tahap pertama hingga selesai beserta mesin yang digunakan.",
+      "contoh_umkm": "Tahap 1 Potong -> Tahap 2 Las -> Tahap 3 Cat -> Tahap 4 Cek Mutu.",
+      "posisi_default": "Tooltip (?) + Inline Helper BOM"
+    },
+    {
+      "glossary_key": "job_card",
+      "istilah_en": "Job Card",
+      "label_id": "Kartu Kerja (Job Card)",
+      "kategori": "Manufaktur",
+      "hint_awam": "Lembar catatan pengerjaan untuk setiap tahap produksi: mencatat siapa operatornya, jam mulai-selesai, dan jumlah hasil bagus/cacat.",
+      "contoh_umkm": "Operator Budi mengerjakan Tahap Jahit untuk 50 baju dari jam 08.00–12.00.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "batch_lot",
+      "istilah_en": "Batch / Lot",
+      "label_id": "Nomor Batch",
+      "kategori": "Persediaan",
+      "hint_awam": "Kode kelompok barang yang diproduksi atau dibeli bersamaan, dipakai untuk melacak tanggal kedaluwarsa atau asal bahan.",
+      "contoh_umkm": "Batch PRD-202612-01 untuk produk makanan dengan kedaluwarsa 6 bulan.",
+      "posisi_default": "Tooltip (?) + Inline Helper Item"
+    },
+    {
+      "glossary_key": "serial_number",
+      "istilah_en": "Serial Number (SN)",
+      "label_id": "Nomor Seri (SN)",
+      "kategori": "Persediaan",
+      "hint_awam": "Nomor unik berbeda untuk setiap satu unit barang agar mudah melacak garansi dan riwayat servis per unit.",
+      "contoh_umkm": "Nomor IMEI ponsel atau nomor mesin pada unit genset.",
+      "posisi_default": "Tooltip (?) + Inline Helper Item"
+    },
+    {
+      "glossary_key": "coretax",
+      "istilah_en": "CoreTax / XML e-Faktur",
+      "label_id": "CoreTax DJP (XML)",
+      "kategori": "Pajak Indonesia",
+      "hint_awam": "Sistem perpajakan resmi Direktorat Jenderal Pajak (DJP); Countimo mengekspor data faktur menjadi file .xml siap unggah ke CoreTax.",
+      "contoh_umkm": "Ekspor 30 Faktur Penjualan bulan ini menjadi 1 file XML untuk lapor PPN.",
+      "posisi_default": "Tooltip (?) + Inline Helper + Subjudul"
+    },
+    {
+      "glossary_key": "dpp_nilai_lain",
+      "istilah_en": "DPP & DPP Nilai Lain",
+      "label_id": "DPP / DPP Nilai Lain",
+      "kategori": "Pajak Indonesia",
+      "hint_awam": "Dasar Pengenaan Pajak: nilai rupiah transaksi yang menjadi dasar pengali tarif PPN sesuai ketentuan pajak terbaru (mis. 11/12 harga jual).",
+      "contoh_umkm": "Harga jual Rp12.000.000 -> DPP Nilai Lain Rp11.000.000 x 12% = PPN Rp1.320.000.",
+      "posisi_default": "Tooltip (?) + Inline Helper Field Pajak"
+    },
+    {
+      "glossary_key": "subcontracting",
+      "istilah_en": "Subcontracting (Maklon)",
+      "label_id": "Maklon (Subcontracting)",
+      "kategori": "Manufaktur",
+      "hint_awam": "Menitipkan bahan baku kita ke bengkel/pabrik luar untuk diolah jadi barang jadi, atau menerima jasa olah bahan milik pelanggan.",
+      "contoh_umkm": "Kirim kain & kancing ke konveksi rekanan, lalu terima kemeja jadi.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "lead_prospect_opportunity",
+      "istilah_en": "Lead / Prospect / Opportunity",
+      "label_id": "Prospek / Calon / Peluang",
+      "kategori": "CRM",
+      "hint_awam": "Tiga tahap calon pembeli: Lead (baru kontak awal), Prospect (cocok dengan produk kita), Opportunity (sudah ada rencana beli & nilai transaksi).",
+      "contoh_umkm": "Pengunjung pameran (Lead) -> minta katalog (Prospect) -> minta penawaran 100 unit (Opportunity).",
+      "posisi_default": "Tooltip (?) + Subjudul CRM"
+    },
+    {
+      "glossary_key": "sla",
+      "istilah_en": "SLA (Service Level Agreement)",
+      "label_id": "Batas Waktu Layanan (SLA)",
+      "kategori": "Dukungan Pelanggan",
+      "hint_awam": "Janji batas waktu maksimal tim dukungan dalam merespons dan menyelesaikan keluhan atau servis pelanggan.",
+      "contoh_umkm": "Keluhan prioritas tinggi wajib direspons maksimal dalam 2 jam.",
+      "posisi_default": "Tooltip (?) + Inline Helper Support"
+    },
+    {
+      "glossary_key": "double_entry",
+      "istilah_en": "Double-Entry",
+      "label_id": "Pembukuan Berpasangan",
+      "kategori": "Akuntansi",
+      "hint_awam": "Aturan akuntansi di mana setiap transaksi selalu punya dua sisi yang jumlahnya sama persis (Debit = Kredit) agar catatan uang tidak pernah bocor.",
+      "contoh_umkm": "Terima tunai Rp1 juta: Kas bertambah di Debit Rp1 juta, Penjualan bertambah di Kredit Rp1 juta.",
+      "posisi_default": "Tooltip (?) + Ctrl+K"
+    },
+    {
+      "glossary_key": "perpetual_inventory",
+      "istilah_en": "Perpetual Inventory",
+      "label_id": "Persediaan Otomatis (Perpetual)",
+      "kategori": "Persediaan & Akuntansi",
+      "hint_awam": "Mode pembukuan di mana setiap kali barang masuk atau keluar gudang, nilai persediaan di Neraca dan HPP langsung terhitung otomatis seketika.",
+      "contoh_umkm": "Saat Surat Jalan disubmit, nilai Persediaan berkurang dan HPP langsung tercatat.",
+      "posisi_default": "Tooltip (?) + Inline Helper Pengaturan Perusahaan"
+    },
+    {
+      "glossary_key": "submit_cancel_amend",
+      "istilah_en": "Submit / Cancel / Amend",
+      "label_id": "Kunci (Submit) / Batalkan / Revisi",
+      "kategori": "Alur Dokumen",
+      "hint_awam": "Submit = mengesahkan dokumen agar resmi masuk laporan & stok (tidak bisa diedit sembarangan); Cancel = membatalkan dokumen sah dengan catatan balik; Amend = membuat salinan baru untuk memperbaiki dokumen yang dibatalkan.",
+      "contoh_umkm": "Faktur salah jumlah setelah disubmit -> klik Batalkan -> klik Revisi untuk buat versi perbaikan -1.",
+      "posisi_default": "Tooltip (?) pada Tombol Aksi + Dialog Konfirmasi"
+    },
+    {
+      "glossary_key": "backdated_repost",
+      "istilah_en": "Backdated / Repost Valuation",
+      "label_id": "Transaksi Tanggal Mundur",
+      "kategori": "Persediaan",
+      "hint_awam": "Mencatat penerimaan/pengeluaran stok pada tanggal yang sudah lewat; sistem otomatis menghitung ulang harga pokok stok setelah tanggal tersebut.",
+      "contoh_umkm": "Lupa input penerimaan bahan baku kemarin -> input hari ini dengan tanggal kemarin -> sistem otomatis rapikan HPP.",
+      "posisi_default": "Tooltip (?) + Peringatan Inline"
+    },
+    {
+      "glossary_key": "rbac",
+      "istilah_en": "RBAC (Role-Based Access Control)",
+      "label_id": "Hak Akses Berbasis Peran",
+      "kategori": "Keamanan & Admin Server",
+      "hint_awam": "Pengaturan menu, tombol, dan data apa saja yang boleh dibuka karyawan berdasarkan jabatannya; diatur sepenuhnya oleh Admin Server.",
+      "contoh_umkm": "Staf Gudang hanya bisa buka menu Stok & Surat Jalan, tidak bisa melihat Laporan Laba Rugi.",
+      "posisi_default": "Tooltip (?) di Konsol Admin Server"
+    },
+    {
+      "glossary_key": "tool_calling_ai",
+      "istilah_en": "Tool Calling (AI)",
+      "label_id": "Pemanggilan Alat AI",
+      "kategori": "AI Agent",
+      "hint_awam": "Kemampuan AI Agent menjalankan aksi nyata di sistem (mencari data, membuka laporan, menyiapkan draf) sesuai izin akun karyawan, bukan sekadar mengobrol.",
+      "contoh_umkm": "Minta AI: Cek stok bahan kayu yang kurang untuk pesanan minggu ini -> AI langsung membaca data gudang.",
+      "posisi_default": "Tooltip (?) di Panel AI Agent"
+    },
+    {
+      "glossary_key": "in_app_computer_use",
+      "istilah_en": "In-App Computer Use",
+      "label_id": "Asistensi Layar Dalam Aplikasi",
+      "kategori": "AI Agent",
+      "hint_awam": "Kemampuan AI Agent membantu membuka menu dan mengisi kolom formulir langsung di depan mata Anda di dalam jendela Countimo saja (tidak menyentuh aplikasi lain di komputer).",
+      "contoh_umkm": "Unggah foto nota supplier -> AI membuka form Faktur Pembelian dan mengisikan seluruh baris barang untuk Anda periksa.",
+      "posisi_default": "Tooltip (?) di Panel AI Agent"
+    },
+    {
+      "glossary_key": "zero_trust_ai",
+      "istilah_en": "Zero-Trust AI",
+      "label_id": "Keamanan AI Terikat Akun",
+      "kategori": "AI Agent & Keamanan",
+      "hint_awam": "Prinsip keamanan bahwa AI Agent di komputer karyawan tidak pernah punya hak lebih tinggi dari akun karyawan yang sedang login dan wajib meminta persetujuan manusia sebelum menyimpan transaksi.",
+      "contoh_umkm": "Jika akun Anda hanya boleh buat Draf, AI tidak mungkin bisa melakukan Submit atau Hapus data.",
+      "posisi_default": "Tooltip (?) di Panel AI & Konsol Admin Server"
+    }
+  ]
+}

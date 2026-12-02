@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://countimo.id/schemas/doctype.schema.json",
+  "title": "Countimo Clean-Room DocType Specification",
+  "type": "object",
+  "required": [
+    "slug",
+    "name",
+    "label_id",
+    "module",
+    "area_nav",
+    "kind",
+    "autoname",
+    "fields"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "maxLength": 55
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "label_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "module": {
+      "type": "string",
+      "minLength": 1
+    },
+    "area_nav": {
+      "type": "string",
+      "enum": [
+        "beranda",
+        "penjualan",
+        "pembelian",
+        "persediaan",
+        "manufaktur",
+        "kas_bank",
+        "buku_besar",
+        "aset_tetap",
+        "laporan_pajak",
+        "modul_lain",
+        "setelan"
+      ]
+    },
+    "kind": {
+      "type": "string",
+      "enum": ["document", "submittable", "child_table", "single", "tree", "virtual"]
+    },
+    "autoname": {
+      "type": "object",
+      "required": ["mode"],
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["naming_series", "field", "format", "expression", "hash", "prompt", "autoincrement", "none"]
+        },
+        "pattern": { "type": ["string", "null"] },
+        "field": { "type": ["string", "null"] },
+        "series_options": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "tree_parent_field": { "type": ["string", "null"] },
+    "title_field": { "type": ["string", "null"] },
+    "search_fields": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "summary_hint_id": { "type": "string" },
+    "glossary_key": { "type": ["string", "null"] },
+    "fields": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/FieldSpec" }
+    }
+  },
+  "$defs": {
+    "FieldType": {
+      "type": "string",
+      "enum": [
+        "Link", "Section Break", "Check", "Column Break", "Data", "Select",
+        "Currency", "Float", "Table", "Date", "Int", "Tab Break", "Small Text",
+        "Code", "Text Editor", "HTML", "Dynamic Link", "Datetime", "Button",
+        "Text", "Percent", "Read Only", "Long Text", "Time", "Table MultiSelect",
+        "Attach", "Attach Image", "JSON", "Password", "Autocomplete", "Image",
+        "Color", "Duration", "Icon", "HTML Editor", "Heading", "Markdown Editor",
+        "Vue Component", "Signature", "Barcode", "Geolocation"
+      ]
+    },
+    "FieldSpec": {
+      "type": "object",
+      "required": ["fieldname", "fieldtype", "label_id"],
+      "additionalProperties": false,
+      "properties": {
+        "fieldname": { "type": "string", "minLength": 1 },
+        "fieldtype": { "$ref": "#/$defs/FieldType" },
+        "label_id": { "type": "string" },
+        "glossary_key": { "type": ["string", "null"] },
+        "hint_awam": { "type": ["string", "null"] },
+        "show_inline_helper": { "type": "boolean", "default": false },
+        "options": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "link_target": { "type": ["string", "null"] },
+            "dynamic_link_pointer": { "type": ["string", "null"] },
+            "select_options": {
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "child_doctype": { "type": ["string", "null"] }
+          }
+        },
+        "default_value": { "type": ["string", "null"] },
+        "reqd": { "type": "boolean", "default": false },
+        "unique": { "type": "boolean", "default": false },
+        "read_only": { "type": "boolean", "default": false },
+        "hidden": { "type": "boolean", "default": false },
+        "allow_on_submit": { "type": "boolean", "default": false },
+        "in_list_view": { "type": "boolean", "default": false },
+        "in_standard_filter": { "type": "boolean", "default": false },
+        "is_virtual": { "type": "boolean", "default": false },
+        "is_custom_overlay": { "type": "boolean", "default": false },
+        "permlevel": { "type": "integer", "minimum": 0, "default": 0 },
+        "fetch_from": {
+          "type": ["object", "null"],
+          "required": ["source_field", "target_field"],
+          "additionalProperties": false,
+          "properties": {
+            "source_field": { "type": "string" },
+            "target_field": { "type": "string" },
+            "if_empty": { "type": "boolean", "default": false }
+          }
+        },
+        "depends_on": { "type": ["object", "null"] },
+        "mandatory_depends_on": { "type": ["object", "null"] },
+        "read_only_depends_on": { "type": ["object", "null"] }
+      }
+    }
+  }
+}

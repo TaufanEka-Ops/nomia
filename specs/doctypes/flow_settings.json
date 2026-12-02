@@ -1,0 +1,218 @@
+{
+  "slug": "flow_settings",
+  "name": "Flow Settings",
+  "label_id": "Pengaturan Asisten AI",
+  "module": "Flow",
+  "area_nav": "setelan",
+  "kind": "single",
+  "autoname": {
+    "mode": "none",
+    "pattern": null,
+    "field": null,
+    "series_options": []
+  },
+  "tree_parent_field": null,
+  "title_field": null,
+  "search_fields": [],
+  "summary_hint_id": "Pengaturan kebijakan perilaku Asisten AI di level sistem.",
+  "glossary_key": "zero_trust_ai",
+  "fields": [
+    {
+      "fieldname": "small_model",
+      "fieldtype": "Link",
+      "label_id": "Helper Model",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Flow Model"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "web_search_section",
+      "fieldtype": "Section Break",
+      "label_id": "Web Search",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "search_provider",
+      "fieldtype": "Select",
+      "label_id": "Search Provider",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "select_options": [
+          "DuckDuckGo",
+          "Brave",
+          "Tavily",
+          "Exa"
+        ]
+      },
+      "default_value": "DuckDuckGo",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "search_api_key",
+      "fieldtype": "Password",
+      "label_id": "Search API Key",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "search_provider"
+            }
+          },
+          {
+            "op": "ne",
+            "left": {
+              "kind": "doc",
+              "field": "search_provider"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "DuckDuckGo"
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "search_provider"
+            }
+          },
+          {
+            "op": "ne",
+            "left": {
+              "kind": "doc",
+              "field": "search_provider"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "DuckDuckGo"
+            }
+          }
+        ]
+      },
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "guest_section",
+      "fieldtype": "Section Break",
+      "label_id": "Guest Chats",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "guest_messages_per_hour",
+      "fieldtype": "Int",
+      "label_id": "Guest Messages Per Jam",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    }
+  ]
+}

@@ -1,0 +1,406 @@
+{
+  "version": "1.0",
+  "count": 50,
+  "doctypes": [
+    {
+      "slug": "company",
+      "name": "Company",
+      "label_id": "Perusahaan",
+      "kind": "tree",
+      "module": "Setup",
+      "area_nav": "beranda"
+    },
+    {
+      "slug": "branch",
+      "name": "Branch",
+      "label_id": "Cabang",
+      "kind": "document",
+      "module": "Setup",
+      "area_nav": "setelan"
+    },
+    {
+      "slug": "department",
+      "name": "Department",
+      "label_id": "Departemen",
+      "kind": "tree",
+      "module": "Setup",
+      "area_nav": "setelan"
+    },
+    {
+      "slug": "employee",
+      "name": "Employee",
+      "label_id": "Karyawan",
+      "kind": "tree",
+      "module": "Setup",
+      "area_nav": "setelan"
+    },
+    {
+      "slug": "user",
+      "name": "User",
+      "label_id": "Pengguna Sistem",
+      "kind": "document",
+      "module": "Core",
+      "area_nav": "setelan"
+    },
+    {
+      "slug": "role",
+      "name": "Role",
+      "label_id": "Peran Akses (Role)",
+      "kind": "document",
+      "module": "Core",
+      "area_nav": "setelan"
+    },
+    {
+      "slug": "user_permission",
+      "name": "User Permission",
+      "label_id": "Batasan Data Pengguna",
+      "kind": "document",
+      "module": "Core",
+      "area_nav": "setelan"
+    },
+    {
+      "slug": "uom",
+      "name": "UOM",
+      "label_id": "Satuan (UOM)",
+      "kind": "document",
+      "module": "Setup",
+      "area_nav": "persediaan"
+    },
+    {
+      "slug": "account",
+      "name": "Account",
+      "label_id": "Bagan Akun (COA)",
+      "kind": "tree",
+      "module": "Accounts",
+      "area_nav": "buku_besar"
+    },
+    {
+      "slug": "cost_center",
+      "name": "Cost Center",
+      "label_id": "Pusat Biaya",
+      "kind": "tree",
+      "module": "Accounts",
+      "area_nav": "buku_besar"
+    },
+    {
+      "slug": "gl_entry",
+      "name": "GL Entry",
+      "label_id": "Catatan Buku Besar (GL)",
+      "kind": "document",
+      "module": "Accounts",
+      "area_nav": "buku_besar"
+    },
+    {
+      "slug": "payment_ledger_entry",
+      "name": "Payment Ledger Entry",
+      "label_id": "Catatan Buku Pembayaran",
+      "kind": "document",
+      "module": "Accounts",
+      "area_nav": "buku_besar"
+    },
+    {
+      "slug": "sales_invoice",
+      "name": "Sales Invoice",
+      "label_id": "Faktur Penjualan",
+      "kind": "submittable",
+      "module": "Accounts",
+      "area_nav": "penjualan"
+    },
+    {
+      "slug": "sales_invoice_item",
+      "name": "Sales Invoice Item",
+      "label_id": "Baris Barang Faktur Penjualan",
+      "kind": "child_table",
+      "module": "Accounts",
+      "area_nav": "penjualan"
+    },
+    {
+      "slug": "sales_taxes_and_charges",
+      "name": "Sales Taxes and Charges",
+      "label_id": "Rincian Pajak Penjualan",
+      "kind": "child_table",
+      "module": "Accounts",
+      "area_nav": "penjualan"
+    },
+    {
+      "slug": "purchase_invoice",
+      "name": "Purchase Invoice",
+      "label_id": "Faktur Pembelian",
+      "kind": "submittable",
+      "module": "Accounts",
+      "area_nav": "pembelian"
+    },
+    {
+      "slug": "purchase_invoice_item",
+      "name": "Purchase Invoice Item",
+      "label_id": "Baris Barang Faktur Pembelian",
+      "kind": "child_table",
+      "module": "Accounts",
+      "area_nav": "pembelian"
+    },
+    {
+      "slug": "journal_entry",
+      "name": "Journal Entry",
+      "label_id": "Jurnal Umum",
+      "kind": "submittable",
+      "module": "Accounts",
+      "area_nav": "buku_besar"
+    },
+    {
+      "slug": "journal_entry_account",
+      "name": "Journal Entry Account",
+      "label_id": "Baris Akun Jurnal Umum",
+      "kind": "child_table",
+      "module": "Accounts",
+      "area_nav": "buku_besar"
+    },
+    {
+      "slug": "payment_entry",
+      "name": "Payment Entry",
+      "label_id": "Bukti Pembayaran",
+      "kind": "submittable",
+      "module": "Accounts",
+      "area_nav": "kas_bank"
+    },
+    {
+      "slug": "item",
+      "name": "Item",
+      "label_id": "Master Barang & Jasa",
+      "kind": "document",
+      "module": "Stock",
+      "area_nav": "persediaan"
+    },
+    {
+      "slug": "item_group",
+      "name": "Item Group",
+      "label_id": "Kelompok Barang",
+      "kind": "tree",
+      "module": "Setup",
+      "area_nav": "persediaan"
+    },
+    {
+      "slug": "warehouse",
+      "name": "Warehouse",
+      "label_id": "Gudang",
+      "kind": "tree",
+      "module": "Stock",
+      "area_nav": "persediaan"
+    },
+    {
+      "slug": "stock_ledger_entry",
+      "name": "Stock Ledger Entry",
+      "label_id": "Catatan Kartu Stok",
+      "kind": "document",
+      "module": "Stock",
+      "area_nav": "persediaan"
+    },
+    {
+      "slug": "stock_entry",
+      "name": "Stock Entry",
+      "label_id": "Mutasi Stok",
+      "kind": "submittable",
+      "module": "Stock",
+      "area_nav": "persediaan"
+    },
+    {
+      "slug": "stock_entry_detail",
+      "name": "Stock Entry Detail",
+      "label_id": "Baris Mutasi Stok",
+      "kind": "child_table",
+      "module": "Stock",
+      "area_nav": "persediaan"
+    },
+    {
+      "slug": "delivery_note",
+      "name": "Delivery Note",
+      "label_id": "Surat Jalan",
+      "kind": "submittable",
+      "module": "Stock",
+      "area_nav": "penjualan"
+    },
+    {
+      "slug": "purchase_receipt",
+      "name": "Purchase Receipt",
+      "label_id": "Penerimaan Barang",
+      "kind": "submittable",
+      "module": "Stock",
+      "area_nav": "pembelian"
+    },
+    {
+      "slug": "serial_and_batch_bundle",
+      "name": "Serial and Batch Bundle",
+      "label_id": "Bundel Nomor Seri & Batch",
+      "kind": "submittable",
+      "module": "Stock",
+      "area_nav": "persediaan"
+    },
+    {
+      "slug": "bom",
+      "name": "BOM",
+      "label_id": "Daftar Bahan Baku (BOM)",
+      "kind": "submittable",
+      "module": "Manufacturing",
+      "area_nav": "manufaktur"
+    },
+    {
+      "slug": "bom_item",
+      "name": "BOM Item",
+      "label_id": "Baris Bahan Baku BOM",
+      "kind": "child_table",
+      "module": "Manufacturing",
+      "area_nav": "manufaktur"
+    },
+    {
+      "slug": "operation",
+      "name": "Operation",
+      "label_id": "Tahap Operasi Produksi",
+      "kind": "document",
+      "module": "Manufacturing",
+      "area_nav": "manufaktur"
+    },
+    {
+      "slug": "workstation",
+      "name": "Workstation",
+      "label_id": "Stasiun Kerja / Mesin",
+      "kind": "document",
+      "module": "Manufacturing",
+      "area_nav": "manufaktur"
+    },
+    {
+      "slug": "production_plan",
+      "name": "Production Plan",
+      "label_id": "Rencana Produksi",
+      "kind": "submittable",
+      "module": "Manufacturing",
+      "area_nav": "manufaktur"
+    },
+    {
+      "slug": "work_order",
+      "name": "Work Order",
+      "label_id": "Perintah Kerja Produksi",
+      "kind": "submittable",
+      "module": "Manufacturing",
+      "area_nav": "manufaktur"
+    },
+    {
+      "slug": "job_card",
+      "name": "Job Card",
+      "label_id": "Kartu Kerja (Job Card)",
+      "kind": "submittable",
+      "module": "Manufacturing",
+      "area_nav": "manufaktur"
+    },
+    {
+      "slug": "customer",
+      "name": "Customer",
+      "label_id": "Pelanggan",
+      "kind": "document",
+      "module": "Selling",
+      "area_nav": "penjualan"
+    },
+    {
+      "slug": "sales_order",
+      "name": "Sales Order",
+      "label_id": "Pesanan Penjualan",
+      "kind": "submittable",
+      "module": "Selling",
+      "area_nav": "penjualan"
+    },
+    {
+      "slug": "sales_order_item",
+      "name": "Sales Order Item",
+      "label_id": "Baris Barang Pesanan Penjualan",
+      "kind": "child_table",
+      "module": "Selling",
+      "area_nav": "penjualan"
+    },
+    {
+      "slug": "supplier",
+      "name": "Supplier",
+      "label_id": "Pemasok (Supplier)",
+      "kind": "document",
+      "module": "Buying",
+      "area_nav": "pembelian"
+    },
+    {
+      "slug": "purchase_order",
+      "name": "Purchase Order",
+      "label_id": "Pesanan Pembelian (PO)",
+      "kind": "submittable",
+      "module": "Buying",
+      "area_nav": "pembelian"
+    },
+    {
+      "slug": "material_request",
+      "name": "Material Request",
+      "label_id": "Permintaan Material",
+      "kind": "submittable",
+      "module": "Stock",
+      "area_nav": "persediaan"
+    },
+    {
+      "slug": "indonesia_localisation_settings",
+      "name": "Indonesia Localisation Settings",
+      "label_id": "Pengaturan Lokalisasi Pajak Indonesia",
+      "kind": "single",
+      "module": "ERPNext Indonesia Localisation",
+      "area_nav": "laporan_pajak"
+    },
+    {
+      "slug": "vat_output_metadata",
+      "name": "VAT Output Metadata",
+      "label_id": "Metadata PPN Keluaran (CoreTax)",
+      "kind": "document",
+      "module": "ERPNext Indonesia Localisation",
+      "area_nav": "laporan_pajak"
+    },
+    {
+      "slug": "coretax_xml_exporter",
+      "name": "Coretax XML Exporter",
+      "label_id": "Ekspor XML CoreTax DJP",
+      "kind": "submittable",
+      "module": "ERPNext Indonesia Localisation",
+      "area_nav": "laporan_pajak"
+    },
+    {
+      "slug": "tax_invoice_number",
+      "name": "Tax Invoice Number",
+      "label_id": "Nomor Seri Faktur Pajak",
+      "kind": "document",
+      "module": "ERPNext Indonesia Localisation",
+      "area_nav": "laporan_pajak"
+    },
+    {
+      "slug": "flow_tool",
+      "name": "Flow Tool",
+      "label_id": "Katalog Alat AI (Flow Tool)",
+      "kind": "document",
+      "module": "Flow",
+      "area_nav": "setelan"
+    },
+    {
+      "slug": "flow_session",
+      "name": "Flow Session",
+      "label_id": "Sesi Percakapan AI",
+      "kind": "document",
+      "module": "Flow",
+      "area_nav": "setelan"
+    },
+    {
+      "slug": "flow_run",
+      "name": "Flow Run",
+      "label_id": "Log Eksekusi Alat AI (Flow Run)",
+      "kind": "document",
+      "module": "Flow",
+      "area_nav": "setelan"
+    },
+    {
+      "slug": "flow_settings",
+      "name": "Flow Settings",
+      "label_id": "Pengaturan Asisten AI",
+      "kind": "single",
+      "module": "Flow",
+      "area_nav": "setelan"
+    }
+  ]
+}
