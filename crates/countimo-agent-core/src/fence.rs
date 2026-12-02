@@ -49,3 +49,28 @@ impl UntrustedDataFence {
         }
     }
 }
+
+/// Session-level taint tracker propagating `UntrustedDataFence` ingestion into `PreparedChallenge`.
+#[derive(Debug, Clone, Default)]
+pub struct TaintTracker {
+    tainted: bool,
+    sources: Vec<String>,
+}
+
+impl TaintTracker {
+    pub fn mark_tainted(&mut self, source: impl Into<String>) {
+        self.tainted = true;
+        let label = source.into();
+        if !self.sources.contains(&label) {
+            self.sources.push(label);
+        }
+    }
+
+    pub fn is_tainted(&self) -> bool {
+        self.tainted
+    }
+
+    pub fn sources(&self) -> &[String] {
+        &self.sources
+    }
+}

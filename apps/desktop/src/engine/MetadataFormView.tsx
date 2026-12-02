@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { ArrowLeft, Maximize2, Save, Send, X } from "lucide-react";
+import { apiClient } from "./apiClient";
 import { evaluateSafeExpr, type EvalContext } from "./safeExpr";
 import { EditableChildGrid } from "./EditableChildGrid";
 import { TermHint } from "./TermHint";
@@ -13,10 +14,15 @@ interface MetadataFormViewProps {
   mode: "modal" | "fullscreen";
   saving: boolean;
   error: string | null;
+  maxWritablePermlevel?: number;
   onClose: () => void;
   onExpandFullscreen?: () => void;
   onSave: (doc: Record<string, unknown>, submit: boolean) => Promise<void>;
   onAskAi: (topic: string) => void;
+  onResolveFetch?: (
+    doctype: string,
+    doc: Record<string, unknown>,
+  ) => Promise<Record<string, unknown>>;
 }
 
 export function MetadataFormView({
@@ -26,15 +32,36 @@ export function MetadataFormView({
   mode,
   saving,
   error,
+  maxWritablePermlevel,
   onClose,
   onExpandFullscreen,
   onSave,
   onAskAi,
+  onResolveFetch,
 }: MetadataFormViewProps) {
   const [formDoc, setFormDoc] = useState<Record<string, unknown>>(initialDoc);
   const [activeTabId, setActiveTabId] = useState<string>(
     schema.tabs[0]?.id ?? "tab_utama",
   );
+  const resolveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const fetchSourceFields = useMemo(() => {
+    const sources = new Set<string>();
+    for (const tab of schema.tabs) {
+      for (const sec of tab.sections) {
+        for (const col of sec.columns) {
+          for (const f of col.fields) {
+            if (f.fetch_from) {
+              sources.add(
+                f.fetch_from.source_field || f.fetch_from.target_field,
+              );
+            }
+          }
+        }
+      }
+    }
+    return sources;
+  }, [schema]);
 
   useEffect(() => {
     setFormDoc(initialDoc);
@@ -77,7 +104,30 @@ export function MetadataFormView({
     visibleTabs.find((t) => t.id === activeTabId) ?? visibleTabs[0];
 
   const updateField = (fieldname: string, val: unknown) => {
-    setFormDoc((prev) => ({ ...prev, [fieldname]: val }));
+    setFormDoc((prev) => {
+      const next = { ...prev, [fieldname]: val };
+      if (fetchSourceFields.has(fieldname) && docstatus === 0) {
+        if (resolveTimerRef.current) {
+          clearTimeout(resolveTimerRef.current);
+        }
+        const resolver =
+          onResolveFetch ??
+          (async (dt: string, d: Record<string, unknown>) => {
+            const res = await apiClient.resolveFetch(dt, d);
+            return res.doc;
+          });
+        resolveTimerRef.current = setTimeout(() => {
+          void resolver(schema.slug, next)
+            .then((resolvedDoc) => {
+              setFormDoc((latest) => ({ ...latest, ...resolvedDoc }));
+            })
+            .catch(() => {
+              // Ignore preview error when offline; server enforces authoritatively on save
+            });
+        }, 120);
+      }
+      return next;
+    });
   };
 
   const renderField = (field: UiFieldSchema) => {
@@ -136,10 +186,14 @@ export function MetadataFormView({
       );
     }
 
+    const permRestricted =
+      maxWritablePermlevel !== undefined &&
+      (field.permlevel ?? 0) > maxWritablePermlevel;
     const isMandatory =
       field.reqd ||
       evaluateSafeExpr(field.mandatory_depends_on, "mandatory", evalCtx);
     const isReadOnly =
+      permRestricted ||
       (docstatus >= 1 && !field.allow_on_submit) ||
       field.read_only ||
       evaluateSafeExpr(field.read_only_depends_on, "read_only", evalCtx);

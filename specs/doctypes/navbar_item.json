@@ -1,0 +1,329 @@
+{
+  "slug": "navbar_item",
+  "name": "Navbar Item",
+  "label_id": "Bilah Atas Barang",
+  "module": "Core",
+  "area_nav": "setelan",
+  "kind": "child_table",
+  "autoname": {
+    "mode": "hash",
+    "pattern": null,
+    "field": null,
+    "series_options": []
+  },
+  "tree_parent_field": null,
+  "title_field": null,
+  "search_fields": [],
+  "summary_hint_id": "Baris rincian anak untuk Bilah Atas Barang pada modul Core.",
+  "glossary_key": null,
+  "is_virtual_doctype": false,
+  "permissions": [],
+  "fields": [
+    {
+      "fieldname": "item_label",
+      "fieldtype": "Data",
+      "label_id": "Barang Label",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": {
+        "op": "or",
+        "args": [
+          {
+            "op": "eq",
+            "left": {
+              "kind": "doc",
+              "field": "item_type"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Route"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "kind": "doc",
+              "field": "item_type"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Action"
+            }
+          }
+        ]
+      },
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "item_type",
+      "fieldtype": "Select",
+      "label_id": "Barang Tipe",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "select_options": [
+          "Route",
+          "Action",
+          "Separator"
+        ]
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": {
+        "op": "truthy",
+        "target": {
+          "kind": "doc",
+          "field": "is_standard"
+        }
+      }
+    },
+    {
+      "fieldname": "route",
+      "fieldtype": "Data",
+      "label_id": "Rute",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "eq",
+        "left": {
+          "kind": "doc",
+          "field": "item_type"
+        },
+        "right": {
+          "kind": "lit",
+          "value": "Route"
+        }
+      },
+      "mandatory_depends_on": {
+        "op": "eq",
+        "left": {
+          "kind": "doc",
+          "field": "item_type"
+        },
+        "right": {
+          "kind": "lit",
+          "value": "Route"
+        }
+      },
+      "read_only_depends_on": {
+        "op": "truthy",
+        "target": {
+          "kind": "doc",
+          "field": "is_standard"
+        }
+      }
+    },
+    {
+      "fieldname": "action",
+      "fieldtype": "Data",
+      "label_id": "Action",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "eq",
+        "left": {
+          "kind": "doc",
+          "field": "item_type"
+        },
+        "right": {
+          "kind": "lit",
+          "value": "Action"
+        }
+      },
+      "mandatory_depends_on": {
+        "op": "eq",
+        "left": {
+          "kind": "doc",
+          "field": "item_type"
+        },
+        "right": {
+          "kind": "lit",
+          "value": "Action"
+        }
+      },
+      "read_only_depends_on": {
+        "op": "truthy",
+        "target": {
+          "kind": "doc",
+          "field": "is_standard"
+        }
+      }
+    },
+    {
+      "fieldname": "hidden",
+      "fieldtype": "Check",
+      "label_id": "Hidden",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "is_standard",
+      "fieldtype": "Check",
+      "label_id": "adalah Standar",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": true,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "icon",
+      "fieldtype": "Icon",
+      "label_id": "Ikon",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "column_break_dtwu",
+      "fieldtype": "Column Break",
+      "label_id": "Kolom",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "condition",
+      "fieldtype": "Code",
+      "label_id": "Syarat",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    }
+  ]
+}

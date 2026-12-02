@@ -2074,5 +2074,65 @@
       "mandatory_depends_on": null,
       "read_only_depends_on": null
     }
+  ],
+  "is_virtual_doctype": false,
+  "permissions": [
+    {
+      "role": "Accounts User",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true,
+      "write": true,
+      "create": true,
+      "delete": true,
+      "submit": true,
+      "cancel": true,
+      "amend": true,
+      "report": true,
+      "export": false,
+      "import": false,
+      "print": true,
+      "email": true,
+      "select": false,
+      "share": true
+    },
+    {
+      "role": "Accounts Manager",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true,
+      "write": true,
+      "create": true,
+      "delete": true,
+      "submit": true,
+      "cancel": true,
+      "amend": true,
+      "report": true,
+      "export": true,
+      "import": true,
+      "print": true,
+      "email": true,
+      "select": false,
+      "share": true
+    },
+    {
+      "role": "Auditor",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true,
+      "write": false,
+      "create": false,
+      "delete": false,
+      "submit": false,
+      "cancel": false,
+      "amend": false,
+      "report": true,
+      "export": false,
+      "import": false,
+      "print": true,
+      "email": true,
+      "select": false,
+      "share": false
+    }
   ]
 }

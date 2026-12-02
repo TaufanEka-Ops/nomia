@@ -1,23 +1,100 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
-import { MetadataFormView } from "../engine/MetadataFormView";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MetadataFormView } from "../components/MetadataFormView";
 import { MetadataListView } from "../engine/MetadataListView";
-import { GLOSSARY, MANIFEST, getSchema } from "../engine/schemaLoader";
+import {
+  GLOSSARY,
+  LruSchemaCache,
+  MANIFEST,
+  SCHEMA_CACHE_MAX_ENTRIES,
+  clearSchemaCache,
+  fetchSchema,
+  getSchema,
+  registerSchemaFixture,
+} from "../engine/schemaLoader";
+import type { UiDoctypeSchema } from "../engine/types";
 import { ThemeProvider } from "../theme/ThemeProvider";
+import accountFixture from "./fixtures/account.json";
+import flowSettingsFixture from "./fixtures/flow_settings.json";
+import salesInvoiceFixture from "./fixtures/sales_invoice.json";
+import salesInvoiceItemFixture from "./fixtures/sales_invoice_item.json";
 
-describe("Metadata UI Engine & Botanical Shell (Seam 5)", () => {
-  it("loads all 50 generated Spike DocTypes and 71 glossary terms", () => {
-    expect(MANIFEST).toHaveLength(50);
-    expect(GLOSSARY).toHaveLength(71);
-    for (const entry of MANIFEST) {
-      const schema = getSchema(entry.slug);
-      expect(schema, `schema missing for ${entry.slug}`).toBeDefined();
-      expect(schema?.label_id.length).toBeGreaterThan(0);
+const siSchema = salesInvoiceFixture as unknown as UiDoctypeSchema;
+const siItemSchema = salesInvoiceItemFixture as unknown as UiDoctypeSchema;
+const flowSchema = flowSettingsFixture as unknown as UiDoctypeSchema;
+const accountSchema = accountFixture as unknown as UiDoctypeSchema;
+
+describe("Metadata UI Engine & Lazy LRU Loader (S1B-3)", () => {
+  beforeEach(() => {
+    clearSchemaCache();
+  });
+
+  it("loads 826 DocType manifest entries and full Indonesian glossary (TC-UI-02)", () => {
+    expect(MANIFEST).toHaveLength(826);
+    expect(GLOSSARY.length).toBeGreaterThanOrEqual(71);
+    for (const term of GLOSSARY) {
+      expect(term.hint_awam.trim().length).toBeGreaterThan(0);
+    }
+    for (const requiredKey of [
+      "bom",
+      "wip",
+      "fifo",
+      "sku",
+      "coa",
+      "rfq",
+      "pos",
+      "routing",
+      "coretax",
+    ]) {
+      expect(GLOSSARY.some((t) => t.glossary_key === requiredKey)).toBe(true);
     }
   });
 
-  it("renders MetadataFormView for sales_invoice with TanStack EditableChildGrid, flow_settings Single, and account Tree", () => {
-    const siSchema = getSchema("sales_invoice")!;
+  it("evicts least-recently-used schemas at capacity 64 and reuses ETag 304 responses", async () => {
+    const cache = new LruSchemaCache(SCHEMA_CACHE_MAX_ENTRIES);
+    expect(SCHEMA_CACHE_MAX_ENTRIES).toBe(64);
+
+    // Populate 64 schemas
+    for (let i = 0; i < 64; i++) {
+      cache.set(`dt_${i}`, { ...accountSchema, slug: `dt_${i}`, name: `DT ${i}` }, `"etag-${i}"`);
+    }
+    expect(cache.size).toBe(64);
+
+    // Touch dt_0 so dt_1 becomes the least-recently-used entry
+    expect(cache.get("dt_0")?.etag).toBe('"etag-0"');
+
+    // Insert 65th schema -> dt_1 must be evicted while dt_0 stays cached
+    cache.set("dt_64", { ...accountSchema, slug: "dt_64", name: "DT 64" }, '"etag-64"');
+    expect(cache.size).toBe(64);
+    expect(cache.has("dt_1")).toBe(false);
+    expect(cache.has("dt_0")).toBe(true);
+    expect(cache.has("dt_64")).toBe(true);
+
+    // Server ETag 304 reuse via fetchSchema
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce({ status: 200, schema: siSchema, etag: '"si-v1"' })
+      .mockResolvedValueOnce({ status: 304 });
+
+    const first = await fetchSchema("sales_invoice", fetcher);
+    expect(first.slug).toBe("sales_invoice");
+    expect(getSchema("sales_invoice")?.label_id).toBe("Faktur Penjualan");
+
+    const second = await fetchSchema("sales_invoice", fetcher);
+    expect(second.slug).toBe("sales_invoice");
+    expect(fetcher).toHaveBeenNthCalledWith(2, "sales_invoice", '"si-v1"');
+  });
+
+  it("renders MetadataFormView with EditableChildGrid, permlevel read-only, and resolve-fetch preview", async () => {
+    registerSchemaFixture(siSchema);
+    registerSchemaFixture(siItemSchema);
+    registerSchemaFixture(flowSchema);
+
+    const resolveFetchMock = vi.fn(async (_dt: string, doc: Record<string, unknown>) => ({
+      ...doc,
+      customer_name: "PT Sumber Rejeki Jaya",
+    }));
+
     const { container } = render(
       <ThemeProvider>
         <MetadataFormView
@@ -27,9 +104,11 @@ describe("Metadata UI Engine & Botanical Shell (Seam 5)", () => {
           mode="modal"
           saving={false}
           error={null}
+          maxWritablePermlevel={0}
           onClose={vi.fn()}
           onSave={vi.fn(async () => {})}
           onAskAi={vi.fn()}
+          onResolveFetch={resolveFetchMock}
         />
       </ThemeProvider>,
     );
@@ -37,14 +116,28 @@ describe("Metadata UI Engine & Botanical Shell (Seam 5)", () => {
     expect(screen.getByText("Buat Faktur Penjualan")).toBeInTheDocument();
     expect(container.querySelector('[data-countimo-table="items"]')).toBeInTheDocument();
     expect(container.querySelector('[data-countimo-table="taxes"]')).toBeInTheDocument();
-    expect(screen.getByText(/Daftar Barang \(1 baris\)/i)).toBeInTheDocument();
+
+    // permlevel=1 field must be read-only when maxWritablePermlevel=0
+    const marginInput = container.querySelector(
+      '[data-countimo-field="internal_margin_note"]',
+    ) as HTMLInputElement;
+    expect(marginInput).toBeDisabled();
+
+    // Changing fetch_from source field triggers resolve-fetch preview
+    const custInput = container.querySelector('[data-countimo-field="customer"]') as HTMLInputElement;
+    fireEvent.change(custInput, { target: { value: "CUST-001" } });
+    await waitFor(() => expect(resolveFetchMock).toHaveBeenCalledTimes(1));
+    const custNameInput = container.querySelector(
+      '[data-countimo-field="customer_name"]',
+    ) as HTMLInputElement;
+    await waitFor(() => expect(custNameInput.value).toBe("PT Sumber Rejeki Jaya"));
+
+    // Child table row add
     const addRowBtn = container.querySelector('[data-countimo-action="add_row_items"]') as HTMLButtonElement;
-    expect(addRowBtn).toBeInTheDocument();
     fireEvent.click(addRowBtn);
     expect(screen.getByText(/Daftar Barang \(2 baris\)/i)).toBeInTheDocument();
 
     // Render Single (`flow_settings`)
-    const flowSchema = getSchema("flow_settings")!;
     render(
       <ThemeProvider>
         <MetadataFormView
@@ -63,9 +156,7 @@ describe("Metadata UI Engine & Botanical Shell (Seam 5)", () => {
     expect(screen.getByRole("button", { name: /Simpan Pengaturan/i })).toBeInTheDocument();
   });
 
-  it("renders TermHint tooltip from glossary and hides Right Insight Card when AI panel opens below 1360px", () => {
-    const accountSchema = getSchema("account")!;
-
+  it("renders TermHint tooltip and hides Right Insight Card when AI panel opens below 1360px (TC-UI-02/03)", () => {
     const { rerender } = render(
       <ThemeProvider>
         <MetadataListView
@@ -94,7 +185,6 @@ describe("Metadata UI Engine & Botanical Shell (Seam 5)", () => {
     fireEvent.click(hintBtns[0]);
     expect(screen.getByRole("tooltip")).toHaveTextContent(/rekening|pos keuangan/i);
 
-    // When AI panel opens on < 1360px viewport, Right Insight Card hides automatically
     rerender(
       <ThemeProvider>
         <MetadataListView

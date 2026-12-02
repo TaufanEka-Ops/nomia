@@ -1,0 +1,887 @@
+{
+  "slug": "form_tour",
+  "name": "Form Tour",
+  "label_id": "Formulir Tur Panduan",
+  "module": "Desk",
+  "area_nav": "beranda",
+  "kind": "document",
+  "autoname": {
+    "mode": "field",
+    "pattern": null,
+    "field": "title",
+    "series_options": []
+  },
+  "tree_parent_field": null,
+  "title_field": null,
+  "search_fields": [],
+  "summary_hint_id": "Catatan dokumen untuk Formulir Tur Panduan pada modul Ruang Kerja.",
+  "glossary_key": null,
+  "is_virtual_doctype": false,
+  "permissions": [
+    {
+      "role": "System Manager",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true,
+      "write": true,
+      "create": true,
+      "delete": true,
+      "submit": false,
+      "cancel": false,
+      "amend": false,
+      "report": true,
+      "export": true,
+      "import": false,
+      "print": true,
+      "email": true,
+      "select": false,
+      "share": true
+    },
+    {
+      "role": "Desk User",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true,
+      "write": false,
+      "create": false,
+      "delete": false,
+      "submit": false,
+      "cancel": false,
+      "amend": false,
+      "report": false,
+      "export": false,
+      "import": false,
+      "print": false,
+      "email": false,
+      "select": false,
+      "share": false
+    }
+  ],
+  "fields": [
+    {
+      "fieldname": "title",
+      "fieldtype": "Data",
+      "label_id": "Judul",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": true,
+      "unique": true,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "view_name",
+      "fieldtype": "Select",
+      "label_id": "Tampilan",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "select_options": [
+          "Workspaces",
+          "List",
+          "Form",
+          "Tree",
+          "Page"
+        ]
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "truthy",
+        "target": {
+          "kind": "doc",
+          "field": "ui_tour"
+        }
+      },
+      "mandatory_depends_on": {
+        "op": "truthy",
+        "target": {
+          "kind": "doc",
+          "field": "ui_tour"
+        }
+      },
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "workspace_name",
+      "fieldtype": "Link",
+      "label_id": "Pilih Ruang Kerja",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Workspace"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "ui_tour"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "kind": "doc",
+              "field": "view_name"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Workspaces"
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "list_name",
+      "fieldtype": "Select",
+      "label_id": "Pilih Daftar Tampilan",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "select_options": [
+          "List",
+          "Report",
+          "Dashboard",
+          "Kanban",
+          "Gantt",
+          "Calendar",
+          "File",
+          "Image",
+          "Inbox",
+          "Map"
+        ]
+      },
+      "default_value": "List",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "ui_tour"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "kind": "doc",
+              "field": "view_name"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "List"
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "ui_tour"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "kind": "doc",
+              "field": "view_name"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "List"
+            }
+          }
+        ]
+      },
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "report_name",
+      "fieldtype": "Link",
+      "label_id": "Pilih Laporan",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Report"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "ui_tour"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "kind": "doc",
+              "field": "view_name"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "List"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "kind": "doc",
+              "field": "list_name"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Report"
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "dashboard_name",
+      "fieldtype": "Link",
+      "label_id": "Pilih Dasbor",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Dashboard"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "ui_tour"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "kind": "doc",
+              "field": "view_name"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "List"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "kind": "doc",
+              "field": "list_name"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Dashboard"
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "new_document_form",
+      "fieldtype": "Check",
+      "label_id": "Baru Dokumen Formulir",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "ui_tour"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "kind": "doc",
+              "field": "view_name"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Form"
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "page_name",
+      "fieldtype": "Link",
+      "label_id": "Pilih Halaman",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Page"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "ui_tour"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "kind": "doc",
+              "field": "view_name"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Page"
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "ui_tour"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "kind": "doc",
+              "field": "view_name"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Page"
+            }
+          }
+        ]
+      },
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "reference_doctype",
+      "fieldtype": "Link",
+      "label_id": "Referensi Dokumen",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "DocType"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "unsupported_hook",
+        "reason": "Hook fase lanjutan: (!doc.ui_tour || doc.ui_tour && [\"Workspaces\", \"Page\", \"Tree\"].indexOf(doc.view_name) == -1);"
+      },
+      "mandatory_depends_on": {
+        "op": "not",
+        "arg": {
+          "op": "truthy",
+          "target": {
+            "kind": "doc",
+            "field": "ui_tour"
+          }
+        }
+      },
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "module",
+      "fieldtype": "Link",
+      "label_id": "Modul",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Module Def"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": {
+        "source_field": "reference_doctype",
+        "target_field": "module",
+        "if_empty": true
+      },
+      "depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "ui_tour"
+            }
+          },
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "is_standard"
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "column_break_6",
+      "fieldtype": "Column Break",
+      "label_id": "Kolom",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "ui_tour",
+      "fieldtype": "Check",
+      "label_id": "UI Tur Panduan",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "track_steps",
+      "fieldtype": "Check",
+      "label_id": "Lacak Langkah",
+      "glossary_key": null,
+      "hint_awam": "The next tour will start from where the user left off.",
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "truthy",
+        "target": {
+          "kind": "doc",
+          "field": "ui_tour"
+        }
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "is_standard",
+      "fieldtype": "Check",
+      "label_id": "adalah Standar",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "save_on_complete",
+      "fieldtype": "Check",
+      "label_id": "Save pada Completion",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "not",
+        "arg": {
+          "op": "truthy",
+          "target": {
+            "kind": "doc",
+            "field": "ui_tour"
+          }
+        }
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "first_document",
+      "fieldtype": "Check",
+      "label_id": "Show First Dokumen Tur Panduan",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "not",
+        "arg": {
+          "op": "truthy",
+          "target": {
+            "kind": "doc",
+            "field": "ui_tour"
+          }
+        }
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "include_name_field",
+      "fieldtype": "Check",
+      "label_id": "Include Nama Kolom",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "not",
+            "arg": {
+              "op": "truthy",
+              "target": {
+                "kind": "doc",
+                "field": "ui_tour"
+              }
+            }
+          },
+          {
+            "op": "not",
+            "arg": {
+              "op": "truthy",
+              "target": {
+                "kind": "doc",
+                "field": "first_document"
+              }
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "page_route",
+      "fieldtype": "Small Text",
+      "label_id": "Halaman Rute",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": true,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "section_break_3",
+      "fieldtype": "Section Break",
+      "label_id": "Bagian",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "steps",
+      "fieldtype": "Table",
+      "label_id": "Langkah",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "child_doctype": "Form Tour Step"
+      },
+      "default_value": null,
+      "reqd": true,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "or",
+        "args": [
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "ui_tour"
+            }
+          },
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "reference_doctype"
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    }
+  ]
+}

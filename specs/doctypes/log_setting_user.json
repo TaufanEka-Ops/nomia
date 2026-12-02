@@ -1,0 +1,49 @@
+{
+  "slug": "log_setting_user",
+  "name": "Log Setting User",
+  "label_id": "Log Setting Pengguna",
+  "module": "Core",
+  "area_nav": "setelan",
+  "kind": "child_table",
+  "autoname": {
+    "mode": "field",
+    "pattern": null,
+    "field": "user",
+    "series_options": []
+  },
+  "tree_parent_field": null,
+  "title_field": null,
+  "search_fields": [],
+  "summary_hint_id": "Baris rincian anak untuk Log Setting Pengguna pada modul Core.",
+  "glossary_key": null,
+  "is_virtual_doctype": false,
+  "permissions": [],
+  "fields": [
+    {
+      "fieldname": "user",
+      "fieldtype": "Link",
+      "label_id": "Pengguna Sistem",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "User"
+      },
+      "default_value": null,
+      "reqd": true,
+      "unique": true,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    }
+  ]
+}

@@ -3221,5 +3221,7 @@
       "mandatory_depends_on": null,
       "read_only_depends_on": null
     }
-  ]
+  ],
+  "is_virtual_doctype": false,
+  "permissions": []
 }

@@ -1,0 +1,73 @@
+{
+  "slug": "pos_opening_entry_detail",
+  "name": "POS Opening Entry Detail",
+  "label_id": "POS Saldo Awal Entri Rincian",
+  "module": "Accounts",
+  "area_nav": "kas_bank",
+  "kind": "child_table",
+  "autoname": {
+    "mode": "hash",
+    "pattern": null,
+    "field": null,
+    "series_options": []
+  },
+  "tree_parent_field": null,
+  "title_field": null,
+  "search_fields": [],
+  "summary_hint_id": "Baris rincian anak untuk POS Saldo Awal Entri Rincian pada modul Akuntansi.",
+  "glossary_key": null,
+  "is_virtual_doctype": false,
+  "permissions": [],
+  "fields": [
+    {
+      "fieldname": "mode_of_payment",
+      "fieldtype": "Link",
+      "label_id": "Metode Pembayaran",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Mode of Payment"
+      },
+      "default_value": null,
+      "reqd": true,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "opening_amount",
+      "fieldtype": "Currency",
+      "label_id": "Saldo Awal Jumlah",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": true,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    }
+  ]
+}

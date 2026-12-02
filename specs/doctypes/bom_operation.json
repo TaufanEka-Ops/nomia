@@ -1,0 +1,1072 @@
+{
+  "slug": "bom_operation",
+  "name": "BOM Operation",
+  "label_id": "BOM Operasi",
+  "module": "Manufacturing",
+  "area_nav": "manufaktur",
+  "kind": "child_table",
+  "autoname": {
+    "mode": "hash",
+    "pattern": null,
+    "field": null,
+    "series_options": []
+  },
+  "tree_parent_field": null,
+  "title_field": null,
+  "search_fields": [],
+  "summary_hint_id": "Baris rincian anak untuk BOM Operasi pada modul Manufaktur.",
+  "glossary_key": null,
+  "is_virtual_doctype": false,
+  "permissions": [],
+  "fields": [
+    {
+      "fieldname": "operation",
+      "fieldtype": "Link",
+      "label_id": "Tahap Operasi",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Operation"
+      },
+      "default_value": null,
+      "reqd": true,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "sequence_id",
+      "fieldtype": "Int",
+      "label_id": "Sequence ID",
+      "glossary_key": null,
+      "hint_awam": "If you want to run operations in parallel, keep the same sequence ID for them.",
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "or",
+        "args": [
+          {
+            "op": "eq",
+            "left": {
+              "kind": "parent_doctype"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Routing"
+            }
+          },
+          {
+            "op": "not",
+            "arg": {
+              "op": "truthy",
+              "target": {
+                "kind": "parent",
+                "field": "routing"
+              }
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "finished_good",
+      "fieldtype": "Link",
+      "label_id": "Keluaran Barang",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Item"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "eq",
+        "left": {
+          "kind": "parent",
+          "field": "track_semi_finished_goods"
+        },
+        "right": {
+          "kind": "lit",
+          "value": 1
+        }
+      },
+      "mandatory_depends_on": {
+        "op": "eq",
+        "left": {
+          "kind": "parent",
+          "field": "track_semi_finished_goods"
+        },
+        "right": {
+          "kind": "lit",
+          "value": 1
+        }
+      },
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "finished_good_qty",
+      "fieldtype": "Float",
+      "label_id": "Keluaran Qty",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "1",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "eq",
+        "left": {
+          "kind": "parent",
+          "field": "track_semi_finished_goods"
+        },
+        "right": {
+          "kind": "lit",
+          "value": 1
+        }
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "bom_no",
+      "fieldtype": "Link",
+      "label_id": "Keluaran Barang BOM",
+      "glossary_key": null,
+      "hint_awam": "Pick a BOM to copy its raw materials into this step. Leave it empty to add the raw materials yourself with Add Raw Materials.",
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "BOM"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "eq",
+        "left": {
+          "kind": "parent",
+          "field": "track_semi_finished_goods"
+        },
+        "right": {
+          "kind": "lit",
+          "value": 1
+        }
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "add_raw_materials",
+      "fieldtype": "Button",
+      "label_id": "Tambah Bahan Baku Material",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "not",
+            "arg": {
+              "op": "truthy",
+              "target": {
+                "kind": "doc",
+                "field": "bom_no"
+              }
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "kind": "parent",
+              "field": "track_semi_finished_goods"
+            },
+            "right": {
+              "kind": "lit",
+              "value": 1
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "col_break1",
+      "fieldtype": "Column Break",
+      "label_id": "Kolom",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "workstation_type",
+      "fieldtype": "Link",
+      "label_id": "Stasiun Kerja Tipe",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Workstation Type"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "workstation",
+      "fieldtype": "Link",
+      "label_id": "Stasiun Kerja / Mesin",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Workstation"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "time_in_mins",
+      "fieldtype": "Float",
+      "label_id": "Operasi Waktu",
+      "glossary_key": null,
+      "hint_awam": "In minutes",
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": true,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": {
+        "source_field": "operation",
+        "target_field": "total_operation_time",
+        "if_empty": true
+      },
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "fixed_time",
+      "fieldtype": "Check",
+      "label_id": "Tetap Waktu",
+      "glossary_key": null,
+      "hint_awam": "Operation time does not depend on quantity to produce",
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "is_subcontracted",
+      "fieldtype": "Check",
+      "label_id": "adalah Subcontracted",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "is_final_finished_good",
+      "fieldtype": "Check",
+      "label_id": "Terakhir Langkah",
+      "glossary_key": null,
+      "hint_awam": "Tick this on the step that makes this BOM's own item. The other steps make in-between items.",
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "set_cost_based_on_bom_qty",
+      "fieldtype": "Check",
+      "label_id": "Atur Operating Biaya Based pada BOM Jumlah",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "quality_inspection_required",
+      "fieldtype": "Check",
+      "label_id": "Mutu Inspeksi Wajib",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "truthy",
+        "target": {
+          "kind": "parent",
+          "field": "inspection_required"
+        }
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "warehouse_section",
+      "fieldtype": "Section Break",
+      "label_id": "Gudang",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "skip_material_transfer",
+      "fieldtype": "Check",
+      "label_id": "Skip Material Transfer",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "backflush_from_wip_warehouse",
+      "fieldtype": "Check",
+      "label_id": "Backflush Material Dari WIP Gudang",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "truthy",
+        "target": {
+          "kind": "doc",
+          "field": "skip_material_transfer"
+        }
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "source_warehouse",
+      "fieldtype": "Link",
+      "label_id": "Sumber Gudang",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Warehouse"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "skip_material_transfer"
+            }
+          },
+          {
+            "op": "not",
+            "arg": {
+              "op": "truthy",
+              "target": {
+                "kind": "doc",
+                "field": "backflush_from_wip_warehouse"
+              }
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "column_break_lbhy",
+      "fieldtype": "Column Break",
+      "label_id": "Kolom",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "wip_warehouse",
+      "fieldtype": "Link",
+      "label_id": "WIP Gudang",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Warehouse"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "or",
+        "args": [
+          {
+            "op": "not",
+            "arg": {
+              "op": "truthy",
+              "target": {
+                "kind": "doc",
+                "field": "skip_material_transfer"
+              }
+            }
+          },
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "backflush_from_wip_warehouse"
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "fg_warehouse",
+      "fieldtype": "Link",
+      "label_id": "Finished Goods Gudang",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Warehouse"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "costing_section",
+      "fieldtype": "Section Break",
+      "label_id": "Costing",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "hour_rate",
+      "fieldtype": "Currency",
+      "label_id": "Jam Tarif",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "base_hour_rate",
+      "fieldtype": "Currency",
+      "label_id": "Dasar Jam Tarif(Perusahaan Mata Uang)",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": true,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "eq",
+        "left": {
+          "kind": "parent",
+          "field": "doctype"
+        },
+        "right": {
+          "kind": "lit",
+          "value": "BOM"
+        }
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "batch_size",
+      "fieldtype": "Float",
+      "label_id": "Batch Size",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "1",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": {
+        "source_field": "operation",
+        "target_field": "batch_size",
+        "if_empty": true
+      },
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "column_break_11",
+      "fieldtype": "Column Break",
+      "label_id": "Kolom",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "cost_per_unit",
+      "fieldtype": "Float",
+      "label_id": "Biaya per Satuan",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": true,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "gt",
+            "left": {
+              "kind": "doc",
+              "field": "batch_size"
+            },
+            "right": {
+              "kind": "lit",
+              "value": 0
+            }
+          },
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "set_cost_based_on_bom_qty"
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "base_cost_per_unit",
+      "fieldtype": "Float",
+      "label_id": "Dasar Biaya per Satuan",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": true,
+      "hidden": true,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "operating_cost",
+      "fieldtype": "Currency",
+      "label_id": "Operating Biaya",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": true,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "base_operating_cost",
+      "fieldtype": "Currency",
+      "label_id": "Operating Biaya(Perusahaan Mata Uang)",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": true,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "eq",
+        "left": {
+          "kind": "parent",
+          "field": "doctype"
+        },
+        "right": {
+          "kind": "lit",
+          "value": "BOM"
+        }
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "more_information_section",
+      "fieldtype": "Section Break",
+      "label_id": "Lainnya Informasi",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "description",
+      "fieldtype": "Text Editor",
+      "label_id": "Deskripsi",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "column_break_18",
+      "fieldtype": "Column Break",
+      "label_id": "Kolom",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "image",
+      "fieldtype": "Attach",
+      "label_id": "Gambar",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    }
+  ]
+}

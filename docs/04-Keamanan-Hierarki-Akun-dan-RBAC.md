@@ -47,14 +47,14 @@ flowchart TD
 | **Konfigurasi Server, TLS/Tunnel Online, Backup & Restore DB** | **Boleh (Eksklusif)** | Dilarang | Dilarang | Dilarang | Dilarang |
 | **Lihat Audit Log Keamanan & `Flow Run` Semua Akun** | **Boleh (Penuh)** | Baca saja (jika diizinkan) | Divisinya saja (opsional) | Sesi sendiri saja | Baca saja (jika diizinkan) |
 | **Atur Pengaturan Modul Bisnis (`Accounts/Stock/Mfg/CoreTax Settings`)** | Boleh (opsional/darurat) | **Boleh** | Dilarang | Dilarang | Dilarang |
-| **Kelola Master Data (`COA`, `Item`, `BOM`, `Customer`, `Supplier`)** | Dibatasi* (audit-logged) | **Boleh** | Divisinya saja | Baca / Buat Draf | Baca saja |
-| **Buat & Ubah Draf Transaksi (`docstatus = 0`)** | Dibatasi* | Boleh | **Boleh** (modulnya) | **Boleh** (modul & cabangnya) | Dilarang |
-| **Submit / Posting Jurnal & Stok (`docstatus = 1`)** | Dibatasi* | Boleh | **Boleh** (modulnya) | Dilarang (kecuali izin khusus POS/Gudang) | Dilarang |
-| **Cancel & Amend Transaksi (`docstatus = 2`)** | Dibatasi* | Boleh | **Boleh** (modulnya + alasan wajib) | Dilarang | Dilarang |
-| **Ekspor XML CoreTax DJP & Nomor Faktur Pajak** | Dibatasi* | Boleh (`Pajak Admin`) | **`Pajak Admin`** | Draf saja (`Pajak User`) | Baca saja |
+| **Kelola Master Data (`COA`, `Item`, `BOM`, `Customer`, `Supplier`)** | **Boleh (Penuh — super-user, audit-logged)** | **Boleh** | Divisinya saja | Baca / Buat Draf | Baca saja |
+| **Buat & Ubah Draf Transaksi (`docstatus = 0`)** | **Boleh (Penuh — super-user, audit-logged)** | Boleh | **Boleh** (modulnya) | **Boleh** (modul & cabangnya) | Dilarang |
+| **Submit / Posting Jurnal & Stok (`docstatus = 1`)** | **Boleh (Penuh — super-user, audit-logged)** | Boleh | **Boleh** (modulnya) | Dilarang (kecuali izin khusus POS/Gudang) | Dilarang |
+| **Cancel & Amend Transaksi (`docstatus = 2`)** | **Boleh (Penuh — super-user, audit-logged)** | Boleh | **Boleh** (modulnya + alasan wajib) | Dilarang | Dilarang |
+| **Ekspor XML CoreTax DJP & Nomor Faktur Pajak** | **Boleh (Penuh — super-user, audit-logged)** | Boleh (`Pajak Admin`) | **`Pajak Admin`** | Draf saja (`Pajak User`) | Baca saja |
 | **Batas AI Agent (Tool Calling & In-App Computer Use)** | Penuh + Kelola Kebijakan | Sesuai kebijakan Tier 1 | Baca + Draf + Konfirmasi Submit | Baca + Isi Form Draf (Submit diblokir server) | **Mode Baca Saja** (0 mutasi) |
 
-> *Catatan Prinsip Least Privilege*: Secara default, `Admin Server` adalah peran tata kelola sistem (bukan pembuat jurnal harian) guna menjaga pemisahan wewenang akuntansi; setiap tindakan darurat `Admin Server` pada data bisnis wajib menyertakan alasan dan terekam pada audit log tak terhapus.
+> *Catatan Prinsip Super-User & Audit Otomatis (Decision 2A)*: `Admin Server` (Tier 0) bertindak sebagai *full super-user* yang melewati (`bypass`) seluruh pembatasan `DocPerm` dan `User Permission` pada ke-826 DocType (termasuk PG RLS via `SET LOCAL countimo.bypass_rls = 'on'`), namun dikunci ketat hanya dari koneksi lokal `localhost`/`127.0.0.1`/`::1` dengan TOTP wajib dan tanda tangan *Server Device Key*, serta setiap aksinya dicatat otomatis ke `security_audit_log` yang bersifat *append-only*.
 
 ---
 

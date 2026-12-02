@@ -1,0 +1,1589 @@
+{
+  "slug": "dashboard_chart",
+  "name": "Dashboard Chart",
+  "label_id": "Grafik Dasbor",
+  "module": "Desk",
+  "area_nav": "beranda",
+  "kind": "document",
+  "autoname": {
+    "mode": "field",
+    "pattern": null,
+    "field": "chart_name",
+    "series_options": []
+  },
+  "tree_parent_field": null,
+  "title_field": null,
+  "search_fields": [],
+  "summary_hint_id": "Catatan dokumen untuk Grafik Dasbor pada modul Ruang Kerja.",
+  "glossary_key": null,
+  "is_virtual_doctype": false,
+  "permissions": [
+    {
+      "role": "System Manager",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true,
+      "write": true,
+      "create": true,
+      "delete": true,
+      "submit": false,
+      "cancel": false,
+      "amend": false,
+      "report": true,
+      "export": true,
+      "import": false,
+      "print": true,
+      "email": true,
+      "select": false,
+      "share": true
+    },
+    {
+      "role": "Dashboard Manager",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true,
+      "write": true,
+      "create": true,
+      "delete": true,
+      "submit": false,
+      "cancel": false,
+      "amend": false,
+      "report": true,
+      "export": true,
+      "import": false,
+      "print": true,
+      "email": true,
+      "select": false,
+      "share": true
+    },
+    {
+      "role": "Desk User",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true,
+      "write": false,
+      "create": false,
+      "delete": false,
+      "submit": false,
+      "cancel": false,
+      "amend": false,
+      "report": true,
+      "export": true,
+      "import": false,
+      "print": true,
+      "email": true,
+      "select": false,
+      "share": true
+    }
+  ],
+  "fields": [
+    {
+      "fieldname": "is_standard",
+      "fieldtype": "Check",
+      "label_id": "adalah Standar",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": {
+        "op": "unsupported_hook",
+        "reason": "Hook fase lanjutan: !frappe.boot.developer_mode (unsupported dotted path frappe.boot.developer_mode)"
+      }
+    },
+    {
+      "fieldname": "module",
+      "fieldtype": "Link",
+      "label_id": "Modul",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Module Def"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "truthy",
+        "target": {
+          "kind": "doc",
+          "field": "is_standard"
+        }
+      },
+      "mandatory_depends_on": {
+        "op": "truthy",
+        "target": {
+          "kind": "doc",
+          "field": "is_standard"
+        }
+      },
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "chart_name",
+      "fieldtype": "Data",
+      "label_id": "Grafik Nama",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": true,
+      "unique": true,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "chart_type",
+      "fieldtype": "Select",
+      "label_id": "Grafik Tipe",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "select_options": [
+          "Count",
+          "Sum",
+          "Average",
+          "Group By",
+          "Custom",
+          "Report"
+        ]
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "report_name",
+      "fieldtype": "Link",
+      "label_id": "Laporan Nama",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Report"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "eq",
+        "left": {
+          "kind": "doc",
+          "field": "chart_type"
+        },
+        "right": {
+          "kind": "lit",
+          "value": "Report"
+        }
+      },
+      "mandatory_depends_on": {
+        "op": "eq",
+        "left": {
+          "kind": "doc",
+          "field": "chart_type"
+        },
+        "right": {
+          "kind": "lit",
+          "value": "Report"
+        }
+      },
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "use_report_chart",
+      "fieldtype": "Check",
+      "label_id": "Use Laporan Grafik",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "truthy",
+        "target": {
+          "kind": "doc",
+          "field": "report_name"
+        }
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "x_field",
+      "fieldtype": "Select",
+      "label_id": "X Kolom",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "eq",
+            "left": {
+              "kind": "doc",
+              "field": "chart_type"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Report"
+            }
+          },
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "report_name"
+            }
+          },
+          {
+            "op": "not",
+            "arg": {
+              "op": "truthy",
+              "target": {
+                "kind": "doc",
+                "field": "use_report_chart"
+              }
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "report_name"
+            }
+          },
+          {
+            "op": "not",
+            "arg": {
+              "op": "truthy",
+              "target": {
+                "kind": "doc",
+                "field": "use_report_chart"
+              }
+            }
+          }
+        ]
+      },
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "y_axis",
+      "fieldtype": "Table",
+      "label_id": "Y Axis",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "child_doctype": "Dashboard Chart Field"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "eq",
+            "left": {
+              "kind": "doc",
+              "field": "chart_type"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Report"
+            }
+          },
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "report_name"
+            }
+          },
+          {
+            "op": "not",
+            "arg": {
+              "op": "truthy",
+              "target": {
+                "kind": "doc",
+                "field": "use_report_chart"
+              }
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "report_name"
+            }
+          },
+          {
+            "op": "not",
+            "arg": {
+              "op": "truthy",
+              "target": {
+                "kind": "doc",
+                "field": "use_report_chart"
+              }
+            }
+          }
+        ]
+      },
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "source",
+      "fieldtype": "Link",
+      "label_id": "Grafik Sumber",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Dashboard Chart Source"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "eq",
+        "left": {
+          "kind": "doc",
+          "field": "chart_type"
+        },
+        "right": {
+          "kind": "lit",
+          "value": "Custom"
+        }
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "document_type",
+      "fieldtype": "Link",
+      "label_id": "Dokumen Tipe",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "DocType"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "ne",
+            "left": {
+              "kind": "doc",
+              "field": "chart_type"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Custom"
+            }
+          },
+          {
+            "op": "ne",
+            "left": {
+              "kind": "doc",
+              "field": "chart_type"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Report"
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "ne",
+            "left": {
+              "kind": "doc",
+              "field": "chart_type"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Custom"
+            }
+          },
+          {
+            "op": "ne",
+            "left": {
+              "kind": "doc",
+              "field": "chart_type"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Report"
+            }
+          }
+        ]
+      },
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "parent_document_type",
+      "fieldtype": "Link",
+      "label_id": "Induk Dokumen Tipe",
+      "glossary_key": null,
+      "hint_awam": "The document type selected is a child table, so the parent document type is required.",
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "DocType"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "ne",
+            "left": {
+              "kind": "doc",
+              "field": "chart_type"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Custom"
+            }
+          },
+          {
+            "op": "ne",
+            "left": {
+              "kind": "doc",
+              "field": "chart_type"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Report"
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "based_on",
+      "fieldtype": "Select",
+      "label_id": "Waktu Seri Based pada",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "in",
+        "needle": {
+          "kind": "doc",
+          "field": "chart_type"
+        },
+        "haystack": [
+          "Count",
+          "Sum",
+          "Average"
+        ]
+      },
+      "mandatory_depends_on": {
+        "op": "in",
+        "needle": {
+          "kind": "doc",
+          "field": "chart_type"
+        },
+        "haystack": [
+          "Count",
+          "Sum",
+          "Average"
+        ]
+      },
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "value_based_on",
+      "fieldtype": "Select",
+      "label_id": "Nilai Based pada",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "in",
+        "needle": {
+          "kind": "doc",
+          "field": "chart_type"
+        },
+        "haystack": [
+          "Sum",
+          "Average"
+        ]
+      },
+      "mandatory_depends_on": {
+        "op": "in",
+        "needle": {
+          "kind": "doc",
+          "field": "chart_type"
+        },
+        "haystack": [
+          "Sum",
+          "Average"
+        ]
+      },
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "group_by_type",
+      "fieldtype": "Select",
+      "label_id": "Grup berdasarkan Tipe",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "select_options": [
+          "Count",
+          "Sum",
+          "Average"
+        ]
+      },
+      "default_value": "Count",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "eq",
+        "left": {
+          "kind": "doc",
+          "field": "chart_type"
+        },
+        "right": {
+          "kind": "lit",
+          "value": "Group By"
+        }
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "group_by_based_on",
+      "fieldtype": "Select",
+      "label_id": "Grup berdasarkan Based pada",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "eq",
+        "left": {
+          "kind": "doc",
+          "field": "chart_type"
+        },
+        "right": {
+          "kind": "lit",
+          "value": "Group By"
+        }
+      },
+      "mandatory_depends_on": {
+        "op": "eq",
+        "left": {
+          "kind": "doc",
+          "field": "chart_type"
+        },
+        "right": {
+          "kind": "lit",
+          "value": "Group By"
+        }
+      },
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "aggregate_function_based_on",
+      "fieldtype": "Select",
+      "label_id": "Aggregate Function Based pada",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "in",
+        "needle": {
+          "kind": "doc",
+          "field": "group_by_type"
+        },
+        "haystack": [
+          "Sum",
+          "Average"
+        ]
+      },
+      "mandatory_depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "eq",
+            "left": {
+              "kind": "doc",
+              "field": "chart_type"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Group By"
+            }
+          },
+          {
+            "op": "in",
+            "needle": {
+              "kind": "doc",
+              "field": "group_by_type"
+            },
+            "haystack": [
+              "Sum",
+              "Average"
+            ]
+          }
+        ]
+      },
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "number_of_groups",
+      "fieldtype": "Int",
+      "label_id": "Nomor dari Grup",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "eq",
+        "left": {
+          "kind": "doc",
+          "field": "chart_type"
+        },
+        "right": {
+          "kind": "lit",
+          "value": "Group By"
+        }
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "column_break_6",
+      "fieldtype": "Column Break",
+      "label_id": "Kolom",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "is_public",
+      "fieldtype": "Check",
+      "label_id": "adalah Publik",
+      "glossary_key": null,
+      "hint_awam": "This chart will be available to all Users if this is set",
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "heatmap_year",
+      "fieldtype": "Select",
+      "label_id": "Tahun",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "eq",
+        "left": {
+          "kind": "doc",
+          "field": "type"
+        },
+        "right": {
+          "kind": "lit",
+          "value": "Heatmap"
+        }
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "timespan",
+      "fieldtype": "Select",
+      "label_id": "Timespan",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "select_options": [
+          "Last Year",
+          "Last Quarter",
+          "Last Month",
+          "Last Week",
+          "Select Date Range"
+        ]
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "timeseries"
+            }
+          },
+          {
+            "op": "ne",
+            "left": {
+              "kind": "doc",
+              "field": "type"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Heatmap"
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "from_date",
+      "fieldtype": "Date",
+      "label_id": "Dari Tanggal",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "eq",
+        "left": {
+          "kind": "doc",
+          "field": "timespan"
+        },
+        "right": {
+          "kind": "lit",
+          "value": "Select Date Range"
+        }
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "to_date",
+      "fieldtype": "Date",
+      "label_id": "ke Tanggal",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "eq",
+        "left": {
+          "kind": "doc",
+          "field": "timespan"
+        },
+        "right": {
+          "kind": "lit",
+          "value": "Select Date Range"
+        }
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "time_interval",
+      "fieldtype": "Select",
+      "label_id": "Waktu Interval",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "select_options": [
+          "Yearly",
+          "Quarterly",
+          "Monthly",
+          "Weekly",
+          "Daily"
+        ]
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "timeseries"
+            }
+          },
+          {
+            "op": "ne",
+            "left": {
+              "kind": "doc",
+              "field": "type"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Heatmap"
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "timeseries",
+      "fieldtype": "Check",
+      "label_id": "Waktu Seri",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "not",
+        "arg": {
+          "op": "in",
+          "needle": {
+            "kind": "doc",
+            "field": "chart_type"
+          },
+          "haystack": [
+            "Group By",
+            "Report"
+          ]
+        }
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "type",
+      "fieldtype": "Select",
+      "label_id": "Tipe",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "select_options": [
+          "Line",
+          "Bar",
+          "Percentage",
+          "Pie",
+          "Donut",
+          "Heatmap"
+        ]
+      },
+      "default_value": "Line",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "show_values_over_chart",
+      "fieldtype": "Check",
+      "label_id": "Show Nilai over Grafik",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "or",
+        "args": [
+          {
+            "op": "eq",
+            "left": {
+              "kind": "doc",
+              "field": "type"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Bar"
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "kind": "doc",
+              "field": "type"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Line"
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "currency",
+      "fieldtype": "Link",
+      "label_id": "Mata Uang",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Currency"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "filters_section",
+      "fieldtype": "Section Break",
+      "label_id": "Filter",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "filters_json",
+      "fieldtype": "Code",
+      "label_id": "Filter JSON",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": true,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "dynamic_filters_section",
+      "fieldtype": "Section Break",
+      "label_id": "Dynamic Filter",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "dynamic_filters_json",
+      "fieldtype": "Code",
+      "label_id": "Dynamic Filter JSON",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "chart_options_section",
+      "fieldtype": "Section Break",
+      "label_id": "Grafik Opsi",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "custom_options",
+      "fieldtype": "Code",
+      "label_id": "Kustom Opsi",
+      "glossary_key": null,
+      "hint_awam": "Ex: \"colors\": [\"#d1d8dd\", \"#ff5858\"]",
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "column_break_2",
+      "fieldtype": "Column Break",
+      "label_id": "Kolom",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "color",
+      "fieldtype": "Color",
+      "label_id": "Warna",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "ne",
+            "left": {
+              "kind": "doc",
+              "field": "chart_type"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Report"
+            }
+          },
+          {
+            "op": "ne",
+            "left": {
+              "kind": "doc",
+              "field": "type"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Heatmap"
+            }
+          }
+        ]
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "empty_state_message",
+      "fieldtype": "Small Text",
+      "label_id": "Empty Status Pesan",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "section_break_10",
+      "fieldtype": "Section Break",
+      "label_id": "Bagian",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "last_synced_on",
+      "fieldtype": "Datetime",
+      "label_id": "Terakhir Synced pada",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": true,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "roles",
+      "fieldtype": "Table",
+      "label_id": "Peran",
+      "glossary_key": null,
+      "hint_awam": "If set, only user with these roles can access this chart. If not set, DocType or Report permissions will be used.",
+      "show_inline_helper": false,
+      "options": {
+        "child_doctype": "Has Role"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    }
+  ]
+}

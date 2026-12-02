@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 
 use countimo_metadata::{DoctypeSpec, EntityKind, FieldSpec, FieldType, MetadataRegistry};
@@ -32,6 +32,24 @@ pub fn pg_ident(prefix: &str, parts: &[&str]) -> String {
     let prefix_len = 54.min(raw.len());
     let cut = &raw[..prefix_len];
     format!("{cut}_{hash_hex}")
+}
+
+pub fn module_slug(module: &str) -> String {
+    let mut out = String::with_capacity(module.len());
+    let mut prev_underscore = false;
+    for ch in module.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            prev_underscore = false;
+        } else if !prev_underscore && !out.is_empty() {
+            out.push('_');
+            prev_underscore = true;
+        }
+    }
+    while out.ends_with('_') {
+        out.pop();
+    }
+    out
 }
 
 fn escape_sql_str(val: &str) -> String {
@@ -113,76 +131,151 @@ CREATE TABLE IF NOT EXISTS "meta_doctype_manifest" (
     "field_count" INTEGER NOT NULL,
     "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'countimo_app') THEN
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+            "sys_singles",
+            "sys_series",
+            "meta_custom_field",
+            "meta_property_setter",
+            "meta_doctype_manifest"
+        TO "countimo_app";
+    END IF;
+END $$;
 "#
     .to_owned()
 }
 
-pub fn generate_spike_50_sql(
+pub type ModuleMigrationsOutput = (BTreeMap<String, String>, Vec<(String, SqlTableStats)>);
+
+/// Deterministic per-module PostgreSQL migrations (`0010_mod_<module>.sql .. 0040_mod_<module>.sql`)
+/// covering all 826 active DocTypes across 31 modules, with `ENABLE/FORCE ROW LEVEL SECURITY`
+/// on `doc_company` and every physical table carrying a `company` column.
+pub fn generate_module_migrations(
     registry: &MetadataRegistry,
-) -> Result<(String, Vec<(String, SqlTableStats)>), CodegenError> {
-    let mut out = String::from(
-        "-- Countimo Clean-Room Migration 0002: 50 Spike DocTypes (48 Physical Tables + 2 Singles)\n\
-         -- Generated deterministically by countimo-codegen (do not edit by hand).\n\n",
-    );
+) -> Result<ModuleMigrationsOutput, CodegenError> {
+    let mut by_module: BTreeMap<String, (&str, Vec<&DoctypeSpec>)> = BTreeMap::new();
+    for spec in registry.doctypes() {
+        let mslug = module_slug(&spec.module);
+        by_module
+            .entry(mslug)
+            .or_insert_with(|| (spec.module.as_str(), Vec::new()))
+            .1
+            .push(spec);
+    }
+
+    let mut migration_files = BTreeMap::new();
     let mut stats = Vec::with_capacity(registry.len());
 
-    for spec in registry.doctypes() {
-        let slug = DoctypeSlug::parse(&spec.slug)
-            .map_err(|err| CodegenError::Generation(err.to_string()))?;
+    for (idx, (mslug, (module_name, specs))) in by_module.into_iter().enumerate() {
+        let seq = 10 + idx;
+        let rel_path = format!("migrations/{seq:04}_mod_{mslug}.sql");
 
-        if matches!(spec.kind, EntityKind::Single | EntityKind::Virtual) {
-            let kind_str = if spec.kind == EntityKind::Single {
-                "single"
-            } else {
-                "virtual"
+        let mut physical_count = 0usize;
+        let mut single_count = 0usize;
+        let mut virtual_count = 0usize;
+        for s in &specs {
+            match s.kind {
+                EntityKind::Single => single_count += 1,
+                EntityKind::Virtual => virtual_count += 1,
+                _ => physical_count += 1,
+            }
+        }
+
+        let mut out = format!(
+            "-- Countimo Clean-Room Migration {seq:04}: Module {module_name} ({physical_count} physical, {single_count} single, {virtual_count} virtual)\n\
+             -- Generated deterministically by countimo-codegen (do not edit by hand).\n\n"
+        );
+
+        let mut physical_tables_in_mod: Vec<String> = Vec::with_capacity(physical_count);
+
+        for spec in specs {
+            let slug = DoctypeSlug::parse(&spec.slug)
+                .map_err(|err| CodegenError::Generation(err.to_string()))?;
+
+            if !spec.is_physical_table() {
+                let kind_str = if spec.kind == EntityKind::Single {
+                    "single"
+                } else {
+                    "virtual"
+                };
+                let _ = writeln!(
+                    out,
+                    "-- [{kind_str}] {} ({}) stored in sys_singles / virtual provider",
+                    spec.name, spec.slug
+                );
+                let _ = writeln!(
+                    out,
+                    "INSERT INTO \"meta_doctype_manifest\" (\"slug\", \"name\", \"kind\", \"table_name\", \"field_count\")\n\
+                     VALUES ('{}', '{}', '{kind_str}', NULL, {})\n\
+                     ON CONFLICT (\"slug\") DO UPDATE SET \"name\" = EXCLUDED.\"name\", \"kind\" = EXCLUDED.\"kind\", \"table_name\" = NULL, \"field_count\" = EXCLUDED.\"field_count\", \"updated_at\" = NOW();\n",
+                    escape_sql_str(slug.as_str()),
+                    escape_sql_str(&spec.name),
+                    spec.fields.len(),
+                );
+                stats.push((
+                    spec.slug.clone(),
+                    SqlTableStats {
+                        sql_columns: 0,
+                        virtual_fields_skipped: spec.fields.iter().filter(|f| f.is_virtual).count(),
+                    },
+                ));
+                continue;
+            }
+
+            let table_name = slug.table_name();
+            let table_stats = emit_physical_table(&mut out, spec, &table_name);
+            physical_tables_in_mod.push(table_name.clone());
+
+            let kind_str = match spec.kind {
+                EntityKind::Document => "document",
+                EntityKind::Submittable => "submittable",
+                EntityKind::ChildTable => "child_table",
+                EntityKind::Tree => "tree",
+                EntityKind::Single | EntityKind::Virtual => unreachable!(),
             };
             let _ = writeln!(
                 out,
-                "-- [{kind_str}] {} ({}) stored in sys_singles / virtual provider",
-                spec.name, spec.slug
-            );
-            let _ = writeln!(
-                out,
                 "INSERT INTO \"meta_doctype_manifest\" (\"slug\", \"name\", \"kind\", \"table_name\", \"field_count\")\n\
-                 VALUES ('{}', '{}', '{kind_str}', NULL, {})\n\
-                 ON CONFLICT (\"slug\") DO UPDATE SET \"name\" = EXCLUDED.\"name\", \"kind\" = EXCLUDED.\"kind\", \"table_name\" = NULL, \"field_count\" = EXCLUDED.\"field_count\", \"updated_at\" = NOW();\n",
+                 VALUES ('{}', '{}', '{kind_str}', '{}', {})\n\
+                 ON CONFLICT (\"slug\") DO UPDATE SET \"name\" = EXCLUDED.\"name\", \"kind\" = EXCLUDED.\"kind\", \"table_name\" = EXCLUDED.\"table_name\", \"field_count\" = EXCLUDED.\"field_count\", \"updated_at\" = NOW();\n",
                 escape_sql_str(slug.as_str()),
                 escape_sql_str(&spec.name),
+                escape_sql_str(&table_name),
                 spec.fields.len(),
             );
-            stats.push((
-                spec.slug.clone(),
-                SqlTableStats {
-                    sql_columns: 0,
-                    virtual_fields_skipped: spec.fields.iter().filter(|f| f.is_virtual).count(),
-                },
-            ));
-            continue;
+            stats.push((spec.slug.clone(), table_stats));
         }
 
-        let table_name = slug.table_name();
-        let table_stats = emit_physical_table(&mut out, spec, &table_name);
-        let kind_str = match spec.kind {
-            EntityKind::Document => "document",
-            EntityKind::Submittable => "submittable",
-            EntityKind::ChildTable => "child_table",
-            EntityKind::Tree => "tree",
-            EntityKind::Single | EntityKind::Virtual => unreachable!(),
-        };
-        let _ = writeln!(
-            out,
-            "INSERT INTO \"meta_doctype_manifest\" (\"slug\", \"name\", \"kind\", \"table_name\", \"field_count\")\n\
-             VALUES ('{}', '{}', '{kind_str}', '{}', {})\n\
-             ON CONFLICT (\"slug\") DO UPDATE SET \"name\" = EXCLUDED.\"name\", \"kind\" = EXCLUDED.\"kind\", \"table_name\" = EXCLUDED.\"table_name\", \"field_count\" = EXCLUDED.\"field_count\", \"updated_at\" = NOW();\n",
-            escape_sql_str(slug.as_str()),
-            escape_sql_str(&spec.name),
-            escape_sql_str(&table_name),
-            spec.fields.len(),
-        );
-        stats.push((spec.slug.clone(), table_stats));
+        if !physical_tables_in_mod.is_empty() {
+            let quoted_tables: Vec<String> = physical_tables_in_mod
+                .iter()
+                .map(|t| format!("\"{t}\""))
+                .collect();
+            let _ = writeln!(
+                out,
+                "DO $$\n\
+                 BEGIN\n\
+                 \x20   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'countimo_app') THEN\n\
+                 \x20       GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE {} TO \"countimo_app\";\n\
+                 \x20   END IF;\n\
+                 END $$;",
+                quoted_tables.join(", ")
+            );
+        }
+
+        migration_files.insert(rel_path, out);
     }
 
-    Ok((out, stats))
+    Ok((migration_files, stats))
+}
+
+fn has_physical_company_column(spec: &DoctypeSpec) -> bool {
+    spec.fields.iter().any(|f| {
+        f.fieldname == "company" && !f.is_virtual && f.fieldtype.sql_column_type().is_some()
+    })
 }
 
 fn emit_physical_table(out: &mut String, spec: &DoctypeSpec, table_name: &str) -> SqlTableStats {
@@ -327,6 +420,34 @@ fn emit_physical_table(out: &mut String, spec: &DoctypeSpec, table_name: &str) -
     for idx in indexes {
         let _ = writeln!(out, "{idx}");
     }
+
+    // Hybrid PostgreSQL Native RLS on `doc_company` (`name`) and every physical table with `company` column
+    let rls_col = if spec.slug == "company" {
+        Some("name")
+    } else if has_physical_company_column(spec) {
+        Some("company")
+    } else {
+        None
+    };
+
+    if let Some(col) = rls_col {
+        let _ = writeln!(
+            out,
+            "ALTER TABLE \"{table_name}\" ENABLE ROW LEVEL SECURITY;\n\
+             ALTER TABLE \"{table_name}\" FORCE ROW LEVEL SECURITY;\n\
+             DROP POLICY IF EXISTS \"company_isolation\" ON \"{table_name}\";\n\
+             CREATE POLICY \"company_isolation\" ON \"{table_name}\"\n\
+             \x20   USING (\n\
+             \x20       current_setting('countimo.bypass_rls', true) = 'on'\n\
+             \x20       OR \"{col}\" = ANY(string_to_array(NULLIF(current_setting('countimo.allowed_companies', true), ''), ','))\n\
+             \x20   )\n\
+             \x20   WITH CHECK (\n\
+             \x20       current_setting('countimo.bypass_rls', true) = 'on'\n\
+             \x20       OR \"{col}\" = ANY(string_to_array(NULLIF(current_setting('countimo.allowed_companies', true), ''), ','))\n\
+             \x20   );"
+        );
+    }
+
     let _ = writeln!(out);
 
     SqlTableStats {

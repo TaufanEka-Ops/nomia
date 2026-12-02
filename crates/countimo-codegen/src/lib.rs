@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use countimo_metadata::{EntityKind, MetadataRegistry, SafeExpr};
+use countimo_metadata::{MetadataRegistry, SafeExpr};
 
 pub mod audit;
 pub mod error;
@@ -13,11 +13,11 @@ pub mod ui_gen;
 pub use audit::{AuditReport, DoctypeAuditEntry};
 pub use error::{CodegenError, DriftReport};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CodegenOutput {
-    pub files: BTreeMap<String, String>,
-    pub audit: AuditReport,
-}
+/// RBAC migrations owned by Sub-Milestone 1A (`countimo-rbac`) and intentionally excluded from codegen drift checks.
+pub const NON_CODEGEN_MIGRATIONS: &[&str] = &[
+    "migrations/0002_sys_auth_rbac.sql",
+    "migrations/0003_seed_rbac_defaults.sql",
+];
 
 fn count_exprs(expr: &Option<SafeExpr>) -> (usize, usize) {
     match expr {
@@ -27,16 +27,22 @@ fn count_exprs(expr: &Option<SafeExpr>) -> (usize, usize) {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodegenOutput {
+    pub files: BTreeMap<String, String>,
+    pub audit: AuditReport,
+}
+
 /// Pure deterministic generator: converts validated Clean-Room specs into PostgreSQL DDL,
-/// Rust manifest constants, and React UI schema JSON contracts without touching disk.
+/// Rust manifest constants, React manifest/glossary JSON, and audit report without touching disk.
 pub fn generate_all(registry: &MetadataRegistry) -> Result<CodegenOutput, CodegenError> {
     let mut files = BTreeMap::new();
 
     let sys_core_sql = sql_gen::generate_sys_core_sql();
     files.insert("migrations/0001_sys_core.sql".to_owned(), sys_core_sql);
 
-    let (spike_sql, sql_stats) = sql_gen::generate_spike_50_sql(registry)?;
-    files.insert("migrations/0002_spike_50.sql".to_owned(), spike_sql);
+    let (mod_migrations, sql_stats) = sql_gen::generate_module_migrations(registry)?;
+    files.extend(mod_migrations);
 
     let rust_manifest = rust_gen::generate_rust_manifest(registry);
     files.insert(
@@ -69,12 +75,8 @@ pub fn generate_all(registry: &MetadataRegistry) -> Result<CodegenOutput, Codege
     let mut safe_expr_unsupported = 0usize;
 
     for spec in registry.doctypes() {
-        let (ui_schema, child_inc, child_def) = ui_gen::build_ui_schema(spec, registry);
-        let schema_json = serde_json::to_string_pretty(&ui_schema)? + "\n";
-        files.insert(
-            format!("apps/desktop/src/generated/schemas/{}.json", spec.slug),
-            schema_json,
-        );
+        // Build UI schema strictly to audit child-table resolution (do NOT emit 826 bundled JSON files).
+        let (_ui_schema, child_inc, child_def) = ui_gen::build_ui_schema(spec, registry);
 
         let mut dt_expr_total = 0usize;
         let mut dt_expr_unsup = 0usize;
@@ -90,10 +92,10 @@ pub fn generate_all(registry: &MetadataRegistry) -> Result<CodegenOutput, Codege
             }
         }
 
-        if matches!(spec.kind, EntityKind::Single | EntityKind::Virtual) {
-            single_count += 1;
-        } else {
+        if spec.is_physical_table() {
             physical_table_count += 1;
+        } else {
+            single_count += 1;
         }
 
         let st = stats_by_slug
@@ -172,6 +174,47 @@ pub fn check_outputs(output: &CodegenOutput, out_root: &Path) -> Result<(), Vec<
             }
         }
     }
+
+    // Ensure no stale `migrations/*.sql` files exist outside codegen output + 1A RBAC migrations
+    let mig_dir = out_root.join("migrations");
+    if let Ok(entries) = fs::read_dir(&mig_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|s| s.to_str()) != Some("sql") {
+                continue;
+            }
+            if let Some(file_name) = path.file_name().and_then(|s| s.to_str()) {
+                let rel = format!("migrations/{file_name}");
+                if NON_CODEGEN_MIGRATIONS.contains(&rel.as_str()) {
+                    continue;
+                }
+                if !output.files.contains_key(&rel) {
+                    drifts.push(DriftReport {
+                        path: rel,
+                        reason: "berkas migrasi usang harus dihapus".to_owned(),
+                    });
+                }
+            }
+        }
+    }
+
+    // Ensure no legacy bundled `apps/desktop/src/generated/schemas/*.json` files remain
+    let schemas_dir = out_root.join("apps/desktop/src/generated/schemas");
+    if let Ok(entries) = fs::read_dir(&schemas_dir) {
+        for entry in entries.flatten() {
+            if entry.path().extension().and_then(|s| s.to_str()) == Some("json") {
+                drifts.push(DriftReport {
+                    path: format!(
+                        "apps/desktop/src/generated/schemas/{}",
+                        entry.file_name().to_string_lossy()
+                    ),
+                    reason: "skema statis fase 0 tidak boleh dibundel lagi (gunakan lazy loader)"
+                        .to_owned(),
+                });
+            }
+        }
+    }
+
     if drifts.is_empty() {
         Ok(())
     } else {

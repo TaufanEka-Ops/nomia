@@ -1,0 +1,103 @@
+{
+  "slug": "item_tax_template_detail",
+  "name": "Item Tax Template Detail",
+  "label_id": "Barang Pajak Templat Rincian",
+  "module": "Accounts",
+  "area_nav": "buku_besar",
+  "kind": "child_table",
+  "autoname": {
+    "mode": "hash",
+    "pattern": null,
+    "field": null,
+    "series_options": []
+  },
+  "tree_parent_field": null,
+  "title_field": null,
+  "search_fields": [],
+  "summary_hint_id": "Baris rincian anak untuk Barang Pajak Templat Rincian pada modul Akuntansi.",
+  "glossary_key": null,
+  "is_virtual_doctype": false,
+  "permissions": [],
+  "fields": [
+    {
+      "fieldname": "tax_type",
+      "fieldtype": "Link",
+      "label_id": "Pajak",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Account"
+      },
+      "default_value": null,
+      "reqd": true,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "tax_rate",
+      "fieldtype": "Float",
+      "label_id": "Pajak Tarif",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": {
+        "op": "truthy",
+        "target": {
+          "kind": "doc",
+          "field": "not_applicable"
+        }
+      }
+    },
+    {
+      "fieldname": "not_applicable",
+      "fieldtype": "Check",
+      "label_id": "Not Applicable",
+      "glossary_key": null,
+      "hint_awam": "Check if this tax is not applicable to items (distinct from 0% rate)",
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    }
+  ]
+}

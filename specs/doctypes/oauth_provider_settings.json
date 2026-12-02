@@ -1,0 +1,72 @@
+{
+  "slug": "oauth_provider_settings",
+  "name": "OAuth Provider Settings",
+  "label_id": "Pengaturan Penyedia OAuth",
+  "module": "Integrations",
+  "area_nav": "modul_lain",
+  "kind": "single",
+  "autoname": {
+    "mode": "hash",
+    "pattern": null,
+    "field": null,
+    "series_options": []
+  },
+  "tree_parent_field": null,
+  "title_field": null,
+  "search_fields": [],
+  "summary_hint_id": "Pengaturan tunggal untuk Pengaturan Penyedia OAuth pada modul Integrasi.",
+  "glossary_key": null,
+  "is_virtual_doctype": false,
+  "permissions": [
+    {
+      "role": "System Manager",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true,
+      "write": true,
+      "create": true,
+      "delete": true,
+      "submit": false,
+      "cancel": false,
+      "amend": false,
+      "report": false,
+      "export": false,
+      "import": false,
+      "print": true,
+      "email": true,
+      "select": false,
+      "share": true
+    }
+  ],
+  "fields": [
+    {
+      "fieldname": "skip_authorization",
+      "fieldtype": "Select",
+      "label_id": "Skip Otorisasi",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "select_options": [
+          "Force",
+          "Auto"
+        ]
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    }
+  ]
+}

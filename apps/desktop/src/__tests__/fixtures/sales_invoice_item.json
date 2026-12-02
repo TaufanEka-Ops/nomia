@@ -1,0 +1,21 @@
+{
+  "slug": "sales_invoice_item",
+  "name": "Sales Invoice Item",
+  "label_id": "Baris Barang Faktur Penjualan",
+  "module": "Accounts",
+  "area_nav": "penjualan",
+  "kind": "child_table",
+  "autoname": { "mode": "hash", "pattern": null, "field": null, "series_options": [] },
+  "tree_parent_field": null,
+  "title_field": null,
+  "search_fields": [],
+  "summary_hint_id": "Rincian baris barang pada Faktur Penjualan.",
+  "glossary_key": null,
+  "list_columns": [
+    { "fieldname": "item_code", "label_id": "Kode Barang", "fieldtype": "Link", "glossary_key": "sku" },
+    { "fieldname": "qty", "label_id": "Jumlah", "fieldtype": "Float", "glossary_key": null },
+    { "fieldname": "rate", "label_id": "Harga Satuan", "fieldtype": "Currency", "glossary_key": null }
+  ],
+  "standard_filters": [],
+  "tabs": []
+}

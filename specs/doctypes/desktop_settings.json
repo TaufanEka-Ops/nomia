@@ -1,0 +1,101 @@
+{
+  "slug": "desktop_settings",
+  "name": "Desktop Settings",
+  "label_id": "Pengaturan Desktop",
+  "module": "Desk",
+  "area_nav": "beranda",
+  "kind": "single",
+  "autoname": {
+    "mode": "hash",
+    "pattern": null,
+    "field": null,
+    "series_options": []
+  },
+  "tree_parent_field": null,
+  "title_field": null,
+  "search_fields": [],
+  "summary_hint_id": "Pengaturan tunggal untuk Pengaturan Desktop pada modul Ruang Kerja.",
+  "glossary_key": null,
+  "is_virtual_doctype": false,
+  "permissions": [
+    {
+      "role": "System Manager",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true,
+      "write": true,
+      "create": true,
+      "delete": true,
+      "submit": false,
+      "cancel": false,
+      "amend": false,
+      "report": false,
+      "export": false,
+      "import": false,
+      "print": true,
+      "email": true,
+      "select": false,
+      "share": true
+    }
+  ],
+  "fields": [
+    {
+      "fieldname": "desktop_page",
+      "fieldtype": "Select",
+      "label_id": "Desktop Halaman",
+      "glossary_key": null,
+      "hint_awam": "Apps shows the hook-driven apps screen. Desktop Icons shows the arrangeable desktop icon grid instead.",
+      "show_inline_helper": false,
+      "options": {
+        "select_options": [
+          "Apps",
+          "Desktop Icons"
+        ]
+      },
+      "default_value": "Apps",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "icon_style",
+      "fieldtype": "Select",
+      "label_id": "Ikon Style",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "select_options": [
+          "Subtle",
+          "Solid"
+        ]
+      },
+      "default_value": "Solid",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    }
+  ]
+}

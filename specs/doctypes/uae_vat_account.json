@@ -1,0 +1,49 @@
+{
+  "slug": "uae_vat_account",
+  "name": "UAE VAT Account",
+  "label_id": "UAE PPN Akun",
+  "module": "Regional",
+  "area_nav": "laporan_pajak",
+  "kind": "child_table",
+  "autoname": {
+    "mode": "expression",
+    "pattern": "account",
+    "field": null,
+    "series_options": []
+  },
+  "tree_parent_field": null,
+  "title_field": null,
+  "search_fields": [],
+  "summary_hint_id": "Baris rincian anak untuk UAE PPN Akun pada modul Regional.",
+  "glossary_key": null,
+  "is_virtual_doctype": false,
+  "permissions": [],
+  "fields": [
+    {
+      "fieldname": "account",
+      "fieldtype": "Link",
+      "label_id": "Akun",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Account"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    }
+  ]
+}

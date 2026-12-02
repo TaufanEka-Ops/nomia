@@ -1,0 +1,49 @@
+{
+  "slug": "flow_agent_knowledge_base",
+  "name": "Flow Agent Knowledge Base",
+  "label_id": "Alur Agent Pengetahuan Dasar",
+  "module": "Flow",
+  "area_nav": "setelan",
+  "kind": "child_table",
+  "autoname": {
+    "mode": "hash",
+    "pattern": null,
+    "field": null,
+    "series_options": []
+  },
+  "tree_parent_field": null,
+  "title_field": null,
+  "search_fields": [],
+  "summary_hint_id": "Baris rincian anak untuk Alur Agent Pengetahuan Dasar pada modul Asisten AI (Flow).",
+  "glossary_key": null,
+  "is_virtual_doctype": false,
+  "permissions": [],
+  "fields": [
+    {
+      "fieldname": "knowledge_base",
+      "fieldtype": "Link",
+      "label_id": "Pengetahuan Dasar",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Flow Knowledge Base"
+      },
+      "default_value": null,
+      "reqd": true,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    }
+  ]
+}

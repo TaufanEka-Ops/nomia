@@ -6,6 +6,7 @@ use base64::engine::general_purpose::STANDARD;
 use countimo_types::CountimoError;
 use ed25519_dalek::{Signer, SigningKey};
 use rand::rngs::OsRng;
+use zeroize::{Zeroize, Zeroizing};
 
 /// OS Keyring & Desktop Ed25519 Device Key seam (`MemorySecretStore` in unit tests).
 pub trait SecretStore: Send + Sync {
@@ -14,11 +15,16 @@ pub trait SecretStore: Send + Sync {
     fn delete_secret(&self, key: &str) -> Result<(), CountimoError>;
     fn get_or_create_device_public_key_b64(&self) -> Result<String, CountimoError>;
     fn sign_challenge(&self, challenge_id: &str, payload_hash_hex: &str) -> Result<String, CountimoError>;
+
+    /// Retrieves a secret wrapped in `Zeroizing<String>` so heap memory is wiped on drop.
+    fn get_zeroizing_secret(&self, key: &str) -> Result<Option<Zeroizing<String>>, CountimoError> {
+        self.get_secret(key).map(|opt| opt.map(Zeroizing::new))
+    }
 }
 
 /// Deterministic in-memory adapter for TDD `S1C-1` and unit tests.
 pub struct MemorySecretStore {
-    secrets: RwLock<HashMap<String, String>>,
+    secrets: RwLock<HashMap<String, Zeroizing<String>>>,
     signing_key: SigningKey,
 }
 
@@ -36,6 +42,13 @@ impl MemorySecretStore {
             signing_key,
         }
     }
+
+    pub fn from_signing_key(signing_key: SigningKey) -> Self {
+        Self {
+            secrets: RwLock::new(HashMap::new()),
+            signing_key,
+        }
+    }
 }
 
 impl SecretStore for MemorySecretStore {
@@ -44,7 +57,7 @@ impl SecretStore for MemorySecretStore {
             .secrets
             .read()
             .map_err(|_| CountimoError::ValidationFailed("secret store lock poisoned".to_owned()))?;
-        Ok(guard.get(key).cloned())
+        Ok(guard.get(key).map(|z| z.as_str().to_owned()))
     }
 
     fn set_secret(&self, key: &str, value: &str) -> Result<(), CountimoError> {
@@ -52,7 +65,7 @@ impl SecretStore for MemorySecretStore {
             .secrets
             .write()
             .map_err(|_| CountimoError::ValidationFailed("secret store lock poisoned".to_owned()))?;
-        guard.insert(key.to_owned(), value.to_owned());
+        guard.insert(key.to_owned(), Zeroizing::new(value.to_owned()));
         Ok(())
     }
 
@@ -61,7 +74,9 @@ impl SecretStore for MemorySecretStore {
             .secrets
             .write()
             .map_err(|_| CountimoError::ValidationFailed("secret store lock poisoned".to_owned()))?;
-        guard.remove(key);
+        if let Some(mut old) = guard.remove(key) {
+            old.zeroize();
+        }
         Ok(())
     }
 

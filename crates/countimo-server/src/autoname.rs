@@ -1,4 +1,4 @@
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use countimo_metadata::{AutonameMode, DoctypeSpec};
 use serde_json::{Map, Value};
 use sqlx::{Postgres, Row, Transaction};
@@ -26,44 +26,69 @@ async fn next_series_counter(
     Ok(row.get("current"))
 }
 
-fn expand_series_pattern(pattern: &str, counter: i64) -> String {
-    let now = Utc::now();
-    let expanded = pattern
-        .replace(".YYYY.", &format!(".{}.", now.format("%Y")))
-        .replace(".YY.", &format!(".{}.", now.format("%y")))
-        .replace(".MM.", &format!(".{}.", now.format("%m")))
-        .replace(".DD.", &format!(".{}.", now.format("%d")))
-        .replace(".YYYY", &now.format("%Y").to_string())
-        .replace("YYYY", &now.format("%Y").to_string())
-        .replace(".MM", &now.format("%m").to_string())
-        .replace(".DD", &now.format("%d").to_string());
+fn is_series_token(seg: &str) -> bool {
+    matches!(seg, "YYYY" | "YY" | "MM" | "DD")
+        || (!seg.is_empty() && seg.chars().all(|c| c == '#'))
+}
 
-    // Find a contiguous run of `#` characters to replace with zero-padded counter.
-    if let Some(start) = expanded.find('#') {
-        let end = expanded[start..]
-            .find(|c: char| c != '#')
-            .map_or(expanded.len(), |offset| start + offset);
-        let width = end - start;
-        let num = format!("{counter:0width$}");
-        let mut out = String::with_capacity(expanded.len());
-        out.push_str(&expanded[..start]);
-        out.push_str(&num);
-        out.push_str(&expanded[end..]);
-        out.replace("..", ".").replace(".-", "-")
-    } else {
-        let cleaned = expanded.replace("..", ".").replace(".-", "-");
-        format!("{cleaned}{counter:05}")
+fn expand_series_pattern(pattern: &str, counter: i64) -> String {
+    expand_series_pattern_at(pattern, counter, Utc::now())
+}
+
+fn expand_series_pattern_at(pattern: &str, counter: i64, now: DateTime<Utc>) -> String {
+    let parts: Vec<&str> = pattern.split('.').collect();
+    let mut out = String::with_capacity(pattern.len() + 8);
+    let mut has_hash_token = false;
+
+    for (idx, &part) in parts.iter().enumerate() {
+        let cur_is_token = is_series_token(part);
+        if idx > 0 {
+            let prev_is_token = is_series_token(parts[idx - 1]);
+            if !prev_is_token && !cur_is_token {
+                out.push('.');
+            }
+        }
+        match part {
+            "YYYY" => out.push_str(&now.format("%Y").to_string()),
+            "YY" => out.push_str(&now.format("%y").to_string()),
+            "MM" => out.push_str(&now.format("%m").to_string()),
+            "DD" => out.push_str(&now.format("%d").to_string()),
+            seg if !seg.is_empty() && seg.chars().all(|c| c == '#') => {
+                has_hash_token = true;
+                let width = seg.len();
+                out.push_str(&format!("{counter:0width$}"));
+            }
+            literal => out.push_str(literal),
+        }
     }
+
+    if !has_hash_token {
+        out.push_str(&format!("{counter:05}"));
+    }
+    out
 }
 
 fn series_key_for_counter(pattern: &str) -> String {
     let now = Utc::now();
-    pattern
-        .replace(".YYYY.", &format!(".{}.", now.format("%Y")))
-        .replace(".YY.", &format!(".{}.", now.format("%y")))
-        .replace(".MM.", &format!(".{}.", now.format("%m")))
-        .replace(".DD.", &format!(".{}.", now.format("%d")))
-        .replace("YYYY", &now.format("%Y").to_string())
+    let parts: Vec<&str> = pattern.split('.').collect();
+    let mut out = String::with_capacity(pattern.len() + 8);
+    for (idx, &part) in parts.iter().enumerate() {
+        let cur_is_token = is_series_token(part);
+        if idx > 0 {
+            let prev_is_token = is_series_token(parts[idx - 1]);
+            if !prev_is_token && !cur_is_token {
+                out.push('.');
+            }
+        }
+        match part {
+            "YYYY" => out.push_str(&now.format("%Y").to_string()),
+            "YY" => out.push_str(&now.format("%y").to_string()),
+            "MM" => out.push_str(&now.format("%m").to_string()),
+            "DD" => out.push_str(&now.format("%d").to_string()),
+            other => out.push_str(other),
+        }
+    }
+    out
 }
 
 fn expand_format_pattern(pattern: &str, payload: &Map<String, Value>) -> String {
@@ -182,5 +207,58 @@ pub async fn generate_doc_name(
         AutonameMode::Hash | AutonameMode::None => {
             Ok(Uuid::new_v4().simple().to_string()[..12].to_owned())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::TimeZone;
+
+    use super::*;
+
+    #[test]
+    fn expand_series_pattern_strips_token_delimiters_around_date_and_counter_tokens() {
+        let dt = Utc.with_ymd_and_hms(2026, 12, 2, 10, 0, 0).unwrap();
+
+        assert_eq!(
+            expand_series_pattern_at("CUST-.YYYY.-", 1, dt),
+            "CUST-2026-00001"
+        );
+        assert_eq!(
+            expand_series_pattern_at("ACC-SINV-.YYYY.-", 7, dt),
+            "ACC-SINV-2026-00007"
+        );
+        assert_eq!(
+            expand_series_pattern_at("ACC-GLE-.YYYY.-.#####", 12, dt),
+            "ACC-GLE-2026-00012"
+        );
+        assert_eq!(
+            expand_series_pattern_at("DUNN-.MM.-.YY.-", 3, dt),
+            "DUNN-12-26-00003"
+        );
+        assert_eq!(
+            expand_series_pattern_at("QA-MEET-.YY.-.MM.-.DD.-.###", 5, dt),
+            "QA-MEET-26-12-02-005"
+        );
+        assert_eq!(
+            expand_series_pattern_at("MPS.YY.-.######", 9, dt),
+            "MPS26-000009"
+        );
+        assert_eq!(
+            expand_series_pattern_at("UT-abc123-.#####", 1, dt),
+            "UT-abc123-00001"
+        );
+        assert_eq!(
+            expand_series_pattern_at("ACC-PT-LNK-.###.", 4, dt),
+            "ACC-PT-LNK-004"
+        );
+        assert_eq!(
+            expand_series_pattern_at("HR-EMP-", 2, dt),
+            "HR-EMP-00002"
+        );
+        assert_eq!(
+            expand_series_pattern_at("V1.0-.YYYY.-", 1, dt),
+            "V1.0-2026-00001"
+        );
     }
 }

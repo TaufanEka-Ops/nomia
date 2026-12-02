@@ -6,7 +6,8 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use countimo_metadata::{DoctypeSpec, EntityKind, FieldSpec, FieldType};
-use countimo_types::{DocStatus, DoctypeSlug};
+use countimo_rbac::{AuthorizedTx, RlsCompiler};
+use countimo_types::{AiAccountPolicy, AuthPrincipal, DocStatus, DoctypeSlug, PermissionAction, UserTier};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -14,8 +15,36 @@ use sqlx::postgres::PgRow;
 use sqlx::{Postgres, QueryBuilder, Row, Transaction};
 
 use crate::AppState;
+use crate::auth_routes::ApiV1Principal;
 use crate::autoname::generate_doc_name;
+use crate::boot::{BootService, EffectivePermSummary, LiveVirtualDocProvider, VirtualDocProvider};
 use crate::error::ServerError;
+use crate::fetch_from::FetchFromResolver;
+use crate::tree::TreeEngine;
+
+const PRIVATE_AUTH_SLUGS: &[&str] = &[
+    "sys_auth_account",
+    "sys_device_session",
+    "sys_refresh_token",
+    "sys_ai_account_policy",
+    "sys_ai_confirmation_challenge",
+    "security_audit_log",
+];
+
+pub(crate) fn resolve_dev_principal() -> AuthPrincipal {
+    AuthPrincipal {
+        auth_account_id: "dev-local".to_owned(),
+        user_id: "Administrator".to_owned(),
+        username: "Administrator".to_owned(),
+        tier: UserTier::Tier0AdminServer,
+        device_id: "dev-device".to_owned(),
+        session_id: "dev-session".to_owned(),
+        roles: vec!["Administrator".to_owned(), "System Manager".to_owned()],
+        module_profile: None,
+        allowed_companies: Vec::new(),
+        ai_policy: AiAccountPolicy::default(),
+    }
+}
 
 #[derive(Debug, Deserialize)]
 pub struct ListQuery {
@@ -36,6 +65,11 @@ const SYSTEM_COLS: &[&str] = &[
 
 fn resolve_spec<'a>(state: &'a AppState, slug_str: &str) -> Result<&'a DoctypeSpec, ServerError> {
     let slug = DoctypeSlug::parse(slug_str).map_err(|e| ServerError::NotFound(e.to_string()))?;
+    if slug.as_str().starts_with("sys_") || PRIVATE_AUTH_SLUGS.contains(&slug.as_str()) {
+        return Err(ServerError::Forbidden(
+            "tabel sistem autentikasi/keamanan tidak dapat diakses lewat CRUD generik".to_owned(),
+        ));
+    }
     state
         .registry
         .get(slug.as_str())
@@ -431,7 +465,7 @@ async fn attach_children(
     Ok(())
 }
 
-async fn insert_physical_row(
+pub(crate) async fn insert_physical_row(
     tx: &mut Transaction<'_, Postgres>,
     spec: &DoctypeSpec,
     name: &str,
@@ -712,10 +746,65 @@ pub async fn health(State(state): State<AppState>) -> Result<Json<Value>, Server
 
     Ok(Json(json!({
         "status": "ok",
-        "mode": "phase_0_spike",
+        "mode": "phase_1",
         "doctypes": state.registry.len(),
         "physical_tables": tables
     })))
+}
+
+async fn resolve_effective_perm(
+    state: &AppState,
+    spec: &DoctypeSpec,
+    principal: &AuthPrincipal,
+) -> Result<EffectivePermSummary, ServerError> {
+    if principal.tier.is_admin_server() {
+        return Ok(EffectivePermSummary::allow_all());
+    }
+    let blocked = BootService::load_blocked_modules(&state.pool, principal).await?;
+    let custom = BootService::load_custom_docperms(&state.pool, &spec.name).await;
+    Ok(BootService::evaluate_perms_for_spec(
+        principal,
+        spec,
+        &custom,
+        &blocked,
+    ))
+}
+
+fn redact_doc_permlevel(doc: &mut Map<String, Value>, spec: &DoctypeSpec, max_readable: u32) {
+    if max_readable == u32::MAX {
+        return;
+    }
+    for f in &spec.fields {
+        if f.permlevel > max_readable {
+            doc.remove(&f.fieldname);
+        }
+    }
+}
+
+fn check_write_permlevel(
+    payload: &Map<String, Value>,
+    spec: &DoctypeSpec,
+    max_writable: u32,
+) -> Result<(), ServerError> {
+    if max_writable == u32::MAX {
+        return Ok(());
+    }
+    let map: BTreeMap<&str, &FieldSpec> = spec
+        .fields
+        .iter()
+        .map(|f| (f.fieldname.as_str(), f))
+        .collect();
+    for key in payload.keys() {
+        if let Some(fspec) = map.get(key.as_str())
+            && fspec.permlevel > max_writable
+        {
+            return Err(ServerError::Forbidden(format!(
+                "kolom '{}' ({}) memerlukan permlevel {} untuk diubah",
+                fspec.label_id, key, fspec.permlevel
+            )));
+        }
+    }
+    Ok(())
 }
 
 pub async fn list_meta_doctypes(State(state): State<AppState>) -> Json<Value> {
@@ -752,14 +841,48 @@ pub async fn list_docs(
     Path(slug): Path<String>,
     Query(query): Query<ListQuery>,
 ) -> Result<Json<Value>, ServerError> {
-    let spec = resolve_spec(&state, &slug)?;
+    v1_list_docs_inner(&state, &slug, &query, &resolve_dev_principal()).await
+}
+
+pub async fn v1_list_docs(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    Query(query): Query<ListQuery>,
+    ApiV1Principal(principal): ApiV1Principal,
+) -> Result<Json<Value>, ServerError> {
+    v1_list_docs_inner(&state, &slug, &query, &principal).await
+}
+
+async fn v1_list_docs_inner(
+    state: &AppState,
+    slug: &str,
+    query: &ListQuery,
+    principal: &AuthPrincipal,
+) -> Result<Json<Value>, ServerError> {
+    let spec = resolve_spec(state, slug)?;
+    let perm = resolve_effective_perm(state, spec, principal).await?;
+    if !perm.can_perform(PermissionAction::Read) {
+        return Err(ServerError::Forbidden(format!(
+            "akses baca '{}' ditolak",
+            spec.label_id
+        )));
+    }
+
     if spec.kind == EntityKind::Single {
-        let doc = read_single_doc(&state, spec).await?;
+        let mut doc = read_single_doc(state, spec).await?;
+        redact_doc_permlevel(&mut doc, spec, perm.max_readable_permlevel);
         return Ok(Json(json!({ "items": [doc], "total": 1 })));
     }
     if spec.kind == EntityKind::Virtual {
-        return Ok(Json(json!({ "items": [], "total": 0 })));
+        let provider = LiveVirtualDocProvider;
+        let items = provider.list_virtual(spec, query.q.as_deref());
+        let total = items.len();
+        return Ok(Json(json!({ "items": items, "total": total })));
     }
+
+    let mut auth_tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    let scopes = BootService::load_user_permission_scopes(auth_tx.tx_mut(), principal).await;
+    let rls = RlsCompiler::compile_where(principal, spec, perm.if_owner_only, &scopes);
 
     let table = format!("doc_{}", spec.slug);
     let cols = select_column_list(spec);
@@ -773,9 +896,18 @@ pub async fn list_docs(
         .map(|s| format!("%{s}%"));
 
     let mut qb: QueryBuilder<'_, Postgres> =
-        QueryBuilder::new(format!("SELECT {cols} FROM \"{table}\""));
+        QueryBuilder::new(format!("SELECT {cols} FROM \"{table}\" WHERE 1=1"));
     let mut count_qb: QueryBuilder<'_, Postgres> =
-        QueryBuilder::new(format!("SELECT COUNT(*) FROM \"{table}\""));
+        QueryBuilder::new(format!("SELECT COUNT(*) FROM \"{table}\" WHERE 1=1"));
+
+    if !rls.sql_where_fragment.trim().is_empty() {
+        qb.push(" AND (");
+        qb.push(&rls.sql_where_fragment);
+        qb.push(")");
+        count_qb.push(" AND (");
+        count_qb.push(&rls.sql_where_fragment);
+        count_qb.push(")");
+    }
 
     if let Some(ref pattern) = q {
         let title_col = spec
@@ -783,21 +915,21 @@ pub async fn list_docs(
             .as_deref()
             .filter(|t| physical_field_specs(spec).iter().any(|f| f.fieldname == *t));
         if let Some(tc) = title_col {
-            qb.push(" WHERE (\"name\" ILIKE ");
+            qb.push(" AND (\"name\" ILIKE ");
             qb.push_bind(pattern.clone());
             qb.push(format!(" OR CAST(\"{tc}\" AS TEXT) ILIKE "));
             qb.push_bind(pattern.clone());
             qb.push(")");
 
-            count_qb.push(" WHERE (\"name\" ILIKE ");
+            count_qb.push(" AND (\"name\" ILIKE ");
             count_qb.push_bind(pattern.clone());
             count_qb.push(format!(" OR CAST(\"{tc}\" AS TEXT) ILIKE "));
             count_qb.push_bind(pattern.clone());
             count_qb.push(")");
         } else {
-            qb.push(" WHERE \"name\" ILIKE ");
+            qb.push(" AND \"name\" ILIKE ");
             qb.push_bind(pattern.clone());
-            count_qb.push(" WHERE \"name\" ILIKE ");
+            count_qb.push(" AND \"name\" ILIKE ");
             count_qb.push_bind(pattern.clone());
         }
     }
@@ -807,12 +939,15 @@ pub async fn list_docs(
     qb.push(" OFFSET ");
     qb.push_bind(offset);
 
-    let rows = qb.build().fetch_all(&state.pool).await?;
-    let total: i64 = count_qb.build().fetch_one(&state.pool).await?.get(0);
+    let rows = qb.build().fetch_all(&mut **auth_tx.tx_mut()).await?;
+    let total: i64 = count_qb.build().fetch_one(&mut **auth_tx.tx_mut()).await?.get(0);
+    auth_tx.commit().await?;
 
     let mut items = Vec::with_capacity(rows.len());
     for row in &rows {
-        items.push(Value::Object(row_to_json(row, spec)?));
+        let mut doc = row_to_json(row, spec)?;
+        redact_doc_permlevel(&mut doc, spec, perm.max_readable_permlevel);
+        items.push(Value::Object(doc));
     }
     Ok(Json(json!({ "items": items, "total": total })))
 }
@@ -821,24 +956,66 @@ pub async fn get_doc(
     State(state): State<AppState>,
     Path((slug, name)): Path<(String, String)>,
 ) -> Result<Json<Value>, ServerError> {
-    let spec = resolve_spec(&state, &slug)?;
+    v1_get_doc_inner(&state, &slug, &name, &resolve_dev_principal()).await
+}
+
+pub async fn v1_get_doc(
+    State(state): State<AppState>,
+    Path((slug, name)): Path<(String, String)>,
+    ApiV1Principal(principal): ApiV1Principal,
+) -> Result<Json<Value>, ServerError> {
+    v1_get_doc_inner(&state, &slug, &name, &principal).await
+}
+
+async fn v1_get_doc_inner(
+    state: &AppState,
+    slug: &str,
+    name: &str,
+    principal: &AuthPrincipal,
+) -> Result<Json<Value>, ServerError> {
+    let spec = resolve_spec(state, slug)?;
+    let perm = resolve_effective_perm(state, spec, principal).await?;
+    if !perm.can_perform(PermissionAction::Read) {
+        return Err(ServerError::Forbidden(format!(
+            "akses baca '{}' ditolak",
+            spec.label_id
+        )));
+    }
+
     if spec.kind == EntityKind::Single {
-        let doc = read_single_doc(&state, spec).await?;
+        let mut doc = read_single_doc(state, spec).await?;
+        redact_doc_permlevel(&mut doc, spec, perm.max_readable_permlevel);
         return Ok(Json(Value::Object(doc)));
     }
+    if spec.kind == EntityKind::Virtual {
+        let provider = LiveVirtualDocProvider;
+        let doc = provider.get_virtual(spec, name).ok_or_else(|| {
+            ServerError::NotFound(format!("{} '{name}' tidak ditemukan", spec.label_id))
+        })?;
+        return Ok(Json(doc));
+    }
+
+    let mut auth_tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let table = format!("doc_{}", spec.slug);
     let cols = select_column_list(spec);
     let sql = format!("SELECT {cols} FROM \"{table}\" WHERE \"name\" = $1");
     let row = sqlx::query(&sql)
-        .bind(&name)
-        .fetch_optional(&state.pool)
+        .bind(name)
+        .fetch_optional(&mut **auth_tx.tx_mut())
         .await?
         .ok_or_else(|| {
             ServerError::NotFound(format!("{} '{name}' tidak ditemukan", spec.label_id))
         })?;
+    auth_tx.commit().await?;
 
     let mut doc = row_to_json(&row, spec)?;
-    attach_children(&state, spec, &mut doc, &name).await?;
+    if perm.if_owner_only && doc.get("owner").and_then(Value::as_str) != Some(&principal.user_id) {
+        return Err(ServerError::Forbidden(
+            "dokumen ini hanya dapat diakses oleh pemiliknya".to_owned(),
+        ));
+    }
+    attach_children(state, spec, &mut doc, name).await?;
+    redact_doc_permlevel(&mut doc, spec, perm.max_readable_permlevel);
     Ok(Json(Value::Object(doc)))
 }
 
@@ -847,43 +1024,133 @@ pub async fn create_doc(
     Path(slug): Path<String>,
     Json(body): Json<Value>,
 ) -> Result<(StatusCode, Json<Value>), ServerError> {
-    let spec = resolve_spec(&state, &slug)?;
-    let payload = body
+    v1_create_doc_inner(&state, &slug, &resolve_dev_principal(), body).await
+}
+
+pub async fn v1_create_doc(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    ApiV1Principal(principal): ApiV1Principal,
+    Json(body): Json<Value>,
+) -> Result<(StatusCode, Json<Value>), ServerError> {
+    v1_create_doc_inner(&state, &slug, &principal, body).await
+}
+
+async fn v1_create_doc_inner(
+    state: &AppState,
+    slug: &str,
+    principal: &AuthPrincipal,
+    body: Value,
+) -> Result<(StatusCode, Json<Value>), ServerError> {
+    let spec = resolve_spec(state, slug)?;
+    let perm = resolve_effective_perm(state, spec, principal).await?;
+    if !perm.can_perform(PermissionAction::Create) {
+        return Err(ServerError::Forbidden(format!(
+            "akses buat '{}' ditolak",
+            spec.label_id
+        )));
+    }
+    if spec.kind == EntityKind::Virtual {
+        return Err(ServerError::Validation(
+            "dokumen Virtual bersifat baca-saja dan tidak dapat dibuat".to_owned(),
+        ));
+    }
+
+    let mut payload = body
         .as_object()
+        .cloned()
         .ok_or_else(|| ServerError::Validation("body JSON harus berupa objek".to_owned()))?;
 
+    check_write_permlevel(&payload, spec, perm.max_writable_permlevel)?;
+
     if spec.kind == EntityKind::Single {
-        let saved = upsert_single_doc(&state, spec, payload).await?;
+        let mut auth_tx = AuthorizedTx::begin(&state.pool, principal).await?;
+        FetchFromResolver::resolve_for_write(
+            auth_tx.tx_mut(),
+            &state.registry,
+            spec,
+            &mut payload,
+        )
+        .await?;
+        auth_tx.commit().await?;
+        let mut saved = upsert_single_doc(state, spec, &payload).await?;
+        redact_doc_permlevel(&mut saved, spec, perm.max_readable_permlevel);
         return Ok((StatusCode::CREATED, Json(Value::Object(saved))));
     }
 
-    validate_required_fields(spec, payload)?;
+    validate_required_fields(spec, &payload)?;
 
-    let mut tx = state.pool.begin().await?;
-    let name = generate_doc_name(&mut tx, spec, payload).await?;
+    let mut auth_tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    FetchFromResolver::resolve_for_write(auth_tx.tx_mut(), &state.registry, spec, &mut payload)
+        .await?;
+
+    let name = generate_doc_name(auth_tx.tx_mut(), spec, &payload).await?;
     let parent_ctx = if spec.kind == EntityKind::ChildTable {
         let p = payload
             .get("parent")
             .and_then(Value::as_str)
-            .unwrap_or("STANDALONE");
+            .unwrap_or("STANDALONE")
+            .to_owned();
         let pt = payload
             .get("parenttype")
             .and_then(Value::as_str)
-            .unwrap_or("Standalone");
+            .unwrap_or("Standalone")
+            .to_owned();
         let pf = payload
             .get("parentfield")
             .and_then(Value::as_str)
-            .unwrap_or("items");
+            .unwrap_or("items")
+            .to_owned();
         Some((p, pt, pf, 1))
     } else {
         None
     };
 
-    insert_physical_row(&mut tx, spec, &name, payload, parent_ctx).await?;
-    replace_children(&mut tx, &state, spec, &name, payload, false).await?;
-    tx.commit().await?;
+    if spec.kind == EntityKind::Tree
+        && !payload.contains_key("lft")
+        && !payload.contains_key("rgt")
+    {
+        let p_col = TreeEngine::parent_column(spec);
+        let parent_val = payload
+            .get(&p_col)
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        if let Some(ref p) = parent_val
+            && !p.trim().is_empty()
+        {
+            // Only allocate interval via TreeEngine if parent row already exists; else allow standalone root/legacy spike seed
+            let table = format!("doc_{}", spec.slug);
+            let parent_exists: bool = sqlx::query(&format!(
+                "SELECT EXISTS(SELECT 1 FROM \"{table}\" WHERE \"name\" = $1)"
+            ))
+            .bind(p.trim())
+            .fetch_one(&mut **auth_tx.tx_mut())
+            .await?
+            .get(0);
+            if parent_exists {
+                let (lft, rgt) =
+                    TreeEngine::insert_node(auth_tx.tx_mut(), spec, &name, Some(p.trim())).await?;
+                payload.insert("lft".to_owned(), json!(lft));
+                payload.insert("rgt".to_owned(), json!(rgt));
+            } else {
+                payload.insert("lft".to_owned(), json!(1));
+                payload.insert("rgt".to_owned(), json!(2));
+            }
+        } else {
+            let (lft, rgt) = TreeEngine::insert_node(auth_tx.tx_mut(), spec, &name, None).await?;
+            payload.insert("lft".to_owned(), json!(lft));
+            payload.insert("rgt".to_owned(), json!(rgt));
+        }
+    }
 
-    let Json(created) = get_doc(State(state), Path((slug, name))).await?;
+    let parent_ref = parent_ctx
+        .as_ref()
+        .map(|(p, pt, pf, idx)| (p.as_str(), pt.as_str(), pf.as_str(), *idx));
+    insert_physical_row(auth_tx.tx_mut(), spec, &name, &payload, parent_ref).await?;
+    replace_children(auth_tx.tx_mut(), state, spec, &name, &payload, false).await?;
+    auth_tx.commit().await?;
+
+    let Json(created) = v1_get_doc_inner(state, slug, &name, principal).await?;
     Ok((StatusCode::CREATED, Json(created)))
 }
 
@@ -892,25 +1159,76 @@ pub async fn update_doc(
     Path((slug, name)): Path<(String, String)>,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, ServerError> {
-    let spec = resolve_spec(&state, &slug)?;
-    let payload = body
+    v1_update_doc_inner(&state, &slug, &name, &resolve_dev_principal(), body).await
+}
+
+pub async fn v1_update_doc(
+    State(state): State<AppState>,
+    Path((slug, name)): Path<(String, String)>,
+    ApiV1Principal(principal): ApiV1Principal,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ServerError> {
+    v1_update_doc_inner(&state, &slug, &name, &principal, body).await
+}
+
+async fn v1_update_doc_inner(
+    state: &AppState,
+    slug: &str,
+    name: &str,
+    principal: &AuthPrincipal,
+    body: Value,
+) -> Result<Json<Value>, ServerError> {
+    let spec = resolve_spec(state, slug)?;
+    let perm = resolve_effective_perm(state, spec, principal).await?;
+    if !perm.can_perform(PermissionAction::Write) {
+        return Err(ServerError::Forbidden(format!(
+            "akses ubah '{}' ditolak",
+            spec.label_id
+        )));
+    }
+    if spec.kind == EntityKind::Virtual {
+        return Err(ServerError::Validation(
+            "dokumen Virtual bersifat baca-saja dan tidak dapat diubah".to_owned(),
+        ));
+    }
+
+    let mut payload = body
         .as_object()
+        .cloned()
         .ok_or_else(|| ServerError::Validation("body JSON harus berupa objek".to_owned()))?;
 
+    check_write_permlevel(&payload, spec, perm.max_writable_permlevel)?;
+
     if spec.kind == EntityKind::Single {
-        let saved = upsert_single_doc(&state, spec, payload).await?;
+        let mut auth_tx = AuthorizedTx::begin(&state.pool, principal).await?;
+        FetchFromResolver::resolve_for_write(
+            auth_tx.tx_mut(),
+            &state.registry,
+            spec,
+            &mut payload,
+        )
+        .await?;
+        auth_tx.commit().await?;
+        let mut saved = upsert_single_doc(state, spec, &payload).await?;
+        redact_doc_permlevel(&mut saved, spec, perm.max_readable_permlevel);
         return Ok(Json(Value::Object(saved)));
     }
 
     let table = format!("doc_{}", spec.slug);
-    let mut tx = state.pool.begin().await?;
+    let mut auth_tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let existing = sqlx::query(&format!(
-        "SELECT \"docstatus\" FROM \"{table}\" WHERE \"name\" = $1 FOR UPDATE"
+        "SELECT \"docstatus\", \"owner\" FROM \"{table}\" WHERE \"name\" = $1 FOR UPDATE"
     ))
-    .bind(&name)
-    .fetch_optional(&mut *tx)
+    .bind(name)
+    .fetch_optional(&mut **auth_tx.tx_mut())
     .await?
     .ok_or_else(|| ServerError::NotFound(format!("{} '{name}' tidak ditemukan", spec.label_id)))?;
+
+    if perm.if_owner_only && existing.get::<String, _>("owner") != principal.user_id {
+        return Err(ServerError::Forbidden(
+            "hanya pemilik dokumen yang dapat mengubah dokumen ini".to_owned(),
+        ));
+    }
 
     let current_status = DocStatus::try_from(existing.get::<i16, _>("docstatus"))
         .map_err(|e| ServerError::Internal(e.to_string()))?;
@@ -927,6 +1245,16 @@ pub async fn update_doc(
         let requested =
             DocStatus::try_from(req_i16).map_err(|e| ServerError::Validation(e.to_string()))?;
         if requested != current_status {
+            if requested == DocStatus::Submitted && !perm.can_perform(PermissionAction::Submit) {
+                return Err(ServerError::Forbidden(
+                    "izin Submit ditolak untuk peran Anda".to_owned(),
+                ));
+            }
+            if requested == DocStatus::Cancelled && !perm.can_perform(PermissionAction::Cancel) {
+                return Err(ServerError::Forbidden(
+                    "izin Cancel ditolak untuk peran Anda".to_owned(),
+                ));
+            }
             next_status = current_status
                 .transition(requested)
                 .map_err(|e| ServerError::Validation(e.to_string()))?;
@@ -958,6 +1286,16 @@ pub async fn update_doc(
         }
     }
 
+    if current_status == DocStatus::Draft {
+        FetchFromResolver::resolve_for_write(
+            auth_tx.tx_mut(),
+            &state.registry,
+            spec,
+            &mut payload,
+        )
+        .await?;
+    }
+
     let physical_map: BTreeMap<&str, &FieldSpec> = physical_field_specs(spec)
         .into_iter()
         .map(|f| (f.fieldname.as_str(), f))
@@ -968,6 +1306,7 @@ pub async fn update_doc(
     ));
     qb.push_bind(next_status.as_i16());
 
+    let mut tree_parent_to_move: Option<Option<String>> = None;
     if spec.kind == EntityKind::Tree {
         if let Some(v) = payload.get("lft") {
             qb.push(", \"lft\" = ");
@@ -983,13 +1322,18 @@ pub async fn update_doc(
         }
         if let Some(ref p_col) = spec.tree_parent_field
             && let Some(v) = payload.get(p_col)
+            && !payload.contains_key("lft")
+        {
+            tree_parent_to_move = Some(value_as_opt_string(v));
+        } else if let Some(ref p_col) = spec.tree_parent_field
+            && let Some(v) = payload.get(p_col)
         {
             qb.push(format!(", \"{p_col}\" = "));
             qb.push_bind(value_as_opt_string(v));
         }
     }
 
-    for (key, val) in payload {
+    for (key, val) in &payload {
         if let Some(fspec) = physical_map.get(key.as_str()) {
             qb.push(format!(", \"{key}\" = "));
             push_typed_bind(&mut qb, fspec.fieldtype, key, val)?;
@@ -997,34 +1341,74 @@ pub async fn update_doc(
     }
 
     qb.push(" WHERE \"name\" = ");
-    qb.push_bind(name.clone());
-    qb.build().execute(&mut *tx).await?;
+    qb.push_bind(name.to_owned());
+    qb.build().execute(&mut **auth_tx.tx_mut()).await?;
 
-    replace_children(&mut tx, &state, spec, &name, payload, true).await?;
-    tx.commit().await?;
+    if let Some(new_parent_opt) = tree_parent_to_move {
+        TreeEngine::move_node(
+            auth_tx.tx_mut(),
+            spec,
+            name,
+            new_parent_opt.as_deref(),
+        )
+        .await?;
+    }
 
-    get_doc(State(state), Path((slug, name))).await
+    replace_children(auth_tx.tx_mut(), state, spec, name, &payload, true).await?;
+    auth_tx.commit().await?;
+
+    v1_get_doc_inner(state, slug, name, principal).await
 }
 
 pub async fn delete_doc(
     State(state): State<AppState>,
     Path((slug, name)): Path<(String, String)>,
 ) -> Result<Json<Value>, ServerError> {
-    let spec = resolve_spec(&state, &slug)?;
+    v1_delete_doc_inner(&state, &slug, &name, &resolve_dev_principal()).await
+}
+
+pub async fn v1_delete_doc(
+    State(state): State<AppState>,
+    Path((slug, name)): Path<(String, String)>,
+    ApiV1Principal(principal): ApiV1Principal,
+) -> Result<Json<Value>, ServerError> {
+    v1_delete_doc_inner(&state, &slug, &name, &principal).await
+}
+
+async fn v1_delete_doc_inner(
+    state: &AppState,
+    slug: &str,
+    name: &str,
+    principal: &AuthPrincipal,
+) -> Result<Json<Value>, ServerError> {
+    let spec = resolve_spec(state, slug)?;
+    let perm = resolve_effective_perm(state, spec, principal).await?;
+    if !perm.can_perform(PermissionAction::Delete) {
+        return Err(ServerError::Forbidden(format!(
+            "akses hapus '{}' ditolak",
+            spec.label_id
+        )));
+    }
     if matches!(spec.kind, EntityKind::Single | EntityKind::Virtual) {
         return Err(ServerError::Validation(
             "dokumen Single/Virtual tidak dapat dihapus".to_owned(),
         ));
     }
     let table = format!("doc_{}", spec.slug);
-    let mut tx = state.pool.begin().await?;
+    let mut auth_tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let row = sqlx::query(&format!(
-        "SELECT \"docstatus\" FROM \"{table}\" WHERE \"name\" = $1 FOR UPDATE"
+        "SELECT \"docstatus\", \"owner\" FROM \"{table}\" WHERE \"name\" = $1 FOR UPDATE"
     ))
-    .bind(&name)
-    .fetch_optional(&mut *tx)
+    .bind(name)
+    .fetch_optional(&mut **auth_tx.tx_mut())
     .await?
     .ok_or_else(|| ServerError::NotFound(format!("{} '{name}' tidak ditemukan", spec.label_id)))?;
+
+    if perm.if_owner_only && row.get::<String, _>("owner") != principal.user_id {
+        return Err(ServerError::Forbidden(
+            "hanya pemilik dokumen yang dapat menghapus dokumen ini".to_owned(),
+        ));
+    }
 
     let ds: i16 = row.get("docstatus");
     if ds != 0 {
@@ -1043,18 +1427,18 @@ pub async fn delete_doc(
                 cspec.slug
             ))
             .bind(&spec.name)
-            .bind(&name)
+            .bind(name)
             .bind(&f.fieldname)
-            .execute(&mut *tx)
+            .execute(&mut **auth_tx.tx_mut())
             .await?;
         }
     }
 
     sqlx::query(&format!("DELETE FROM \"{table}\" WHERE \"name\" = $1"))
-        .bind(&name)
-        .execute(&mut *tx)
+        .bind(name)
+        .execute(&mut **auth_tx.tx_mut())
         .await?;
 
-    tx.commit().await?;
+    auth_tx.commit().await?;
     Ok(Json(json!({ "deleted": name })))
 }

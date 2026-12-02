@@ -1,0 +1,141 @@
+{
+  "slug": "workflow_transition_task",
+  "name": "Workflow Transition Task",
+  "label_id": "Alur Persetujuan Transition Tugas",
+  "module": "Workflow",
+  "area_nav": "modul_lain",
+  "kind": "child_table",
+  "autoname": {
+    "mode": "hash",
+    "pattern": null,
+    "field": null,
+    "series_options": []
+  },
+  "tree_parent_field": null,
+  "title_field": null,
+  "search_fields": [],
+  "summary_hint_id": "Baris rincian anak untuk Alur Persetujuan Transition Tugas pada modul Alur Persetujuan.",
+  "glossary_key": null,
+  "is_virtual_doctype": false,
+  "permissions": [],
+  "fields": [
+    {
+      "fieldname": "task",
+      "fieldtype": "Select",
+      "label_id": "Tugas Proyek",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": true,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "asynchronous",
+      "fieldtype": "Check",
+      "label_id": "Asynchronous",
+      "glossary_key": null,
+      "hint_awam": "Spawns actions in a background job",
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "enabled",
+      "fieldtype": "Check",
+      "label_id": "Aktif",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "1",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "link",
+      "fieldtype": "Dynamic Link",
+      "label_id": "Tautan",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "dynamic_link_pointer": "task"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "in",
+        "needle": {
+          "kind": "doc",
+          "field": "task"
+        },
+        "haystack": [
+          "Server Script",
+          "Webhook"
+        ]
+      },
+      "mandatory_depends_on": {
+        "op": "in",
+        "needle": {
+          "kind": "doc",
+          "field": "task"
+        },
+        "haystack": [
+          "Server Script",
+          "Webhook"
+        ]
+      },
+      "read_only_depends_on": null
+    }
+  ]
+}

@@ -1,0 +1,611 @@
+{
+  "slug": "transaction_deletion_record",
+  "name": "Transaction Deletion Record",
+  "label_id": "Transaksi Deletion Rekaman",
+  "module": "Setup",
+  "area_nav": "setelan",
+  "kind": "submittable",
+  "autoname": {
+    "mode": "expression",
+    "pattern": "TDL.####",
+    "field": null,
+    "series_options": []
+  },
+  "tree_parent_field": null,
+  "title_field": null,
+  "search_fields": [],
+  "summary_hint_id": "Dokumen transaksi berstatus Draf/Submit/Batal untuk Transaksi Deletion Rekaman pada modul Pengaturan Awal.",
+  "glossary_key": null,
+  "is_virtual_doctype": false,
+  "permissions": [
+    {
+      "role": "System Manager",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true,
+      "write": true,
+      "create": false,
+      "delete": false,
+      "submit": false,
+      "cancel": false,
+      "amend": false,
+      "report": true,
+      "export": true,
+      "import": false,
+      "print": true,
+      "email": true,
+      "select": false,
+      "share": true
+    }
+  ],
+  "fields": [
+    {
+      "fieldname": "company",
+      "fieldtype": "Link",
+      "label_id": "Perusahaan",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Company"
+      },
+      "default_value": null,
+      "reqd": true,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "section_break_qpwb",
+      "fieldtype": "Section Break",
+      "label_id": "Bagian",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "status",
+      "fieldtype": "Select",
+      "label_id": "Status",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "select_options": [
+          "Queued",
+          "Running",
+          "Failed",
+          "Completed",
+          "Cancelled"
+        ]
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": true,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "error_log",
+      "fieldtype": "Long Text",
+      "label_id": "Log Kesalahan",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "truthy",
+        "target": {
+          "kind": "doc",
+          "field": "error_log"
+        }
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "tasks_section",
+      "fieldtype": "Section Break",
+      "label_id": "Tugas",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "eq",
+        "left": {
+          "kind": "docstatus"
+        },
+        "right": {
+          "kind": "lit",
+          "value": 1
+        }
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "delete_bin_data_status",
+      "fieldtype": "Select",
+      "label_id": "Rebuild Bins",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "select_options": [
+          "Pending",
+          "Completed",
+          "Skipped"
+        ]
+      },
+      "default_value": "Pending",
+      "reqd": false,
+      "unique": false,
+      "read_only": true,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "delete_leads_and_addresses_status",
+      "fieldtype": "Select",
+      "label_id": "Delete Prospek, Addresses & Kontak",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "select_options": [
+          "Pending",
+          "Completed",
+          "Skipped"
+        ]
+      },
+      "default_value": "Pending",
+      "reqd": false,
+      "unique": false,
+      "read_only": true,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "column_break_tasks_1",
+      "fieldtype": "Column Break",
+      "label_id": "Kolom",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "reset_company_default_values_status",
+      "fieldtype": "Select",
+      "label_id": "Reset Perusahaan Bawaan Nilai",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "select_options": [
+          "Pending",
+          "Completed",
+          "Skipped"
+        ]
+      },
+      "default_value": "Pending",
+      "reqd": false,
+      "unique": false,
+      "read_only": true,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "clear_notifications_status",
+      "fieldtype": "Select",
+      "label_id": "Clear Notifikasi",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "select_options": [
+          "Pending",
+          "Completed",
+          "Skipped"
+        ]
+      },
+      "default_value": "Pending",
+      "reqd": false,
+      "unique": false,
+      "read_only": true,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "column_break_tasks_2",
+      "fieldtype": "Column Break",
+      "label_id": "Kolom",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "initialize_doctypes_table_status",
+      "fieldtype": "Select",
+      "label_id": "Initialize Ringkasan Tabel",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "select_options": [
+          "Pending",
+          "Completed",
+          "Skipped"
+        ]
+      },
+      "default_value": "Pending",
+      "reqd": false,
+      "unique": false,
+      "read_only": true,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "delete_transactions_status",
+      "fieldtype": "Select",
+      "label_id": "Delete Transaksi",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "select_options": [
+          "Pending",
+          "Completed",
+          "Skipped"
+        ]
+      },
+      "default_value": "Pending",
+      "reqd": false,
+      "unique": false,
+      "read_only": true,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "section_break_tbej",
+      "fieldtype": "Section Break",
+      "label_id": "Bagian",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "doctypes",
+      "fieldtype": "Table",
+      "label_id": "Ringkasan",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "child_doctype": "Transaction Deletion Record Details"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": true,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "gt",
+            "left": {
+              "kind": "docstatus"
+            },
+            "right": {
+              "kind": "lit",
+              "value": 0
+            }
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "not",
+                "arg": {
+                  "op": "truthy",
+                  "target": {
+                    "kind": "doc",
+                    "field": "doctypes_to_delete"
+                  }
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "kind": "len",
+                  "target": {
+                    "kind": "doc",
+                    "field": "doctypes_to_delete"
+                  }
+                },
+                "right": {
+                  "kind": "lit",
+                  "value": 0
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "doctypes_to_delete",
+      "fieldtype": "Table",
+      "label_id": "DocTypes ke Delete",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "child_doctype": "Transaction Deletion Record To Delete"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "doctypes_to_be_ignored",
+      "fieldtype": "Table",
+      "label_id": "Excluded DocTypes",
+      "glossary_key": null,
+      "hint_awam": "DocTypes that will NOT be deleted.",
+      "show_inline_helper": false,
+      "options": {
+        "child_doctype": "Transaction Deletion Record Item"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "amended_from",
+      "fieldtype": "Link",
+      "label_id": "Amended Dari",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Transaction Deletion Record"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": true,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "process_in_single_transaction",
+      "fieldtype": "Check",
+      "label_id": "Proses di Single Transaksi",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": true,
+      "hidden": true,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    }
+  ]
+}

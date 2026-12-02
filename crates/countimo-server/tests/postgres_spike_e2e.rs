@@ -59,7 +59,7 @@ async fn send_json(
 }
 
 #[tokio::test]
-async fn migrations_create_48_physical_tables_and_5_system_tables() {
+async fn migrations_create_760_physical_tables_and_system_tables() {
     let (pool, app) = setup_app().await;
 
     let doc_tables: i64 = sqlx::query(
@@ -70,7 +70,7 @@ async fn migrations_create_48_physical_tables_and_5_system_tables() {
     .await
     .unwrap()
     .get(0);
-    assert_eq!(doc_tables, 48, "harus ada tepat 48 tabel fisik doc_*");
+    assert_eq!(doc_tables, 760, "harus ada tepat 760 tabel fisik doc_*");
 
     for sys_tbl in [
         "sys_singles",
@@ -78,6 +78,8 @@ async fn migrations_create_48_physical_tables_and_5_system_tables() {
         "meta_custom_field",
         "meta_property_setter",
         "meta_doctype_manifest",
+        "sys_auth_account",
+        "security_audit_log",
     ] {
         let exists: bool = sqlx::query(
             "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1)",
@@ -95,11 +97,12 @@ async fn migrations_create_48_physical_tables_and_5_system_tables() {
         .await
         .unwrap()
         .get(0);
-    assert_eq!(manifest_rows, 50);
+    assert_eq!(manifest_rows, 826);
 
     let (st, health) = send_json(&app, Method::GET, "/api/v0/health", None).await;
     assert_eq!(st, StatusCode::OK);
-    assert_eq!(health["doctypes"], 50);
+    assert_eq!(health["doctypes"], 826);
+    assert_eq!(health["physical_tables"], 760);
 }
 
 #[tokio::test]

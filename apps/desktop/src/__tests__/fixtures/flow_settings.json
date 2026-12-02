@@ -1,0 +1,65 @@
+{
+  "slug": "flow_settings",
+  "name": "Flow Settings",
+  "label_id": "Pengaturan Asisten AI",
+  "module": "Flow",
+  "area_nav": "setelan",
+  "kind": "single",
+  "autoname": { "mode": "none", "pattern": null, "field": null, "series_options": [] },
+  "tree_parent_field": null,
+  "title_field": null,
+  "search_fields": [],
+  "summary_hint_id": "Pengaturan tunggal untuk modul Asisten AI.",
+  "glossary_key": null,
+  "list_columns": [],
+  "standard_filters": [],
+  "tabs": [
+    {
+      "id": "tab_utama",
+      "label_id": "Informasi Utama",
+      "depends_on": null,
+      "hidden": false,
+      "sections": [
+        {
+          "id": "sec_utama",
+          "label_id": "Konfigurasi",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "col_0",
+              "fields": [
+                {
+                  "fieldname": "search_provider",
+                  "fieldtype": "Data",
+                  "widget": "text",
+                  "label_id": "Penyedia Pencarian",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {},
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "DuckDuckGo",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "permlevel": 0,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

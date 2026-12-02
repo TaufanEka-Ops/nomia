@@ -1,0 +1,105 @@
+{
+  "version": "1.0",
+  "count": 9,
+  "custom_docperms": [
+    {
+      "id": "cdp_address_accounts_user_0",
+      "parent": "Address",
+      "role": "Accounts User",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true, "write": true, "create": true, "delete": false,
+      "submit": false, "cancel": false, "amend": false,
+      "report": true, "export": false, "import": false,
+      "print": true, "email": true, "select": false, "share": true
+    },
+    {
+      "id": "cdp_address_purchase_user_0",
+      "parent": "Address",
+      "role": "Purchase User",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true, "write": true, "create": true, "delete": false,
+      "submit": false, "cancel": false, "amend": false,
+      "report": true, "export": false, "import": false,
+      "print": true, "email": true, "select": false, "share": true
+    },
+    {
+      "id": "cdp_address_all_0",
+      "parent": "Address",
+      "role": "All",
+      "permlevel": 0,
+      "if_owner": true,
+      "read": true, "write": true, "create": true, "delete": false,
+      "submit": false, "cancel": false, "amend": false,
+      "report": false, "export": true, "import": false,
+      "print": true, "email": false, "select": false, "share": false
+    },
+    {
+      "id": "cdp_address_sales_user_0",
+      "parent": "Address",
+      "role": "Sales User",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true, "write": true, "create": true, "delete": false,
+      "submit": false, "cancel": false, "amend": false,
+      "report": true, "export": false, "import": false,
+      "print": true, "email": true, "select": false, "share": true
+    },
+    {
+      "id": "cdp_address_maintenance_user_0",
+      "parent": "Address",
+      "role": "Maintenance User",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true, "write": true, "create": true, "delete": false,
+      "submit": false, "cancel": false, "amend": false,
+      "report": true, "export": false, "import": false,
+      "print": true, "email": true, "select": false, "share": true
+    },
+    {
+      "id": "cdp_address_system_manager_0",
+      "parent": "Address",
+      "role": "System Manager",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true, "write": true, "create": true, "delete": true,
+      "submit": false, "cancel": false, "amend": false,
+      "report": true, "export": true, "import": true,
+      "print": true, "email": true, "select": false, "share": true
+    },
+    {
+      "id": "cdp_address_accounts_manager_0",
+      "parent": "Address",
+      "role": "Accounts Manager",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true, "write": false, "create": false, "delete": false,
+      "submit": false, "cancel": false, "amend": false,
+      "report": false, "export": false, "import": false,
+      "print": false, "email": false, "select": false, "share": false
+    },
+    {
+      "id": "cdp_address_system_manager_1",
+      "parent": "Address",
+      "role": "System Manager",
+      "permlevel": 1,
+      "if_owner": false,
+      "read": true, "write": true, "create": false, "delete": false,
+      "submit": false, "cancel": false, "amend": false,
+      "report": false, "export": true, "import": false,
+      "print": false, "email": false, "select": false, "share": false
+    },
+    {
+      "id": "cdp_address_accounts_manager_1",
+      "parent": "Address",
+      "role": "Accounts Manager",
+      "permlevel": 1,
+      "if_owner": false,
+      "read": true, "write": true, "create": false, "delete": false,
+      "submit": false, "cancel": false, "amend": false,
+      "report": false, "export": true, "import": false,
+      "print": false, "email": false, "select": false, "share": false
+    }
+  ]
+}

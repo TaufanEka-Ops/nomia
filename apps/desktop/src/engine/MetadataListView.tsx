@@ -22,6 +22,7 @@ interface MetadataListViewProps {
   onRefresh: () => void;
   onCreateNew: () => void;
   onOpenRow: (docName: string) => void;
+  onSwitchToTree?: () => void;
   onAskAi: (topic: string) => void;
 }
 
@@ -61,6 +62,7 @@ export function MetadataListView({
   onRefresh,
   onCreateNew,
   onOpenRow,
+  onSwitchToTree,
   onAskAi,
 }: MetadataListViewProps) {
   const columnHelper = createColumnHelper<Record<string, unknown>>();
@@ -185,6 +187,22 @@ export function MetadataListView({
         </div>
 
         <div className="flex items-center gap-2">
+          {schema.kind === "tree" && onSwitchToTree && (
+            <button
+              type="button"
+              onClick={onSwitchToTree}
+              data-countimo-action={`view_tree_${schema.slug}`}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-full cursor-pointer text-[12px] font-medium"
+              style={{
+                backgroundColor: "var(--bg-surface)",
+                border: "1px solid var(--border-default)",
+                color: "var(--text-primary)",
+              }}
+            >
+              <FolderTree size={13} />
+              <span>Tampilan Pohon</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onRefresh}

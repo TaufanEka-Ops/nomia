@@ -1,12 +1,23 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence } from "framer-motion";
 import { CheckCircle2, Layers, X } from "lucide-react";
-import { apiClient } from "./engine/apiClient";
-import { MetadataFormView } from "./engine/MetadataFormView";
+import { AdminServerConsole } from "./admin-server";
+import { SemanticActionRegistry } from "./ai/SemanticActionRegistry";
+import { AuthProvider, BootstrapWizard, LoginView, useAuth } from "./auth";
+import { MetadataFormView } from "./components/MetadataFormView";
+import { MetadataTreeView } from "./components/MetadataTreeView";
+import { WorkspaceRenderer } from "./components/WorkspaceRenderer";
+import {
+  apiClient,
+  getApiAccessToken,
+  resolveBaseUrl,
+  type TreeNodeItem,
+} from "./engine/apiClient";
+import type { BootPayload, PreparedChallenge, UiAction, WorkspaceSpec } from "./engine/contracts";
 import { MetadataListView } from "./engine/MetadataListView";
-import { GLOSSARY, MANIFEST, getSchema } from "./engine/schemaLoader";
-import type { AreaNavId, OpenDocChip } from "./engine/types";
-import { AiPanelOverlay } from "./shell/AiPanelOverlay";
+import { GLOSSARY, MANIFEST, fetchSchema, getSchema } from "./engine/schemaLoader";
+import type { AreaNavId, OpenDocChip, UiDoctypeSchema } from "./engine/types";
+import { AiPanelOverlay, type AiPanelTurnResult } from "./shell/AiPanelOverlay";
 import { CommandPalette } from "./shell/CommandPalette";
 import { DocTabRow } from "./shell/DocTabRow";
 import { FloatingLeftRail } from "./shell/FloatingLeftRail";
@@ -131,9 +142,15 @@ function ExperienceSettingsView() {
 
 function OverviewWorkspace({
   areaLabel,
+  manifestCount,
+  glossaryCount,
+  manifestItems,
   onSelectDoctype,
 }: {
   areaLabel: string;
+  manifestCount: number;
+  glossaryCount: number;
+  manifestItems: typeof MANIFEST;
   onSelectDoctype: (slug: string) => void;
 }) {
   return (
@@ -144,16 +161,16 @@ function OverviewWorkspace({
             {areaLabel === "Beranda" ? "Ringkasan Operasional Countimo" : areaLabel}
           </h1>
           <p className="m-0 mt-0.5" style={{ fontSize: "var(--fs-hint)", color: "var(--text-secondary)" }}>
-            Fase 0 Spike Generator: 50 DocType perwakilan (3.429 field) siap dibuka dan disimpan ke PostgreSQL 16 tanpa kode layar manual.
+            Platform Metadata &amp; Generator Penuh: {manifestCount} DocType aktif dimuat dinamis (lazy LRU) dengan PostgreSQL 16 RLS.
           </p>
         </div>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
-          { label: "DocType Spike Aktif", val: "50 / 50", note: "100% ter-generate" },
-          { label: "Tabel Fisik PostgreSQL", val: "48 + 2 Single", note: "Migrasi sqlx siap" },
-          { label: "Kamus Istilah Awam", val: `${GLOSSARY.length}`, note: "4 posisi hint aktif" },
+          { label: "DocType Aktif", val: `${manifestCount}`, note: "Lazy loader LRU 64" },
+          { label: "Tabel Fisik & Virtual", val: "760 + 62 + 4", note: "Migrasi 31 modul" },
+          { label: "Kamus Istilah Awam", val: `${glossaryCount}`, note: "4 posisi hint aktif" },
           { label: "Tema Visual", val: "Botanical Sage", note: "Light & Dark Mode" },
         ].map((card) => (
           <div key={card.label} className="countimo-card p-4">
@@ -174,7 +191,7 @@ function OverviewWorkspace({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 font-semibold text-[14px]">
             <Layers size={16} style={{ color: "var(--accent-emerald)" }} />
-            <span>Akses Cepat Modul Prioritas Spike 50</span>
+            <span>Akses Cepat Modul Prioritas</span>
           </div>
           <span className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
             Klik kartu mana saja untuk membuka List &amp; Form UI
@@ -182,7 +199,7 @@ function OverviewWorkspace({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-          {MANIFEST.slice(0, 18).map((item) => (
+          {manifestItems.slice(0, 18).map((item) => (
             <button
               key={item.slug}
               type="button"
@@ -219,16 +236,25 @@ function OverviewWorkspace({
 }
 
 export function CountimoShell() {
+  const { session, logout } = useAuth();
   const [activeAreaId, setActiveAreaId] = useState<AreaNavId>("penjualan");
   const [activeTabId, setActiveTabId] = useState<string>("faktur");
   const [activeDoctypeSlug, setActiveDoctypeSlug] = useState<string | null>("sales_invoice");
-  const [viewKind, setViewKind] = useState<"doctype" | "overview" | "experience">("doctype");
+  const [viewKind, setViewKind] = useState<"doctype" | "overview" | "experience" | "admin_server">(
+    "doctype",
+  );
+  const [treeMode, setTreeMode] = useState(false);
+
+  const [bootPayload, setBootPayload] = useState<BootPayload | null>(null);
+  const [loadedSchemas, setLoadedSchemas] = useState<Record<string, UiDoctypeSchema>>({});
 
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
   const [total, setTotal] = useState(0);
+  const [treeNodes, setTreeNodes] = useState<TreeNodeItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [catalogQuery, setCatalogQuery] = useState("");
   const [serverOnline, setServerOnline] = useState<boolean | null>(null);
 
   const [activeForm, setActiveForm] = useState<ActiveFormState | null>(null);
@@ -244,6 +270,8 @@ export function CountimoShell() {
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== "undefined" ? window.innerWidth : 1440,
   );
+  const aiSessionIdRef = useRef<string | null>(null);
+  const isTier0 = session.principal?.tier === "tier0_admin_server";
 
   useEffect(() => {
     const onResize = () => setViewportWidth(window.innerWidth);
@@ -267,19 +295,65 @@ export function CountimoShell() {
 
   useEffect(() => {
     apiClient
-      .checkHealth()
-      .then(() => setServerOnline(true))
-      .catch(() => setServerOnline(false));
+      .getBoot()
+      .then((boot) => {
+        setBootPayload(boot);
+        setServerOnline(true);
+      })
+      .catch(() => {
+        apiClient
+          .checkHealth()
+          .then(() => setServerOnline(true))
+          .catch(() => setServerOnline(false));
+      });
   }, []);
+
+  const activeManifest = useMemo(
+    () => bootPayload?.manifest ?? MANIFEST,
+    [bootPayload],
+  );
+  const activeGlossary = useMemo(
+    () => bootPayload?.glossary ?? GLOSSARY,
+    [bootPayload],
+  );
+  const activeWorkspaces = useMemo<WorkspaceSpec[]>(
+    () => bootPayload?.workspaces ?? [],
+    [bootPayload],
+  );
 
   const currentArea = useMemo(
     () => NAV_AREAS.find((a) => a.id === activeAreaId) ?? NAV_AREAS[0],
     [activeAreaId],
   );
 
+  const ensureSchema = useCallback(async (slug: string): Promise<UiDoctypeSchema | undefined> => {
+    const cached = getSchema(slug);
+    if (cached) {
+      setLoadedSchemas((prev) => (prev[slug] === cached ? prev : { ...prev, [slug]: cached }));
+      return cached;
+    }
+    try {
+      const fetched = await fetchSchema(slug);
+      setLoadedSchemas((prev) => ({ ...prev, [slug]: fetched }));
+      return fetched;
+    } catch (err) {
+      setListError(err instanceof Error ? err.message : `Gagal memuat skema ${slug}`);
+      return undefined;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (viewKind === "doctype" && activeDoctypeSlug) {
+      void ensureSchema(activeDoctypeSlug);
+    }
+  }, [viewKind, activeDoctypeSlug, ensureSchema]);
+
   const currentSchema = useMemo(
-    () => (activeDoctypeSlug ? getSchema(activeDoctypeSlug) : undefined),
-    [activeDoctypeSlug],
+    () =>
+      activeDoctypeSlug
+        ? (loadedSchemas[activeDoctypeSlug] ?? getSchema(activeDoctypeSlug))
+        : undefined,
+    [activeDoctypeSlug, loadedSchemas],
   );
 
   const fetchList = useCallback(async (slug: string, q: string) => {
@@ -300,29 +374,54 @@ export function CountimoShell() {
     }
   }, []);
 
+  const fetchTree = useCallback(async (slug: string) => {
+    setLoading(true);
+    setListError(null);
+    try {
+      const res = await apiClient.getTree(slug);
+      setTreeNodes(res.nodes);
+      setServerOnline(true);
+    } catch (err) {
+      setTreeNodes([]);
+      setListError(err instanceof Error ? err.message : "Gagal memuat pohon hierarki");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (viewKind === "doctype" && activeDoctypeSlug) {
-      void fetchList(activeDoctypeSlug, searchQuery);
+      if (treeMode && currentSchema?.kind === "tree") {
+        void fetchTree(activeDoctypeSlug);
+      } else {
+        void fetchList(activeDoctypeSlug, searchQuery);
+      }
     }
-  }, [viewKind, activeDoctypeSlug, searchQuery, fetchList]);
+  }, [viewKind, activeDoctypeSlug, searchQuery, treeMode, currentSchema?.kind, fetchList, fetchTree]);
 
-  const navigateToDoctype = useCallback((slug: string) => {
-    const schema = getSchema(slug);
-    if (!schema) return;
-    setActiveAreaId(schema.area_nav);
-    const area = NAV_AREAS.find((a) => a.id === schema.area_nav);
-    const matchedTab = area?.tabs.find(
-      (t) => t.slug === slug || t.dropdown?.some((d) => d.slug === slug),
-    );
-    if (matchedTab) {
-      setActiveTabId(matchedTab.id);
-    }
-    setActiveDoctypeSlug(slug);
-    setViewKind("doctype");
-    setActiveForm(null);
-    setActiveChipKey(null);
-    setSearchQuery("");
-  }, []);
+  const navigateToDoctype = useCallback(
+    (slug: string) => {
+      const entry = activeManifest.find((m) => m.slug === slug);
+      if (entry) {
+        setActiveAreaId(entry.area_nav);
+        const area = NAV_AREAS.find((a) => a.id === entry.area_nav);
+        const matchedTab = area?.tabs.find(
+          (t) => t.slug === slug || t.dropdown?.some((d) => d.slug === slug),
+        );
+        if (matchedTab) {
+          setActiveTabId(matchedTab.id);
+        }
+      }
+      setActiveDoctypeSlug(slug);
+      setTreeMode(entry?.kind === "tree");
+      setViewKind("doctype");
+      setActiveForm(null);
+      setActiveChipKey(null);
+      setSearchQuery("");
+      void ensureSchema(slug);
+    },
+    [activeManifest, ensureSchema],
+  );
 
   const handleSelectArea = (areaId: AreaNavId) => {
     setActiveAreaId(areaId);
@@ -340,12 +439,16 @@ export function CountimoShell() {
     if (tab.targetType === "overview") {
       setViewKind("overview");
       setActiveDoctypeSlug(null);
+      setTreeMode(false);
     } else if (tab.targetType === "experience") {
       setViewKind("experience");
       setActiveDoctypeSlug(null);
+      setTreeMode(false);
     } else {
       const targetSlug = overrideSlug ?? tab.slug ?? "sales_invoice";
+      const entry = activeManifest.find((m) => m.slug === targetSlug);
       setActiveDoctypeSlug(targetSlug);
+      setTreeMode(entry?.kind === "tree");
       setViewKind("doctype");
       setSearchQuery("");
     }
@@ -462,11 +565,248 @@ export function CountimoShell() {
     }
   };
 
-  const activeFormSchema = activeForm ? getSchema(activeForm.slug) : undefined;
+  const activeFormSchema = activeForm
+    ? (loadedSchemas[activeForm.slug] ?? getSchema(activeForm.slug))
+    : undefined;
+  const activeWorkspace = useMemo(() => {
+    if (viewKind !== "overview" || activeWorkspaces.length === 0) return undefined;
+    const areaWsMap: Partial<Record<AreaNavId, string>> = {
+      beranda: "Home",
+      penjualan: "Selling",
+      pembelian: "Buying",
+      persediaan: "Stock",
+      manufaktur: "Manufacturing",
+      kas_bank: "Payments",
+      buku_besar: "Accounting",
+      aset_tetap: "Assets",
+      laporan_pajak: "Indonesia CoreTax",
+      setelan: "System",
+    };
+    const targetName = areaWsMap[activeAreaId];
+    return activeWorkspaces.find((w) => w.name === targetName) ?? activeWorkspaces[0];
+  }, [viewKind, activeAreaId, activeWorkspaces]);
+  const filteredCatalog = useMemo(() => {
+    const q = catalogQuery.trim().toLowerCase();
+    const list = q
+      ? activeManifest.filter(
+          (item) =>
+            item.label_id.toLowerCase().includes(q) ||
+            item.name.toLowerCase().includes(q) ||
+            item.module.toLowerCase().includes(q) ||
+            item.slug.includes(q),
+        )
+      : activeManifest;
+    return list.slice(0, 60);
+  }, [activeManifest, catalogQuery]);
   const isNarrowViewport = viewportWidth < 1360;
 
+  const ensureAiSessionId = useCallback(async (): Promise<string> => {
+    if (aiSessionIdRef.current) return aiSessionIdRef.current;
+    try {
+      const created = await apiClient.ai.createSession({
+        title: `Sesi Desktop ${session.principal?.username ?? "Pengguna"}`,
+      });
+      aiSessionIdRef.current = created.name;
+      return created.name;
+    } catch {
+      const fallback = session.principal?.session_id
+        ? `sess-${session.principal.session_id}`
+        : `sess-${Date.now()}`;
+      aiSessionIdRef.current = fallback;
+      return fallback;
+    }
+  }, [session.principal]);
+
+  const openNewFormForDoctype = useCallback(
+    async (slug: string) => {
+      const schema = await ensureSchema(slug);
+      if (!schema) return;
+      setActiveDoctypeSlug(slug);
+      setViewKind("doctype");
+      setTreeMode(false);
+      setFormError(null);
+      setActiveForm({
+        slug,
+        docName: "__new__",
+        initialDoc: {},
+        mode: "modal",
+      });
+    },
+    [ensureSchema],
+  );
+
+  const semanticRegistryRef = useRef<SemanticActionRegistry | null>(null);
+  useEffect(() => {
+    semanticRegistryRef.current = new SemanticActionRegistry({
+      allowedModules: bootPayload?.allowed_modules,
+      onNavigate: (rute) => {
+        const clean = rute.replace(/^\/+/, "");
+        const parts = clean.split("/").filter(Boolean);
+        const maybeSlug = parts[parts.length - 1];
+        if (maybeSlug && activeManifest.some((m) => m.slug === maybeSlug)) {
+          navigateToDoctype(maybeSlug);
+          return;
+        }
+        const matchedArea = NAV_AREAS.find((a) => a.id === parts[0]);
+        if (matchedArea) {
+          handleSelectArea(matchedArea.id);
+        }
+      },
+      onOpenNewForm: (doctype) => openNewFormForDoctype(doctype),
+      onApplyFilters: (filters) => {
+        const q = filters.q ?? filters.search ?? filters.keyword;
+        if (typeof q === "string") {
+          setSearchQuery(q);
+        }
+      },
+      onPrepareCommit: async ({ kind, doctype, doc_name }) => {
+        const sessionId = await ensureAiSessionId();
+        return apiClient.ai.prepareTool({
+          session_id: sessionId,
+          tool_name: kind,
+          arguments: {
+            doctype,
+            doc_name: doc_name ?? activeForm?.docName ?? null,
+          },
+        });
+      },
+    });
+  }, [
+    bootPayload?.allowed_modules,
+    activeManifest,
+    activeForm?.docName,
+    navigateToDoctype,
+    openNewFormForDoctype,
+    ensureAiSessionId,
+  ]);
+
+  useEffect(() => {
+    const win = window as unknown as { __TAURI_INTERNALS__?: unknown };
+    if (!win.__TAURI_INTERNALS__) return;
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { listen } = await import("@tauri-apps/api/event");
+        const { invoke } = await import("@tauri-apps/api/core");
+        const fn = await listen<{ action_id: string; action: UiAction }>(
+          "countimo://ai-ui-action",
+          async (event) => {
+            const { action_id, action } = event.payload;
+            try {
+              const result = semanticRegistryRef.current
+                ? await semanticRegistryRef.current.execute(action)
+                : { ok: false };
+              await invoke("ai_submit_ui_action_result", {
+                input: { action_id, ok: true, result, error: null },
+              });
+            } catch (err) {
+              await invoke("ai_submit_ui_action_result", {
+                input: {
+                  action_id,
+                  ok: false,
+                  result: {},
+                  error: err instanceof Error ? err.message : "Eksekusi UI Bridge gagal",
+                },
+              });
+            }
+          },
+        );
+        if (cancelled) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      } catch {
+        // Ignore when event API unavailable
+      }
+    })();
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
+
+  const handleAiSendTurn = useCallback(
+    async (promptText: string, files: File[]): Promise<AiPanelTurnResult> => {
+      const win = window as unknown as { __TAURI_INTERNALS__?: unknown };
+      if (!win.__TAURI_INTERNALS__) {
+        return {
+          reply: `Mode browser: aktifkan Tauri desktop untuk mengeksekusi Agen AI lokal (${activeDoctypeSlug ?? currentArea.label}).`,
+          citations: [`meta:${activeDoctypeSlug ?? currentArea.id}`],
+        };
+      }
+      const { invoke } = await import("@tauri-apps/api/core");
+      const sessionId = await ensureAiSessionId();
+      const serverBaseUrl = await resolveBaseUrl();
+      const accessToken = getApiAccessToken() ?? session.access_token ?? "";
+      const attachments = await Promise.all(
+        files.map(async (f) => {
+          const buf = await f.arrayBuffer();
+          const ext = f.name.includes(".") ? f.name.split(".").pop() ?? "" : "";
+          return {
+            filename: f.name,
+            extension: ext.toLowerCase(),
+            bytes: Array.from(new Uint8Array(buf)),
+          };
+        }),
+      );
+      return invoke<AiPanelTurnResult>("ai_send_turn", {
+        request: {
+          session_id: sessionId,
+          prompt: promptText,
+          server_base_url: serverBaseUrl,
+          access_token: accessToken,
+          principal: session.principal,
+          attachments,
+          history: [],
+        },
+      });
+    },
+    [activeDoctypeSlug, currentArea.id, currentArea.label, ensureAiSessionId, session.access_token, session.principal],
+  );
+
+  const handleAiConfirmChallenge = useCallback(
+    async (
+      challenge: PreparedChallenge,
+      args: Record<string, unknown>,
+      pinOrTotpCode?: string,
+    ): Promise<void> => {
+      const win = window as unknown as { __TAURI_INTERNALS__?: unknown };
+      if (!win.__TAURI_INTERNALS__) {
+        throw new Error("Penandatanganan Device Key memerlukan aplikasi desktop Tauri.");
+      }
+      const { invoke } = await import("@tauri-apps/api/core");
+      const serverBaseUrl = await resolveBaseUrl();
+      const accessToken = getApiAccessToken() ?? session.access_token ?? "";
+      await invoke("ai_confirm_challenge", {
+        input: {
+          challenge,
+          arguments: args,
+          device_id: session.principal?.device_id ?? "desktop-default",
+          pin_or_totp_code: pinOrTotpCode ?? null,
+          server_base_url: serverBaseUrl,
+          access_token: accessToken,
+        },
+      });
+      if (activeDoctypeSlug) {
+        void fetchList(activeDoctypeSlug, searchQuery);
+      }
+    },
+    [activeDoctypeSlug, fetchList, searchQuery, session.access_token, session.principal?.device_id],
+  );
+
   return (
-    <div className="h-screen w-screen overflow-hidden flex gap-3 p-3">
+    <div
+      className="h-screen w-screen overflow-hidden flex gap-3 p-3"
+      data-countimo-route={
+        viewKind === "admin_server"
+          ? "/admin-server"
+          : activeDoctypeSlug
+            ? `/${activeAreaId}/${activeDoctypeSlug}`
+            : `/${activeAreaId}`
+      }
+    >
       <FloatingLeftRail activeArea={activeAreaId} onSelectArea={handleSelectArea} />
 
       <div className="flex-1 flex flex-col min-w-0 gap-2.5">
@@ -476,9 +816,17 @@ export function CountimoShell() {
           activeDoctypeSlug={activeDoctypeSlug}
           aiOpen={aiOpen}
           serverOnline={serverOnline}
+          isTier0={isTier0}
+          adminOpen={viewKind === "admin_server"}
+          username={session.principal?.username ?? null}
           onSelectTab={handleSelectTab}
           onOpenCommandPalette={() => setCommandOpen(true)}
           onOpenCatalogModal={() => setCatalogOpen(true)}
+          onOpenAdminConsole={() => {
+            setActiveForm(null);
+            setViewKind((cur) => (cur === "admin_server" ? "doctype" : "admin_server"));
+          }}
+          onLogout={() => void logout()}
           onToggleAi={() => setAiOpen((v) => !v)}
         />
 
@@ -535,8 +883,42 @@ export function CountimoShell() {
                 onSave={handleSaveForm}
                 onAskAi={() => setAiOpen(true)}
               />
+            ) : viewKind === "admin_server" && isTier0 ? (
+              <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+                <AdminServerConsole />
+              </div>
             ) : viewKind === "experience" ? (
               <ExperienceSettingsView />
+            ) : viewKind === "doctype" && currentSchema && treeMode && currentSchema.kind === "tree" ? (
+              <MetadataTreeView
+                schema={currentSchema}
+                nodes={treeNodes}
+                loading={loading}
+                error={listError}
+                onRefresh={() => void fetchTree(currentSchema.slug)}
+                onOpenNode={(name) => void handleOpenRow(name)}
+                onCreateChild={async (parentName, data) => {
+                  const pField =
+                    currentSchema.tree_parent_field ?? `parent_${currentSchema.slug}`;
+                  await apiClient.insertTreeNode(currentSchema.slug, {
+                    name: data.name,
+                    [currentSchema.title_field ?? `${currentSchema.slug}_name`]: data.title,
+                    [pField]: parentName ?? "",
+                    is_group: data.is_group,
+                  });
+                  await fetchTree(currentSchema.slug);
+                }}
+                onMoveNode={async (nodeName, newParent) => {
+                  await apiClient.moveTreeNode(currentSchema.slug, nodeName, newParent);
+                  await fetchTree(currentSchema.slug);
+                }}
+                onRebuildTree={async () => {
+                  await apiClient.rebuildTree(currentSchema.slug);
+                  await fetchTree(currentSchema.slug);
+                }}
+                onSwitchToList={() => setTreeMode(false)}
+                onAskAi={() => setAiOpen(true)}
+              />
             ) : viewKind === "doctype" && currentSchema ? (
               <MetadataListView
                 schema={currentSchema}
@@ -551,11 +933,24 @@ export function CountimoShell() {
                 onRefresh={() => void fetchList(currentSchema.slug, searchQuery)}
                 onCreateNew={handleCreateNew}
                 onOpenRow={(name) => void handleOpenRow(name)}
+                onSwitchToTree={
+                  currentSchema.kind === "tree" ? () => setTreeMode(true) : undefined
+                }
+                onAskAi={() => setAiOpen(true)}
+              />
+            ) : activeWorkspace ? (
+              <WorkspaceRenderer
+                workspace={activeWorkspace}
+                manifest={activeManifest}
+                onOpenDoctype={navigateToDoctype}
                 onAskAi={() => setAiOpen(true)}
               />
             ) : (
               <OverviewWorkspace
                 areaLabel={currentArea.label}
+                manifestCount={activeManifest.length}
+                glossaryCount={activeGlossary.length}
+                manifestItems={activeManifest}
                 onSelectDoctype={navigateToDoctype}
               />
             )}
@@ -564,7 +959,10 @@ export function CountimoShell() {
           <AiPanelOverlay
             open={aiOpen}
             activeLabel={currentSchema?.label_id ?? currentArea.label}
+            isNarrowViewport={isNarrowViewport}
             onClose={() => setAiOpen(false)}
+            onSendTurn={handleAiSendTurn}
+            onConfirmChallenge={handleAiConfirmChallenge}
           />
         </main>
       </div>
@@ -587,7 +985,7 @@ export function CountimoShell() {
         )}
       </AnimatePresence>
 
-      {/* Catalog Modal for all 50 Spike DocTypes */}
+      {/* Catalog Modal for all 826 Active DocTypes */}
       {catalogOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -599,28 +997,42 @@ export function CountimoShell() {
             onClick={(e) => e.stopPropagation()}
           >
             <div
-              className="flex items-center justify-between px-5 py-3.5"
+              className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5"
               style={{ borderBottom: "1px solid var(--border-hairline)" }}
             >
               <div>
                 <div className="font-semibold text-[15px]">
-                  Katalog Lengkap 50 DocType Spike Generator
+                  Katalog Lengkap {activeManifest.length} DocType Countimo
                 </div>
                 <div className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-                  Seluruh entitas di bawah ini ter-generate dari Clean-Room specs/ dan siap dibuka &amp; disimpan.
+                  Dimuat secara lazy dari server (cache LRU 64 entitas) dan disaring sesuai izin peran Anda.
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setCatalogOpen(false)}
-                className="border-0 bg-transparent cursor-pointer p-1"
-                style={{ color: "var(--text-muted)" }}
-              >
-                <X size={16} />
-              </button>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={catalogQuery}
+                  onChange={(e) => setCatalogQuery(e.target.value)}
+                  placeholder="Saring nama atau modul..."
+                  className="px-3 py-1.5 rounded-[10px] text-[12px]"
+                  style={{
+                    backgroundColor: "var(--bg-subtle)",
+                    border: "1px solid var(--border-default)",
+                    color: "var(--text-primary)",
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setCatalogOpen(false)}
+                  className="border-0 bg-transparent cursor-pointer p-1"
+                  style={{ color: "var(--text-muted)" }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
             </div>
             <div className="p-4 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {MANIFEST.map((item) => (
+              {filteredCatalog.map((item) => (
                 <button
                   key={item.slug}
                   type="button"
@@ -649,8 +1061,8 @@ export function CountimoShell() {
 
       <CommandPalette
         open={commandOpen}
-        manifest={MANIFEST}
-        glossary={GLOSSARY}
+        manifest={activeManifest}
+        glossary={activeGlossary}
         onClose={() => setCommandOpen(false)}
         onSelectDoctype={navigateToDoctype}
       />
@@ -673,10 +1085,40 @@ export function CountimoShell() {
   );
 }
 
+function AuthGate() {
+  const { session, refreshBootstrapStatus } = useAuth();
+
+  useEffect(() => {
+    void refreshBootstrapStatus().catch(() => {
+      // Server offline atau sedang menyala: LoginView tetap tersedia
+    });
+  }, [refreshBootstrapStatus]);
+
+  if (session.status === "bootstrap_required") {
+    return (
+      <div className="min-h-screen w-screen flex items-center justify-center p-4 overflow-y-auto">
+        <BootstrapWizard />
+      </div>
+    );
+  }
+
+  if (session.status === "unauthenticated") {
+    return (
+      <div className="min-h-screen w-screen flex items-center justify-center p-4 overflow-y-auto">
+        <LoginView />
+      </div>
+    );
+  }
+
+  return <CountimoShell />;
+}
+
 export function App() {
   return (
     <ThemeProvider>
-      <CountimoShell />
+      <AuthProvider>
+        <AuthGate />
+      </AuthProvider>
     </ThemeProvider>
   );
 }

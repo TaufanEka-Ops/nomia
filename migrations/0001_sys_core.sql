@@ -43,3 +43,16 @@ CREATE TABLE IF NOT EXISTS "meta_doctype_manifest" (
     "field_count" INTEGER NOT NULL,
     "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'countimo_app') THEN
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+            "sys_singles",
+            "sys_series",
+            "meta_custom_field",
+            "meta_property_setter",
+            "meta_doctype_manifest"
+        TO "countimo_app";
+    END IF;
+END $$;

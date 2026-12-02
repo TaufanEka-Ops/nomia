@@ -323,5 +323,65 @@
       "mandatory_depends_on": null,
       "read_only_depends_on": null
     }
+  ],
+  "is_virtual_doctype": false,
+  "permissions": [
+    {
+      "role": "System Manager",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true,
+      "write": true,
+      "create": true,
+      "delete": true,
+      "submit": true,
+      "cancel": true,
+      "amend": true,
+      "report": true,
+      "export": true,
+      "import": false,
+      "print": true,
+      "email": true,
+      "select": true,
+      "share": true
+    },
+    {
+      "role": "Accounts User",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true,
+      "write": true,
+      "create": true,
+      "delete": false,
+      "submit": true,
+      "cancel": true,
+      "amend": true,
+      "report": true,
+      "export": true,
+      "import": false,
+      "print": true,
+      "email": false,
+      "select": true,
+      "share": false
+    },
+    {
+      "role": "Sales User",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true,
+      "write": true,
+      "create": true,
+      "delete": false,
+      "submit": false,
+      "cancel": false,
+      "amend": false,
+      "report": true,
+      "export": true,
+      "import": false,
+      "print": false,
+      "email": false,
+      "select": true,
+      "share": false
+    }
   ]
 }

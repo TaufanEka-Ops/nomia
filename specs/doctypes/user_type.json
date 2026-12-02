@@ -1,0 +1,464 @@
+{
+  "slug": "user_type",
+  "name": "User Type",
+  "label_id": "Pengguna Tipe",
+  "module": "Core",
+  "area_nav": "setelan",
+  "kind": "document",
+  "autoname": {
+    "mode": "prompt",
+    "pattern": null,
+    "field": null,
+    "series_options": []
+  },
+  "tree_parent_field": null,
+  "title_field": null,
+  "search_fields": [],
+  "summary_hint_id": "Catatan dokumen untuk Pengguna Tipe pada modul Core.",
+  "glossary_key": null,
+  "is_virtual_doctype": false,
+  "permissions": [
+    {
+      "role": "Administrator",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true,
+      "write": true,
+      "create": true,
+      "delete": false,
+      "submit": false,
+      "cancel": false,
+      "amend": false,
+      "report": true,
+      "export": true,
+      "import": false,
+      "print": true,
+      "email": true,
+      "select": false,
+      "share": true
+    },
+    {
+      "role": "System Manager",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true,
+      "write": true,
+      "create": false,
+      "delete": false,
+      "submit": false,
+      "cancel": false,
+      "amend": false,
+      "report": true,
+      "export": true,
+      "import": false,
+      "print": true,
+      "email": true,
+      "select": false,
+      "share": true
+    }
+  ],
+  "fields": [
+    {
+      "fieldname": "is_standard",
+      "fieldtype": "Check",
+      "label_id": "adalah Standar",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "unsupported_hook",
+        "reason": "Hook fase lanjutan: frappe.boot.developer_mode (unsupported dotted path frappe.boot.developer_mode)"
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": {
+        "op": "unsupported_hook",
+        "reason": "Hook fase lanjutan: !frappe.boot.developer_mode (unsupported dotted path frappe.boot.developer_mode)"
+      }
+    },
+    {
+      "fieldname": "section_break_2",
+      "fieldtype": "Section Break",
+      "label_id": "Dokumen Tipe & Hak Akses",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "not",
+        "arg": {
+          "op": "truthy",
+          "target": {
+            "kind": "doc",
+            "field": "is_standard"
+          }
+        }
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "role",
+      "fieldtype": "Link",
+      "label_id": "Peran Akses (Role)",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "Role"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": true,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "not",
+        "arg": {
+          "op": "truthy",
+          "target": {
+            "kind": "doc",
+            "field": "is_standard"
+          }
+        }
+      },
+      "mandatory_depends_on": {
+        "op": "not",
+        "arg": {
+          "op": "truthy",
+          "target": {
+            "kind": "doc",
+            "field": "is_standard"
+          }
+        }
+      },
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "column_break_4",
+      "fieldtype": "Column Break",
+      "label_id": "Kolom",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "apply_user_permission_on",
+      "fieldtype": "Link",
+      "label_id": "Apply Pengguna Izin pada",
+      "glossary_key": null,
+      "hint_awam": "Can only list down the document types which has been linked to the User document type.",
+      "show_inline_helper": false,
+      "options": {
+        "link_target": "DocType"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "not",
+        "arg": {
+          "op": "truthy",
+          "target": {
+            "kind": "doc",
+            "field": "is_standard"
+          }
+        }
+      },
+      "mandatory_depends_on": {
+        "op": "not",
+        "arg": {
+          "op": "truthy",
+          "target": {
+            "kind": "doc",
+            "field": "is_standard"
+          }
+        }
+      },
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "user_id_field",
+      "fieldtype": "Select",
+      "label_id": "Pengguna ID Kolom",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "truthy",
+        "target": {
+          "kind": "doc",
+          "field": "apply_user_permission_on"
+        }
+      },
+      "mandatory_depends_on": {
+        "op": "not",
+        "arg": {
+          "op": "truthy",
+          "target": {
+            "kind": "doc",
+            "field": "is_standard"
+          }
+        }
+      },
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "section_break_6",
+      "fieldtype": "Section Break",
+      "label_id": "Bagian",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "not",
+        "arg": {
+          "op": "truthy",
+          "target": {
+            "kind": "doc",
+            "field": "is_standard"
+          }
+        }
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "user_doctypes",
+      "fieldtype": "Table",
+      "label_id": "Dokumen Tipe",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "child_doctype": "User Document Type"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "not",
+        "arg": {
+          "op": "truthy",
+          "target": {
+            "kind": "doc",
+            "field": "is_standard"
+          }
+        }
+      },
+      "mandatory_depends_on": {
+        "op": "not",
+        "arg": {
+          "op": "truthy",
+          "target": {
+            "kind": "doc",
+            "field": "is_standard"
+          }
+        }
+      },
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "custom_select_doctypes",
+      "fieldtype": "Table",
+      "label_id": "Kustom Dokumen Tipe (Pilih Izin)",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "child_doctype": "User Select Document Type"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "select_doctypes",
+      "fieldtype": "Table",
+      "label_id": "Dokumen Tipe (Pilih Hak Akses Only)",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "child_doctype": "User Select Document Type"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": true,
+      "hidden": true,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "allowed_modules_section",
+      "fieldtype": "Section Break",
+      "label_id": "Diizinkan Modul",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "not",
+        "arg": {
+          "op": "truthy",
+          "target": {
+            "kind": "doc",
+            "field": "is_standard"
+          }
+        }
+      },
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "user_type_modules",
+      "fieldtype": "Table",
+      "label_id": "Pengguna Tipe Modul",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "child_doctype": "User Type Module"
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": true,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    }
+  ]
+}

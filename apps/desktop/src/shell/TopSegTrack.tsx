@@ -5,8 +5,10 @@ import {
   BookOpenCheck,
   ChevronDown,
   Database,
+  LogOut,
   Moon,
   Search,
+  ShieldCheck,
   Sparkles,
   Sun,
 } from "lucide-react";
@@ -19,9 +21,14 @@ interface TopSegTrackProps {
   activeDoctypeSlug: string | null;
   aiOpen: boolean;
   serverOnline: boolean | null;
+  isTier0?: boolean;
+  adminOpen?: boolean;
+  username?: string | null;
   onSelectTab: (tab: NavSubTab, overrideSlug?: string) => void;
   onOpenCommandPalette: () => void;
   onOpenCatalogModal: () => void;
+  onOpenAdminConsole?: () => void;
+  onLogout?: () => void;
   onToggleAi: () => void;
 }
 
@@ -31,9 +38,14 @@ export function TopSegTrack({
   activeDoctypeSlug,
   aiOpen,
   serverOnline,
+  isTier0 = false,
+  adminOpen = false,
+  username,
   onSelectTab,
   onOpenCommandPalette,
   onOpenCatalogModal,
+  onOpenAdminConsole,
+  onLogout,
   onToggleAi,
 }: TopSegTrackProps) {
   const { theme, toggleTheme, beginnerGuideMode, setBeginnerGuideMode } = useTheme();
@@ -82,6 +94,7 @@ export function TopSegTrack({
       {/* Row 1: Top Dark Pill segtrack (#262B26) */}
       <nav
         aria-label="Sub-menu Modul"
+        data-countimo-action="segtrack_navigation"
         className="relative flex items-center gap-1 p-1 overflow-x-auto max-w-full"
         style={{
           backgroundColor: "var(--nav-segtrack-bg)",
@@ -95,6 +108,7 @@ export function TopSegTrack({
             <div key={tab.id} className="relative">
               <button
                 type="button"
+                data-countimo-route={tab.slug ? `/${area.id}/${tab.slug}` : `/${area.id}/${tab.id}`}
                 onClick={() => {
                   onSelectTab(tab);
                   if (hasDropdown) {
@@ -199,6 +213,23 @@ export function TopSegTrack({
           <span>Kelola data</span>
         </button>
 
+        {isTier0 && onOpenAdminConsole && (
+          <button
+            type="button"
+            onClick={onOpenAdminConsole}
+            data-countimo-action="open_admin_server_console"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full cursor-pointer text-[12px] font-medium"
+            style={{
+              backgroundColor: adminOpen ? "var(--accent-emerald-soft)" : "var(--bg-surface)",
+              border: `1px solid ${adminOpen ? "var(--accent-emerald)" : "var(--border-default)"}`,
+              color: adminOpen ? "var(--accent-emerald)" : "var(--text-primary)",
+            }}
+          >
+            <ShieldCheck size={13} />
+            <span>Admin Server</span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => setBeginnerGuideMode(!beginnerGuideMode)}
@@ -257,6 +288,23 @@ export function TopSegTrack({
           <Sparkles size={13} />
           <span>AI Assistant</span>
         </button>
+
+        {onLogout && (
+          <button
+            type="button"
+            onClick={onLogout}
+            title={username ? `Keluar (${username})` : "Keluar"}
+            aria-label="Keluar Sesi"
+            className="w-8 h-8 rounded-full flex items-center justify-center cursor-pointer"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              border: "1px solid var(--border-default)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            <LogOut size={14} />
+          </button>
+        )}
       </div>
     </header>
   );

@@ -1,0 +1,807 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  Activity,
+  DatabaseBackup,
+  Globe,
+  Power,
+  ShieldAlert,
+  ShieldCheck,
+  UserCog,
+  Users,
+} from "lucide-react";
+import {
+  apiClient,
+  type AuditLogEntry,
+  type BackupArtifact,
+  type NetworkMode,
+  type NetworkProfileConfig,
+  type NetworkProbeResult,
+  type SafeAccountView,
+  type TunnelDetectionStatus,
+} from "../engine/apiClient";
+import type { AiMode, KillSwitchState, UserTier } from "../engine/contracts";
+
+type AdminTabId =
+  | "accounts"
+  | "rbac"
+  | "ai_kill_switch"
+  | "audit_logs"
+  | "backup_restore"
+  | "network";
+
+const TIER_OPTIONS: Array<{ value: UserTier; label: string }> = [
+  { value: "tier1_admin_ops", label: "Tier 1 — Admin Operasional" },
+  { value: "tier2_head", label: "Tier 2 — Kepala Divisi / Approver" },
+  { value: "tier3_staff", label: "Tier 3 — Staf Operasional" },
+  { value: "tier4_auditor", label: "Tier 4 — Auditor / Viewer" },
+];
+
+export function AdminServerConsole() {
+  const [activeTab, setActiveTab] = useState<AdminTabId>("accounts");
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Accounts state
+  const [accounts, setAccounts] = useState<SafeAccountView[]>([]);
+  const [newUsername, setNewUsername] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newTier, setNewTier] = useState<UserTier>("tier3_staff");
+  const [newCompany, setNewCompany] = useState("PT Demo");
+
+  // RBAC state
+  const [rolesCount, setRolesCount] = useState(0);
+  const [profilesCount, setProfilesCount] = useState(0);
+  const [permUserId, setPermUserId] = useState("");
+  const [permAllow, setPermAllow] = useState("Warehouse");
+  const [permValue, setPermValue] = useState("");
+  const [permApplicableFor, setPermApplicableFor] = useState("");
+  const [permHideDesc, setPermHideDesc] = useState(false);
+
+  // AI Policy & Kill-Switch state
+  const [killSwitch, setKillSwitch] = useState<KillSwitchState>({
+    global_disabled: false,
+    disabled_accounts: [],
+    reason: "",
+  });
+  const [selectedAiAccountId, setSelectedAiAccountId] = useState("");
+  const [aiEnabled, setAiEnabled] = useState(true);
+  const [aiMode, setAiMode] = useState<AiMode>("draft_only");
+  const [aiMaxAmount, setAiMaxAmount] = useState("25000000");
+
+  // Audit & Flow Runs state
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [flowRuns, setFlowRuns] = useState<Array<Record<string, unknown>>>([]);
+
+  // Backup state
+  const [lastBackup, setLastBackup] = useState<BackupArtifact | null>(null);
+  const [restorePath, setRestorePath] = useState("");
+  const [restoreSha, setRestoreSha] = useState("");
+
+  // Network state
+  const [tunnels, setTunnels] = useState<TunnelDetectionStatus | null>(null);
+  const [netMode, setNetMode] = useState<NetworkMode>("lan");
+  const [netPort, setNetPort] = useState("8443");
+  const [netHost, setNetHost] = useState("");
+  const [netTls, setNetTls] = useState(true);
+  const [netConfig, setNetConfig] = useState<NetworkProfileConfig | null>(null);
+  const [probeResult, setProbeResult] = useState<NetworkProbeResult | null>(null);
+
+  const loadTab = useCallback(async (tab: AdminTabId) => {
+    setError(null);
+    try {
+      if (tab === "accounts" || tab === "ai_kill_switch") {
+        const list = await apiClient.admin.listAccounts();
+        setAccounts(list);
+        if (list.length > 0) {
+          setSelectedAiAccountId((cur) => cur || list[0].auth_account_id);
+        }
+      }
+      if (tab === "rbac") {
+        const [roles, profiles] = await Promise.all([
+          apiClient.admin.listRoles(),
+          apiClient.admin.listRoleProfiles(),
+        ]);
+        setRolesCount(roles.length);
+        setProfilesCount(profiles.length);
+      }
+      if (tab === "ai_kill_switch") {
+        const ks = await apiClient.admin.getKillSwitch();
+        setKillSwitch(ks);
+      }
+      if (tab === "audit_logs") {
+        const [logs, runs] = await Promise.all([
+          apiClient.admin.listAuditLogs(100),
+          apiClient.admin.listFlowRuns(50),
+        ]);
+        setAuditLogs(logs);
+        setFlowRuns(runs);
+      }
+      if (tab === "network") {
+        const net = await apiClient.admin.getNetworkStatus();
+        setTunnels(net.tunnels);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal memuat data Admin Server");
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadTab(activeTab);
+  }, [activeTab, loadTab]);
+
+  const handleCreateAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    try {
+      const created = await apiClient.admin.createAccount({
+        username: newUsername.trim(),
+        password: newPassword,
+        tier: newTier,
+        allowed_companies: newCompany.trim() ? [newCompany.trim()] : [],
+      });
+      setAccounts((prev) => [...prev, created]);
+      setNewUsername("");
+      setNewPassword("");
+      setNotice(`Akun '${created.username}' berhasil dibuat.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal membuat akun");
+    }
+  };
+
+  const handleRevokeAccount = async (id: string, username: string) => {
+    setError(null);
+    setNotice(null);
+    try {
+      await apiClient.admin.revokeAccount(id);
+      setNotice(`Seluruh sesi '${username}' diputuskan secara instan (<1 ms).`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal memutus sesi");
+    }
+  };
+
+  const handleSaveUserPermission = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    try {
+      await apiClient.admin.upsertUserPermission({
+        user_id: permUserId.trim(),
+        allow_doctype: permAllow,
+        for_value: permValue.trim(),
+        applicable_for: permApplicableFor.trim() || null,
+        hide_descendants: permHideDesc,
+      });
+      setNotice(`User Permission (${permAllow}: ${permValue}) disimpan.`);
+      setPermValue("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal menyimpan User Permission");
+    }
+  };
+
+  const handleToggleGlobalKillSwitch = async () => {
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await apiClient.admin.setKillSwitch({
+        global_disabled: !killSwitch.global_disabled,
+        disabled_accounts: killSwitch.disabled_accounts,
+        reason: !killSwitch.global_disabled
+          ? "Dihentikan sementara oleh Admin Server"
+          : "Diaktifkan kembali oleh Admin Server",
+      });
+      setKillSwitch(updated);
+      setNotice(
+        updated.global_disabled
+          ? "Global AI Kill-Switch AKTIF: semua eksekusi AI diblokir instan."
+          : "Global AI Kill-Switch DINONAKTIFKAN.",
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal mengubah Kill-Switch");
+    }
+  };
+
+  const handleSaveAiPolicy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedAiAccountId) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await apiClient.admin.updateAiPolicy(selectedAiAccountId, {
+        ai_enabled: aiEnabled,
+        ai_mode: aiMode,
+        allowed_llm_providers: ["ollama", "gemini", "openai_compatible", "anthropic"],
+        max_transaction_amount_ai: aiMaxAmount,
+        blocked_tools: [],
+        require_pin_above_amount: null,
+      });
+      setNotice("Kebijakan AI akun berhasil diperbarui.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal memperbarui kebijakan AI");
+    }
+  };
+
+  const handleCreateBackup = async () => {
+    setError(null);
+    setNotice(null);
+    try {
+      const art = await apiClient.admin.createBackup();
+      setLastBackup(art);
+      setRestorePath(art.file_path);
+      setRestoreSha(art.sha256_hex);
+      setNotice(`Backup selesai (${art.backend_kind}), SHA-256: ${art.sha256_hex.slice(0, 16)}...`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal membuat backup PostgreSQL");
+    }
+  };
+
+  const handleRestoreBackup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    try {
+      await apiClient.admin.restoreBackup(restorePath.trim(), restoreSha.trim());
+      setNotice("Restore database berhasil dengan verifikasi checksum SHA-256.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal memulihkan backup");
+    }
+  };
+
+  const handleSaveNetwork = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    try {
+      const cfg = await apiClient.admin.saveNetworkProfile({
+        mode: netMode,
+        bind_port: Number(netPort) || 8443,
+        public_hostname: netHost.trim() || null,
+        tls_enabled: netTls,
+      });
+      setNetConfig(cfg);
+      setNotice(`Profil jaringan '${cfg.profile_id}' tersimpan.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal menyimpan profil jaringan");
+    }
+  };
+
+  const handleProbeNetwork = async () => {
+    setError(null);
+    try {
+      const res = await apiClient.admin.probeNetwork("127.0.0.1", Number(netPort) || 8443);
+      setProbeResult(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal melakukan probe jaringan");
+    }
+  };
+
+  const tabs: Array<{ id: AdminTabId; label: string; icon: typeof Users }> = [
+    { id: "accounts", label: "Akun & Tier", icon: Users },
+    { id: "rbac", label: "RBAC & Batasan Data", icon: UserCog },
+    { id: "ai_kill_switch", label: "Kebijakan AI & Kill-Switch", icon: ShieldAlert },
+    { id: "audit_logs", label: "Audit Log & Flow Run", icon: Activity },
+    { id: "backup_restore", label: "Backup & Restore", icon: DatabaseBackup },
+    { id: "network", label: "Jaringan & Tunnel", icon: Globe },
+  ];
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="m-0 font-semibold text-[18px] flex items-center gap-2">
+            <ShieldCheck size={20} style={{ color: "var(--accent-emerald)" }} />
+            <span>Konsol Tata Kelola Admin Server (Tier 0)</span>
+          </h1>
+          <p className="m-0 text-[12px]" style={{ color: "var(--text-secondary)" }}>
+            Akses eksklusif loopback lokal • Audit log imutabel aktif • Kontrol sesi instan &lt;1 ms
+          </p>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-1.5" role="tablist">
+        {tabs.map((t) => {
+          const Icon = t.icon;
+          const active = activeTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTab(t.id)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium cursor-pointer"
+              style={{
+                backgroundColor: active ? "var(--accent-emerald)" : "var(--bg-surface)",
+                color: active ? "#FFFFFF" : "var(--text-primary)",
+                border: "1px solid var(--border-default)",
+              }}
+            >
+              <Icon size={13} />
+              <span>{t.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="px-3.5 py-2.5 rounded-[10px] text-[12.5px]"
+          style={{ backgroundColor: "#FDECEC", color: "#B42318" }}
+        >
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div
+          role="status"
+          className="px-3.5 py-2.5 rounded-[10px] text-[12.5px]"
+          style={{ backgroundColor: "var(--accent-emerald-soft)", color: "var(--accent-emerald)" }}
+        >
+          {notice}
+        </div>
+      )}
+
+      {activeTab === "accounts" && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <form onSubmit={handleCreateAccount} className="countimo-card p-4 space-y-3">
+            <h2 className="m-0 text-[14px] font-semibold">Buat Akun Karyawan</h2>
+            <label className="block text-[12px]">
+              Username
+              <input
+                type="text"
+                required
+                value={newUsername}
+                onChange={(e) => setNewUsername(e.target.value)}
+                placeholder="kasir_toko"
+                className="mt-1 w-full px-3 py-1.5 rounded-[8px] text-[12.5px]"
+                style={{ border: "1px solid var(--border-default)" }}
+              />
+            </label>
+            <label className="block text-[12px]">
+              Kata Sandi Awal
+              <input
+                type="password"
+                required
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="mt-1 w-full px-3 py-1.5 rounded-[8px] text-[12.5px]"
+                style={{ border: "1px solid var(--border-default)" }}
+              />
+            </label>
+            <label className="block text-[12px]">
+              Preset Tier Akun
+              <select
+                value={newTier}
+                onChange={(e) => setNewTier(e.target.value as UserTier)}
+                className="mt-1 w-full px-3 py-1.5 rounded-[8px] text-[12.5px]"
+                style={{ border: "1px solid var(--border-default)" }}
+              >
+                {TIER_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-[12px]">
+              Perusahaan Diizinkan (PG RLS)
+              <input
+                type="text"
+                value={newCompany}
+                onChange={(e) => setNewCompany(e.target.value)}
+                className="mt-1 w-full px-3 py-1.5 rounded-[8px] text-[12.5px]"
+                style={{ border: "1px solid var(--border-default)" }}
+              />
+            </label>
+            <button
+              type="submit"
+              className="w-full py-2 rounded-full text-[12.5px] font-semibold cursor-pointer"
+              style={{ backgroundColor: "var(--accent-emerald)", color: "#FFFFFF", border: "none" }}
+            >
+              Tambah Akun
+            </button>
+          </form>
+
+          <div className="countimo-card p-4 lg:col-span-2 space-y-2">
+            <h2 className="m-0 text-[14px] font-semibold">Daftar Akun ({accounts.length})</h2>
+            <div className="divide-y" style={{ borderColor: "var(--border-hairline)" }}>
+              {accounts.map((acc) => (
+                <div
+                  key={acc.auth_account_id}
+                  className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
+                >
+                  <div>
+                    <div className="font-semibold">
+                      {acc.username}{" "}
+                      <span className="text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>
+                        ({acc.tier})
+                      </span>
+                    </div>
+                    <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                      Peran: {acc.roles.join(", ") || "-"} • Perusahaan:{" "}
+                      {acc.allowed_companies.join(", ") || "Semua (Tier 0)"}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleRevokeAccount(acc.auth_account_id, acc.username)}
+                    className="flex items-center gap-1 px-3 py-1 rounded-full text-[11.5px] font-medium cursor-pointer"
+                    style={{
+                      backgroundColor: "#FDECEC",
+                      color: "#B42318",
+                      border: "1px solid #F7C7C4",
+                    }}
+                  >
+                    <Power size={12} />
+                    <span>Putuskan Sesi</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === "rbac" && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="countimo-card p-4 space-y-2">
+            <h2 className="m-0 text-[14px] font-semibold">Ringkasan Matriks RBAC</h2>
+            <div className="text-[12.5px]">
+              Total Role Terdaftar: <strong>{rolesCount}</strong> (target 52) • Role Profile:{" "}
+              <strong>{profilesCount}</strong> (target 5)
+            </div>
+            <p className="text-[12px] m-0" style={{ color: "var(--text-secondary)" }}>
+              Tier 1–4 ditentukan 100% oleh Role, DocPerm/Custom DocPerm, Module Profile, User
+              Permission, Authorization Rule, dan AI Account Policy.
+            </p>
+          </div>
+
+          <form onSubmit={handleSaveUserPermission} className="countimo-card p-4 space-y-3">
+            <h2 className="m-0 text-[14px] font-semibold">Tambah User Permission (RLS)</h2>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block text-[12px]">
+                User ID
+                <input
+                  type="text"
+                  required
+                  value={permUserId}
+                  onChange={(e) => setPermUserId(e.target.value)}
+                  className="mt-1 w-full px-2.5 py-1.5 rounded-[8px] text-[12px]"
+                  style={{ border: "1px solid var(--border-default)" }}
+                />
+              </label>
+              <label className="block text-[12px]">
+                Allow DocType
+                <select
+                  value={permAllow}
+                  onChange={(e) => setPermAllow(e.target.value)}
+                  className="mt-1 w-full px-2.5 py-1.5 rounded-[8px] text-[12px]"
+                  style={{ border: "1px solid var(--border-default)" }}
+                >
+                  {["Company", "Branch", "Warehouse", "Cost Center", "Territory", "Customer", "Supplier"].map(
+                    (dt) => (
+                      <option key={dt} value={dt}>
+                        {dt}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </label>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block text-[12px]">
+                For Value
+                <input
+                  type="text"
+                  required
+                  value={permValue}
+                  onChange={(e) => setPermValue(e.target.value)}
+                  placeholder="Gudang Cabang A"
+                  className="mt-1 w-full px-2.5 py-1.5 rounded-[8px] text-[12px]"
+                  style={{ border: "1px solid var(--border-default)" }}
+                />
+              </label>
+              <label className="block text-[12px]">
+                Applicable For (Opsional)
+                <input
+                  type="text"
+                  value={permApplicableFor}
+                  onChange={(e) => setPermApplicableFor(e.target.value)}
+                  placeholder="Stock Entry"
+                  className="mt-1 w-full px-2.5 py-1.5 rounded-[8px] text-[12px]"
+                  style={{ border: "1px solid var(--border-default)" }}
+                />
+              </label>
+            </div>
+            <label className="flex items-center gap-2 text-[12px]">
+              <input
+                type="checkbox"
+                checked={permHideDesc}
+                onChange={(e) => setPermHideDesc(e.target.checked)}
+              />
+              <span>Sembunyikan Turunan (hide_descendants = 1)</span>
+            </label>
+            <button
+              type="submit"
+              className="px-4 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer"
+              style={{ backgroundColor: "var(--accent-emerald)", color: "#FFFFFF", border: "none" }}
+            >
+              Simpan User Permission
+            </button>
+          </form>
+        </div>
+      )}
+
+      {activeTab === "ai_kill_switch" && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="countimo-card p-4 space-y-3">
+            <h2 className="m-0 text-[14px] font-semibold">Global AI Kill-Switch</h2>
+            <div className="text-[12.5px]">
+              Status saat ini:{" "}
+              <strong data-testid="kill-switch-status">
+                {killSwitch.global_disabled ? "TERKUNCI (MATI GLOBAL)" : "NORMAL (AKTIF)"}
+              </strong>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleToggleGlobalKillSwitch()}
+              className="px-4 py-2 rounded-full text-[12.5px] font-semibold cursor-pointer"
+              style={{
+                backgroundColor: killSwitch.global_disabled ? "var(--accent-emerald)" : "#B42318",
+                color: "#FFFFFF",
+                border: "none",
+              }}
+            >
+              {killSwitch.global_disabled
+                ? "Aktifkan Kembali AI Global"
+                : "Hentikan Semua AI Sekarang (Kill-Switch)"}
+            </button>
+          </div>
+
+          <form onSubmit={handleSaveAiPolicy} className="countimo-card p-4 space-y-3">
+            <h2 className="m-0 text-[14px] font-semibold">Kebijakan AI per Akun</h2>
+            <label className="block text-[12px]">
+              Akun Target
+              <select
+                value={selectedAiAccountId}
+                onChange={(e) => setSelectedAiAccountId(e.target.value)}
+                className="mt-1 w-full px-3 py-1.5 rounded-[8px] text-[12.5px]"
+                style={{ border: "1px solid var(--border-default)" }}
+              >
+                {accounts.map((a) => (
+                  <option key={a.auth_account_id} value={a.auth_account_id}>
+                    {a.username} ({a.tier})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-[12px]">
+              <input
+                type="checkbox"
+                checked={aiEnabled}
+                onChange={(e) => setAiEnabled(e.target.checked)}
+              />
+              <span>Izinkan Asisten AI</span>
+            </label>
+            <label className="block text-[12px]">
+              Mode AI
+              <select
+                value={aiMode}
+                onChange={(e) => setAiMode(e.target.value as AiMode)}
+                className="mt-1 w-full px-3 py-1.5 rounded-[8px] text-[12.5px]"
+                style={{ border: "1px solid var(--border-default)" }}
+              >
+                <option value="disabled">disabled</option>
+                <option value="read_only">read_only</option>
+                <option value="draft_only">draft_only</option>
+                <option value="full_with_confirmation">full_with_confirmation</option>
+              </select>
+            </label>
+            <label className="block text-[12px]">
+              Batas Maksimum Nominal Transaksi AI (IDR)
+              <input
+                type="text"
+                value={aiMaxAmount}
+                onChange={(e) => setAiMaxAmount(e.target.value)}
+                className="mt-1 w-full px-3 py-1.5 rounded-[8px] text-[12.5px]"
+                style={{ border: "1px solid var(--border-default)" }}
+              />
+            </label>
+            <button
+              type="submit"
+              className="px-4 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer"
+              style={{ backgroundColor: "var(--accent-emerald)", color: "#FFFFFF", border: "none" }}
+            >
+              Simpan Kebijakan AI
+            </button>
+          </form>
+        </div>
+      )}
+
+      {activeTab === "audit_logs" && (
+        <div className="countimo-card p-4 space-y-3">
+          <h2 className="m-0 text-[14px] font-semibold">
+            Security Audit Log (Append-Only) — {auditLogs.length} Entri • Flow Run ({flowRuns.length})
+          </h2>
+          <div className="space-y-1.5 max-h-80 overflow-y-auto text-[12px]">
+            {auditLogs.map((log) => (
+              <div
+                key={log.audit_id}
+                className="p-2 rounded-[8px] flex flex-wrap justify-between gap-2"
+                style={{ backgroundColor: "var(--bg-subtle)" }}
+              >
+                <div>
+                  <strong>{log.event_type}</strong> • {log.actor_username ?? "anon"} •{" "}
+                  {log.success ? "BERHASIL" : "DITOLAK"}
+                  {log.reason ? ` — ${log.reason}` : ""}
+                </div>
+                <span style={{ color: "var(--text-muted)" }}>{log.event_time}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {activeTab === "backup_restore" && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="countimo-card p-4 space-y-3">
+            <h2 className="m-0 text-[14px] font-semibold">Backup PostgreSQL + SHA-256</h2>
+            <button
+              type="button"
+              onClick={() => void handleCreateBackup()}
+              className="px-4 py-2 rounded-full text-[12.5px] font-semibold cursor-pointer"
+              style={{ backgroundColor: "var(--accent-emerald)", color: "#FFFFFF", border: "none" }}
+            >
+              Buat Backup Database Sekarang
+            </button>
+            {lastBackup && (
+              <div className="text-[12px] space-y-1 p-3 rounded-[8px]" style={{ backgroundColor: "var(--bg-subtle)" }}>
+                <div>Berkas: {lastBackup.file_path}</div>
+                <div className="font-mono break-all">
+                  SHA-256: <code>{lastBackup.sha256_hex}</code>
+                </div>
+                <div>Backend: {lastBackup.backend_kind} ({lastBackup.size_bytes} byte)</div>
+              </div>
+            )}
+          </div>
+
+          <form onSubmit={handleRestoreBackup} className="countimo-card p-4 space-y-3">
+            <h2 className="m-0 text-[14px] font-semibold">Restore Database (Verifikasi SHA-256)</h2>
+            <label className="block text-[12px]">
+              Path Berkas Backup (.dump)
+              <input
+                type="text"
+                required
+                value={restorePath}
+                onChange={(e) => setRestorePath(e.target.value)}
+                className="mt-1 w-full px-3 py-1.5 rounded-[8px] text-[12px]"
+                style={{ border: "1px solid var(--border-default)" }}
+              />
+            </label>
+            <label className="block text-[12px]">
+              Expected SHA-256 Checksum (64 hex)
+              <input
+                type="text"
+                required
+                value={restoreSha}
+                onChange={(e) => setRestoreSha(e.target.value)}
+                className="mt-1 w-full px-3 py-1.5 rounded-[8px] font-mono text-[12px]"
+                style={{ border: "1px solid var(--border-default)" }}
+              />
+            </label>
+            <button
+              type="submit"
+              className="px-4 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer"
+              style={{ backgroundColor: "#B42318", color: "#FFFFFF", border: "none" }}
+            >
+              Verifikasi SHA-256 &amp; Restore
+            </button>
+          </form>
+        </div>
+      )}
+
+      {activeTab === "network" && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <form onSubmit={handleSaveNetwork} className="countimo-card p-4 space-y-3">
+            <h2 className="m-0 text-[14px] font-semibold">Wizard Profil Jaringan LAN / Tunnel</h2>
+            {tunnels && (
+              <div className="text-[12px] p-2.5 rounded-[8px]" style={{ backgroundColor: "var(--bg-subtle)" }}>
+                cloudflared: <strong>{tunnels.cloudflared_available ? "Terdeteksi" : "Tidak Ada"}</strong> •
+                tailscale: <strong>{tunnels.tailscale_available ? "Terdeteksi" : "Tidak Ada"}</strong>
+              </div>
+            )}
+            <label className="block text-[12px]">
+              Mode Jaringan
+              <select
+                value={netMode}
+                onChange={(e) => setNetMode(e.target.value as NetworkMode)}
+                className="mt-1 w-full px-3 py-1.5 rounded-[8px] text-[12.5px]"
+                style={{ border: "1px solid var(--border-default)" }}
+              >
+                <option value="local_only">Local Only (127.0.0.1)</option>
+                <option value="lan">LAN Kantor (0.0.0.0)</option>
+                <option value="cloudflared_tunnel">Cloudflare Tunnel (cloudflared)</option>
+                <option value="tailscale">Tailscale Mesh VPN</option>
+              </select>
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block text-[12px]">
+                Port
+                <input
+                  type="text"
+                  value={netPort}
+                  onChange={(e) => setNetPort(e.target.value)}
+                  className="mt-1 w-full px-2.5 py-1.5 rounded-[8px] text-[12px]"
+                  style={{ border: "1px solid var(--border-default)" }}
+                />
+              </label>
+              <label className="block text-[12px]">
+                Hostname Publik / LAN
+                <input
+                  type="text"
+                  value={netHost}
+                  onChange={(e) => setNetHost(e.target.value)}
+                  placeholder="erp.toko.id"
+                  className="mt-1 w-full px-2.5 py-1.5 rounded-[8px] text-[12px]"
+                  style={{ border: "1px solid var(--border-default)" }}
+                />
+              </label>
+            </div>
+            <label className="flex items-center gap-2 text-[12px]">
+              <input
+                type="checkbox"
+                checked={netTls}
+                onChange={(e) => setNetTls(e.target.checked)}
+              />
+              <span>Wajibkan HTTPS / TLS</span>
+            </label>
+            <div className="flex gap-2">
+              <button
+                type="submit"
+                className="px-4 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer"
+                style={{ backgroundColor: "var(--accent-emerald)", color: "#FFFFFF", border: "none" }}
+              >
+                Buat &amp; Simpan Profil
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleProbeNetwork()}
+                className="px-4 py-1.5 rounded-full text-[12px] font-medium cursor-pointer"
+                style={{
+                  backgroundColor: "var(--bg-subtle)",
+                  border: "1px solid var(--border-default)",
+                }}
+              >
+                Uji Koneksi (Probe)
+              </button>
+            </div>
+          </form>
+
+          <div className="countimo-card p-4 space-y-2">
+            <h2 className="m-0 text-[14px] font-semibold">Konfigurasi Dihasilkan &amp; Hasil Probe</h2>
+            {netConfig ? (
+              <pre
+                className="p-3 rounded-[8px] text-[11.5px] overflow-x-auto m-0"
+                style={{ backgroundColor: "var(--bg-subtle)" }}
+              >
+                {netConfig.generated_config_text}
+              </pre>
+            ) : (
+              <p className="text-[12px] m-0" style={{ color: "var(--text-muted)" }}>
+                Pilih mode jaringan lalu klik &ldquo;Buat &amp; Simpan Profil&rdquo;.
+              </p>
+            )}
+            {probeResult && (
+              <div className="text-[12px] pt-2">
+                Probe {probeResult.target}:{" "}
+                <strong>{probeResult.reachable ? "TERJANGKAU" : "GAGAL"}</strong> (
+                {probeResult.latency_ms} ms) — {probeResult.detail}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

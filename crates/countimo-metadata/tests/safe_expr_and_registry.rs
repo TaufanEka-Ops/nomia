@@ -126,42 +126,204 @@ fn safe_expr_evaluates_visibility_mandatory_and_child_predicates() {
 }
 
 #[test]
-fn registry_loads_all_50_spike_doctypes_and_71_glossary_terms() {
+fn registry_loads_all_826_active_doctypes_navigation_and_glossary() {
     let specs_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs");
     let reg = MetadataRegistry::load_from_dir(&specs_dir).expect("load specs/");
 
-    assert_eq!(reg.len(), 50, "harus memuat tepat 50 DocType Spike");
-    assert_eq!(
-        reg.glossary_file().terms.len(),
-        71,
-        "harus memuat tepat 71 istilah glosarium docs/08"
-    );
+    assert_eq!(reg.len(), 826, "harus memuat tepat 826 DocType aktif");
 
     let total_fields: usize = reg.doctypes().map(|d| d.fields.len()).sum();
     assert_eq!(
-        total_fields, 3429,
-        "total field efektif Spike 50 harus 3429 sesuai docs/06"
+        total_fields, 14_145,
+        "total field efektif 826 DocType aktif harus 14.145"
+    );
+
+    let total_perms: usize = reg.doctypes().map(|d| d.permissions.len()).sum();
+    assert_eq!(total_perms, 1_514, "total DocPerm aktif harus 1.514");
+
+    let mut fetch_from_total = 0usize;
+    let mut fetch_from_intra_doc = 0usize;
+    for dt in reg.doctypes() {
+        for f in &dt.fields {
+            if let Some(ref ff) = f.fetch_from {
+                fetch_from_total += 1;
+                if ff.source_field.is_empty() {
+                    fetch_from_intra_doc += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(fetch_from_total, 406, "total fetch_from aktif harus 406");
+    assert_eq!(
+        fetch_from_intra_doc, 3,
+        "harus mencakup 3 aturan fetch_from intra-dokumen tanpa titik"
     );
 
     let mut submittables = 0usize;
     let mut trees = 0usize;
     let mut child_tables = 0usize;
     let mut singles = 0usize;
+    let mut virtuals = 0usize;
     let mut documents = 0usize;
+    let mut physicals = 0usize;
     for dt in reg.doctypes() {
+        if dt.is_physical_table() {
+            physicals += 1;
+        }
         match dt.kind {
             EntityKind::Submittable => submittables += 1,
             EntityKind::Tree => trees += 1,
             EntityKind::ChildTable => child_tables += 1,
             EntityKind::Single => singles += 1,
+            EntityKind::Virtual => virtuals += 1,
             EntityKind::Document => documents += 1,
-            EntityKind::Virtual => {}
         }
     }
+    assert_eq!(singles, 62, "harus ada 62 Single DocType");
+    assert_eq!(virtuals, 4, "harus ada 4 standalone Virtual DocType");
+    assert_eq!(physicals, 760, "harus ada 760 tabel fisik");
     assert_eq!(
-        (documents, submittables, trees, child_tables, singles),
-        (18, 16, 7, 7, 2)
+        (documents, submittables, trees, child_tables, singles, virtuals),
+        (312, 78, 14, 356, 62, 4)
     );
+
+    // Zero raw `eval:` anywhere in specs/doctypes/*.json
+    for entry in std::fs::read_dir(specs_dir.join("doctypes")).expect("read specs/doctypes") {
+        let entry = entry.expect("dir entry");
+        if entry.path().extension().and_then(|s| s.to_str()) == Some("json") {
+            let raw = std::fs::read_to_string(entry.path()).expect("read json");
+            assert!(
+                !raw.contains("\"eval:"),
+                "ditemukan eval: mentah di {}",
+                entry.path().display()
+            );
+        }
+    }
+
+    // S1B-1 TC-UI-01: 24 active Sidebars & 26 active Workspaces with Indonesian labels
+    assert_eq!(reg.sidebars().len(), 24, "harus ada tepat 24 Sidebar aktif");
+    assert_eq!(
+        reg.workspaces().len(),
+        26,
+        "harus ada tepat 26 Workspace aktif"
+    );
+
+    let forbidden_raw_english = [
+        "Accounting",
+        "Buying",
+        "Selling",
+        "Manufacturing",
+        "Stock",
+        "Assets",
+        "Support",
+        "Quality",
+        "Projects",
+        "Customization",
+        "Scripting",
+        "Views",
+        "Modules",
+        "Packages",
+        "Value Changes",
+        "Budgeting",
+        "Settings",
+        "Reports",
+        "Home",
+        "Users",
+        "System",
+        "Printing",
+        "Integrations",
+        "Automation",
+        "Financial Reports",
+        "Taxes and Charges",
+        "Invoicing",
+        "Payments",
+    ];
+    for sb in reg.sidebars() {
+        assert!(
+            !sb.label_id.trim().is_empty(),
+            "sidebar {} label_id kosong",
+            sb.name
+        );
+        assert!(
+            !forbidden_raw_english.contains(&sb.label_id.as_str()),
+            "TC-UI-01 gagal: sidebar {} memakai label Inggris mentah {:?}",
+            sb.name,
+            sb.label_id
+        );
+        for item in &sb.items {
+            assert!(
+                !item.label_id.trim().is_empty(),
+                "sidebar {} item {} label_id kosong",
+                sb.name,
+                item.label
+            );
+            assert!(
+                !forbidden_raw_english.contains(&item.label_id.as_str()),
+                "TC-UI-01 gagal: sidebar {} item {} memakai label Inggris mentah {:?}",
+                sb.name,
+                item.label,
+                item.label_id
+            );
+        }
+    }
+    for ws in reg.workspaces() {
+        assert!(
+            !ws.label_id.trim().is_empty(),
+            "workspace {} label_id kosong",
+            ws.name
+        );
+        assert!(
+            !forbidden_raw_english.contains(&ws.label_id.as_str()),
+            "TC-UI-01 gagal: workspace {} memakai label Inggris mentah {:?}",
+            ws.name,
+            ws.label_id
+        );
+        for sc in &ws.shortcuts {
+            assert!(
+                !sc.label_id.trim().is_empty(),
+                "workspace {} shortcut {} label_id kosong",
+                ws.name,
+                sc.label
+            );
+        }
+        for lnk in &ws.links {
+            assert!(
+                !lnk.label_id.trim().is_empty(),
+                "workspace {} link {} label_id kosong",
+                ws.name,
+                lnk.label
+            );
+        }
+    }
+
+    // S1B-1 TC-UI-02: Glossary coverage & non-empty hint_awam
+    assert!(
+        reg.glossary_file().terms.len() >= 71,
+        "glosarium minimal 71 istilah"
+    );
+    for term in &reg.glossary_file().terms {
+        assert!(
+            !term.hint_awam.trim().is_empty(),
+            "TC-UI-02 gagal: hint_awam kosong untuk {}",
+            term.glossary_key
+        );
+    }
+    for required_key in [
+        "bom",
+        "wip",
+        "fifo",
+        "sku",
+        "coa",
+        "rfq",
+        "pos",
+        "routing",
+        "coretax",
+    ] {
+        let term = reg
+            .get_term(required_key)
+            .unwrap_or_else(|| panic!("istilah wajib '{required_key}' hilang dari glossary_id.json"));
+        assert!(!term.hint_awam.trim().is_empty());
+    }
 
     let si = reg.get("sales_invoice").expect("sales_invoice must exist");
     assert_eq!(si.fields.len(), 255);
@@ -170,8 +332,6 @@ fn registry_loads_all_50_spike_doctypes_and_71_glossary_terms() {
     let emp = reg.get("employee").expect("employee must exist");
     assert_eq!(emp.tree_parent_field.as_deref(), Some("reports_to"));
     assert!(emp.is_physical_table());
-    assert!(reg.sidebars().is_empty());
-    assert!(reg.workspaces().is_empty());
 }
 
 #[test]

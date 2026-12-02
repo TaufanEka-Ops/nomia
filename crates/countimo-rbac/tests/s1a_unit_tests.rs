@@ -1,0 +1,821 @@
+use std::sync::Arc;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as B64_STD;
+use chrono::{Duration, TimeZone, Utc};
+use countimo_metadata::{
+    AreaNav, AutonameMode, AutonameRule, DocPermSpec, DoctypeSpec, EntityKind, FieldOptions,
+    FieldSpec, FieldType,
+};
+use countimo_rbac::auth_service::ACCESS_TOKEN_TTL_SECONDS;
+use countimo_rbac::store::{
+    AuthAccountRecord, AuthorizationRuleRecord, CustomDocPermRecord, ModuleProfileRecord,
+};
+use countimo_rbac::{
+    AuthService, AuthStore, BootstrapRequest, FixedClock, InMemoryAuthStore, LoginRequest,
+    PolicyGate, RbacError, RequestContext, RlsCompiler, SessionGate, SessionStatus,
+    UserPermissionScope,
+};
+use countimo_types::{
+    AiAccountPolicy, AiMode, AuthPrincipal, KillSwitchState, PermissionAction, UserTier,
+};
+use ed25519_dalek::{Signer, SigningKey};
+use rand::RngCore;
+use rand::rngs::OsRng;
+use rust_decimal::Decimal;
+use serde_json::{Map, json};
+use totp_rs::{Algorithm as TotpAlgorithm, Secret, TOTP};
+
+fn new_device_keypair() -> (SigningKey, String) {
+    let mut seed = [0u8; 32];
+    OsRng.fill_bytes(&mut seed);
+    let sk = SigningKey::from_bytes(&seed);
+    let pk_b64 = B64_STD.encode(sk.verifying_key().as_bytes());
+    (sk, pk_b64)
+}
+
+fn sign_challenge(sk: &SigningKey, msg: &str) -> String {
+    let sig = sk.sign(msg.as_bytes());
+    B64_STD.encode(sig.to_bytes())
+}
+
+fn totp_code_at(secret_b32: &str, username: &str, ts: i64) -> String {
+    let bytes = Secret::Encoded(secret_b32.to_owned()).to_bytes().unwrap();
+    let totp = TOTP::new(
+        TotpAlgorithm::SHA1,
+        6,
+        1,
+        30,
+        bytes,
+        Some("Countimo".to_owned()),
+        username.to_owned(),
+    )
+    .unwrap();
+    totp.generate(ts as u64)
+}
+
+fn sample_doctype_spec(name: &str, module: &str) -> DoctypeSpec {
+    DoctypeSpec {
+        slug: name.to_lowercase().replace(' ', "_"),
+        name: name.to_owned(),
+        label_id: name.to_owned(),
+        module: module.to_owned(),
+        area_nav: AreaNav::Penjualan,
+        kind: EntityKind::Submittable,
+        autoname: AutonameRule {
+            mode: AutonameMode::NamingSeries,
+            pattern: None,
+            field: None,
+            series_options: vec![],
+        },
+        tree_parent_field: None,
+        title_field: None,
+        search_fields: vec![],
+        summary_hint_id: String::new(),
+        glossary_key: None,
+        is_virtual_doctype: false,
+        permissions: vec![
+            DocPermSpec {
+                role: "Stock User".to_owned(),
+                permlevel: 0,
+                if_owner: false,
+                read: true,
+                write: true,
+                create: true,
+                ..Default::default()
+            },
+            DocPermSpec {
+                role: "Stock Manager".to_owned(),
+                permlevel: 1,
+                if_owner: false,
+                read: true,
+                write: true,
+                submit: true,
+                ..Default::default()
+            },
+        ],
+        fields: vec![
+            FieldSpec {
+                fieldname: "company".to_owned(),
+                fieldtype: FieldType::Link,
+                label_id: "Perusahaan".to_owned(),
+                glossary_key: None,
+                hint_awam: None,
+                show_inline_helper: false,
+                options: FieldOptions {
+                    link_target: Some("Company".to_owned()),
+                    ..Default::default()
+                },
+                default_value: None,
+                reqd: true,
+                unique: false,
+                read_only: false,
+                hidden: false,
+                allow_on_submit: false,
+                in_list_view: true,
+                in_standard_filter: false,
+                is_virtual: false,
+                is_custom_overlay: false,
+                permlevel: 0,
+                fetch_from: None,
+                depends_on: None,
+                mandatory_depends_on: None,
+                read_only_depends_on: None,
+            },
+            FieldSpec {
+                fieldname: "set_warehouse".to_owned(),
+                fieldtype: FieldType::Link,
+                label_id: "Gudang".to_owned(),
+                glossary_key: None,
+                hint_awam: None,
+                show_inline_helper: false,
+                options: FieldOptions {
+                    link_target: Some("Warehouse".to_owned()),
+                    ..Default::default()
+                },
+                default_value: None,
+                reqd: false,
+                unique: false,
+                read_only: false,
+                hidden: false,
+                allow_on_submit: false,
+                in_list_view: false,
+                in_standard_filter: false,
+                is_virtual: false,
+                is_custom_overlay: false,
+                permlevel: 0,
+                fetch_from: None,
+                depends_on: None,
+                mandatory_depends_on: None,
+                read_only_depends_on: None,
+            },
+            FieldSpec {
+                fieldname: "valuation_rate".to_owned(),
+                fieldtype: FieldType::Currency,
+                label_id: "HPP".to_owned(),
+                glossary_key: None,
+                hint_awam: None,
+                show_inline_helper: false,
+                options: FieldOptions::default(),
+                default_value: None,
+                reqd: false,
+                unique: false,
+                read_only: false,
+                hidden: false,
+                allow_on_submit: false,
+                in_list_view: false,
+                in_standard_filter: false,
+                is_virtual: false,
+                is_custom_overlay: false,
+                permlevel: 1,
+                fetch_from: None,
+                depends_on: None,
+                mandatory_depends_on: None,
+                read_only_depends_on: None,
+            },
+            FieldSpec {
+                fieldname: "margin_secret".to_owned(),
+                fieldtype: FieldType::Currency,
+                label_id: "Margin Rahasia".to_owned(),
+                glossary_key: None,
+                hint_awam: None,
+                show_inline_helper: false,
+                options: FieldOptions::default(),
+                default_value: None,
+                reqd: false,
+                unique: false,
+                read_only: false,
+                hidden: false,
+                allow_on_submit: false,
+                in_list_view: false,
+                in_standard_filter: false,
+                is_virtual: false,
+                is_custom_overlay: false,
+                permlevel: 2,
+                fetch_from: None,
+                depends_on: None,
+                mandatory_depends_on: None,
+                read_only_depends_on: None,
+            },
+        ],
+    }
+}
+
+#[tokio::test]
+async fn s1a_1_tier0_bootstrap_loopback_totp_recovery_and_lock_invariants() {
+    let fixed_now = Utc.with_ymd_and_hms(2026, 12, 2, 12, 0, 0).unwrap();
+    let clock = Arc::new(FixedClock::new(fixed_now));
+    let store = Arc::new(InMemoryAuthStore::new());
+    let auth = AuthService::new(store.clone(), clock.clone());
+
+    let setup_token = auth.issue_setup_token(None).await.expect("issue setup token");
+    let enrollment = auth.generate_totp_enrollment("admin_server").unwrap();
+    let code = totp_code_at(&enrollment.secret_base32, "admin_server", fixed_now.timestamp());
+    let (server_sk, server_pk_b64) = new_device_keypair();
+
+    // 1. Non-loopback or proxy header MUST fail
+    let non_loopback = RequestContext::from_socket("192.168.1.50".parse().unwrap(), false);
+    let err = auth
+        .bootstrap_tier0(
+            BootstrapRequest {
+                setup_token: setup_token.clone(),
+                username: "admin_server".into(),
+                password: "SangatKuat!2026".into(),
+                totp_code: code.clone(),
+                totp_secret_b32: Some(enrollment.secret_base32.clone()),
+                device_name: "PC Server Kasir".into(),
+                device_public_key_ed25519_b64: server_pk_b64.clone(),
+                device_id: Some("srv-dev-1".into()),
+            },
+            non_loopback,
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, RbacError::Forbidden(_)));
+
+    let proxied_loopback = RequestContext::from_socket("127.0.0.1".parse().unwrap(), true);
+    let err = auth
+        .bootstrap_tier0(
+            BootstrapRequest {
+                setup_token: setup_token.clone(),
+                username: "admin_server".into(),
+                password: "SangatKuat!2026".into(),
+                totp_code: code.clone(),
+                totp_secret_b32: Some(enrollment.secret_base32.clone()),
+                device_name: "PC Server Kasir".into(),
+                device_public_key_ed25519_b64: server_pk_b64.clone(),
+                device_id: Some("srv-dev-1".into()),
+            },
+            proxied_loopback,
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, RbacError::Forbidden(_)));
+
+    // 2. Wrong setup token fails
+    let err = auth
+        .bootstrap_tier0(
+            BootstrapRequest {
+                setup_token: "token-salah".into(),
+                username: "admin_server".into(),
+                password: "SangatKuat!2026".into(),
+                totp_code: code.clone(),
+                totp_secret_b32: Some(enrollment.secret_base32.clone()),
+                device_name: "PC Server Kasir".into(),
+                device_public_key_ed25519_b64: server_pk_b64.clone(),
+                device_id: Some("srv-dev-1".into()),
+            },
+            RequestContext::loopback(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, RbacError::Unauthorized(_)));
+
+    // 3. Valid loopback bootstrap succeeds, emits 8 recovery codes, and locks permanently
+    let resp = auth
+        .bootstrap_tier0(
+            BootstrapRequest {
+                setup_token: setup_token.clone(),
+                username: "admin_server".into(),
+                password: "SangatKuat!2026".into(),
+                totp_code: code.clone(),
+                totp_secret_b32: Some(enrollment.secret_base32.clone()),
+                device_name: "PC Server Kasir".into(),
+                device_public_key_ed25519_b64: server_pk_b64.clone(),
+                device_id: Some("srv-dev-1".into()),
+            },
+            RequestContext::loopback(),
+        )
+        .await
+        .expect("valid tier0 bootstrap");
+    assert_eq!(resp.principal.tier, UserTier::Tier0AdminServer);
+    assert_eq!(resp.recovery_codes.len(), 8);
+    assert!(store.get_bootstrap_state().await.unwrap().is_locked);
+
+    // 4. Second bootstrap attempt is permanently rejected
+    let err2 = auth
+        .bootstrap_tier0(
+            BootstrapRequest {
+                setup_token,
+                username: "attacker".into(),
+                password: "SangatKuat!2026".into(),
+                totp_code: code,
+                totp_secret_b32: Some(enrollment.secret_base32.clone()),
+                device_name: "Evil".into(),
+                device_public_key_ed25519_b64: server_pk_b64,
+                device_id: None,
+            },
+            RequestContext::loopback(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err2, RbacError::Conflict(_)));
+
+    // 5. Daily Tier 0 login requires loopback + no proxy + TOTP/recovery + Server Device Key signature
+    let challenge = "countimo-login:admin_server:srv-dev-1";
+    let sig = sign_challenge(&server_sk, challenge);
+    let totp_now = totp_code_at(&enrollment.secret_base32, "admin_server", fixed_now.timestamp());
+
+    // Missing device signature fails
+    let err_nosig = auth
+        .login(
+            LoginRequest {
+                username: "admin_server".into(),
+                password: "SangatKuat!2026".into(),
+                totp_code: Some(totp_now.clone()),
+                recovery_code: None,
+                device_id: "srv-dev-1".into(),
+                device_signature_b64: None,
+                challenge: Some(challenge.into()),
+                device_name: None,
+                device_public_key_ed25519_b64: None,
+            },
+            RequestContext::loopback(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err_nosig, RbacError::Unauthorized(_)));
+
+    // Login using single-use recovery code succeeds once, fails on second use
+    let rec_code = resp.recovery_codes[0].clone();
+    let login_ok = auth
+        .login(
+            LoginRequest {
+                username: "admin_server".into(),
+                password: "SangatKuat!2026".into(),
+                totp_code: None,
+                recovery_code: Some(rec_code.clone()),
+                device_id: "srv-dev-1".into(),
+                device_signature_b64: Some(sig.clone()),
+                challenge: Some(challenge.into()),
+                device_name: None,
+                device_public_key_ed25519_b64: None,
+            },
+            RequestContext::loopback(),
+        )
+        .await
+        .expect("login with recovery code");
+    let verified = auth
+        .verify_access_token(&login_ok.tokens.access_token)
+        .expect("jwt verified");
+    assert_eq!(verified.username, "admin_server");
+
+    let reuse_rec = auth
+        .login(
+            LoginRequest {
+                username: "admin_server".into(),
+                password: "SangatKuat!2026".into(),
+                totp_code: None,
+                recovery_code: Some(rec_code),
+                device_id: "srv-dev-1".into(),
+                device_signature_b64: Some(sig),
+                challenge: Some(challenge.into()),
+                device_name: None,
+                device_public_key_ed25519_b64: None,
+            },
+            RequestContext::loopback(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(reuse_rec, RbacError::Unauthorized(_)));
+}
+
+#[tokio::test]
+async fn s1a_1_lockout_backoff_jwt_expiry_and_refresh_reuse_detection() {
+    let fixed_now = Utc.with_ymd_and_hms(2026, 12, 2, 12, 0, 0).unwrap();
+    let clock = Arc::new(FixedClock::new(fixed_now));
+    let store = Arc::new(InMemoryAuthStore::new());
+    let gate = Arc::new(SessionGate::new());
+    let mut seed = [7u8; 32];
+    let sk = SigningKey::from_bytes(&seed);
+    seed.fill(0);
+    let auth = AuthService::with_dependencies(
+        store.clone(),
+        clock.clone(),
+        gate.clone(),
+        sk,
+        Arc::new(countimo_rbac::Ed25519DeviceKeyVerifier),
+    );
+
+    let pw_hash = auth.hash_password("RahasiaStaf#2026").await.unwrap();
+    let (_dev_sk, dev_pk_b64) = new_device_keypair();
+    store
+        .create_account(AuthAccountRecord {
+            auth_account_id: uuid::Uuid::new_v4().to_string(),
+            user_id: "budi@umkm.id".into(),
+            username: "budi".into(),
+            password_hash: pw_hash,
+            tier: UserTier::Tier3Staff,
+            totp_secret_enc: None,
+            totp_enabled: false,
+            recovery_code_hashes: vec![],
+            failed_attempts: 0,
+            locked_until: None,
+            is_active: true,
+            roles: vec!["Sales User".into()],
+            module_profile: None,
+            allowed_companies: vec!["PT Demo".into()],
+            ai_policy: AiAccountPolicy {
+                ai_enabled: true,
+                ai_mode: AiMode::DraftOnly,
+                ..Default::default()
+            },
+            last_login_at: None,
+            created_at: fixed_now,
+            updated_at: fixed_now,
+        })
+        .await
+        .unwrap();
+
+    // 5 failed attempts trigger exponential backoff lockout (30s)
+    for attempt in 1..=5 {
+        let err = auth
+            .login(
+                LoginRequest {
+                    username: "budi".into(),
+                    password: "SalahPassword".into(),
+                    totp_code: None,
+                    recovery_code: None,
+                    device_id: "desktop-budi".into(),
+                    device_signature_b64: None,
+                    challenge: None,
+                    device_name: Some("Laptop Kasir".into()),
+                    device_public_key_ed25519_b64: Some(dev_pk_b64.clone()),
+                },
+                RequestContext::from_socket("192.168.1.25".parse().unwrap(), false),
+            )
+            .await
+            .unwrap_err();
+        if attempt < 5 {
+            assert!(matches!(err, RbacError::Unauthorized(_)));
+        } else {
+            assert!(matches!(err, RbacError::TooManyRequests(_)));
+        }
+    }
+
+    // Even correct password is blocked while locked
+    let locked_err = auth
+        .login(
+            LoginRequest {
+                username: "budi".into(),
+                password: "RahasiaStaf#2026".into(),
+                totp_code: None,
+                recovery_code: None,
+                device_id: "desktop-budi".into(),
+                device_signature_b64: None,
+                challenge: None,
+                device_name: Some("Laptop Kasir".into()),
+                device_public_key_ed25519_b64: Some(dev_pk_b64.clone()),
+            },
+            RequestContext::from_socket("192.168.1.25".parse().unwrap(), false),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(locked_err, RbacError::TooManyRequests(_)));
+
+    // Advance clock past 30s backoff -> login succeeds
+    clock.advance(Duration::seconds(31));
+    let login1 = auth
+        .login(
+            LoginRequest {
+                username: "budi".into(),
+                password: "RahasiaStaf#2026".into(),
+                totp_code: None,
+                recovery_code: None,
+                device_id: "desktop-budi".into(),
+                device_signature_b64: None,
+                challenge: None,
+                device_name: Some("Laptop Kasir".into()),
+                device_public_key_ed25519_b64: Some(dev_pk_b64),
+            },
+            RequestContext::from_socket("192.168.1.25".parse().unwrap(), false),
+        )
+        .await
+        .expect("login after backoff expires");
+
+    // Refresh token rotation
+    let rotated = auth
+        .refresh(
+            &login1.tokens.refresh_token,
+            RequestContext::from_socket("192.168.1.25".parse().unwrap(), false),
+        )
+        .await
+        .expect("valid refresh rotation");
+    assert_ne!(rotated.tokens.refresh_token, login1.tokens.refresh_token);
+
+    // Replaying old refresh token triggers reuse detection & revokes entire session
+    let replay_err = auth
+        .refresh(
+            &login1.tokens.refresh_token,
+            RequestContext::from_socket("192.168.1.25".parse().unwrap(), false),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(replay_err, RbacError::Unauthorized(_)));
+    assert_eq!(
+        gate.check(
+            &rotated.principal.session_id,
+            &rotated.principal.auth_account_id
+        ),
+        SessionStatus::Revoked
+    );
+
+    // New rotated refresh token is ALSO invalid now because family was revoked
+    let family_dead = auth
+        .refresh(
+            &rotated.tokens.refresh_token,
+            RequestContext::from_socket("192.168.1.25".parse().unwrap(), false),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(family_dead, RbacError::Unauthorized(_)));
+
+    let logs = store.list_audit_logs(20).await.unwrap();
+    assert!(logs.iter().any(|l| l.event_type == "REFRESH_REUSE_DETECTED"));
+
+    // JWT expiry check (15 minutes TTL)
+    clock.advance(Duration::seconds((ACCESS_TOKEN_TTL_SECONDS + 1) as i64));
+    let expired = auth.verify_access_token(&rotated.tokens.access_token).unwrap_err();
+    assert!(matches!(expired, RbacError::Unauthorized(_)));
+}
+
+#[tokio::test]
+async fn s1a_2_policy_gate_custom_docperm_override_module_profile_and_rls_compiler() {
+    let store = Arc::new(InMemoryAuthStore::new());
+    let address_spec = sample_doctype_spec("Address", "Contacts");
+    let stock_entry_spec = sample_doctype_spec("Stock Entry", "Stock");
+
+    // Seed Custom DocPerm on Address (Decision 2C full override)
+    store
+        .upsert_custom_docperm(CustomDocPermRecord {
+            id: "cdp_address_accounts_mgr_0".into(),
+            parent: "Address".into(),
+            perm: DocPermSpec {
+                role: "Accounts Manager".into(),
+                permlevel: 0,
+                if_owner: false,
+                read: true,
+                write: false,
+                create: false,
+                ..Default::default()
+            },
+        })
+        .await
+        .unwrap();
+    store
+        .upsert_custom_docperm(CustomDocPermRecord {
+            id: "cdp_address_accounts_mgr_1".into(),
+            parent: "Address".into(),
+            perm: DocPermSpec {
+                role: "Accounts Manager".into(),
+                permlevel: 1,
+                if_owner: false,
+                read: true,
+                write: true,
+                export: true,
+                ..Default::default()
+            },
+        })
+        .await
+        .unwrap();
+    store
+        .upsert_custom_docperm(CustomDocPermRecord {
+            id: "cdp_address_all_0".into(),
+            parent: "Address".into(),
+            perm: DocPermSpec {
+                role: "All".into(),
+                permlevel: 0,
+                if_owner: true,
+                read: true,
+                write: true,
+                create: true,
+                ..Default::default()
+            },
+        })
+        .await
+        .unwrap();
+
+    store
+        .upsert_module_profile(ModuleProfileRecord {
+            module_profile_name: "Gudang Terbatas".into(),
+            blocked_modules: vec!["Contacts".into()],
+        })
+        .await
+        .unwrap();
+
+    let tier1_sysmgr = AuthPrincipal {
+        auth_account_id: "acc-t1".into(),
+        user_id: "ops@umkm.id".into(),
+        username: "ops".into(),
+        tier: UserTier::Tier1AdminOps,
+        device_id: "dev-1".into(),
+        session_id: "sess-1".into(),
+        roles: vec!["System Manager".into(), "Stock User".into()],
+        module_profile: Some("Gudang Terbatas".into()),
+        allowed_companies: vec!["PT Demo".into()],
+        ai_policy: AiAccountPolicy {
+            ai_enabled: true,
+            ai_mode: AiMode::DraftOnly,
+            max_transaction_amount_ai: Decimal::from(1_000_000),
+            blocked_tools: vec!["eksekusi_kalkulasi_terbatas".into()],
+            ..Default::default()
+        },
+    };
+
+    // Tier 1 holding System Manager is STILL 403 on Tier 0 governance
+    assert!(matches!(
+        PolicyGate::require_tier0(&tier1_sysmgr),
+        Err(RbacError::Forbidden(_))
+    ));
+
+    // Module Profile blocks Contacts module
+    let custom_perms = store.list_custom_docperms(Some("Address")).await.unwrap();
+    let mp = store.get_module_profile("Gudang Terbatas").await.unwrap();
+    let blocked = PolicyGate::enforce_doctype(
+        &tier1_sysmgr,
+        &address_spec,
+        PermissionAction::Read,
+        &custom_perms,
+        mp.as_ref(),
+    )
+    .unwrap_err();
+    assert!(matches!(blocked, RbacError::Forbidden(_)));
+
+    // Custom DocPerm full override on Address:
+    // Stock User is in default DocPerm of `address_spec`, NOT in Custom DocPerm -> denied!
+    let stock_only = AuthPrincipal {
+        module_profile: None,
+        roles: vec!["Stock User".into()],
+        ..tier1_sysmgr.clone()
+    };
+    let dec = PolicyGate::evaluate_doctype_with_context(
+        &stock_only,
+        &address_spec,
+        PermissionAction::Read,
+        &custom_perms,
+        None,
+    )
+    .unwrap();
+    assert!(!dec.allowed);
+
+    // `All` has if_owner=true only on Address
+    let all_only = AuthPrincipal {
+        roles: vec!["All".into()],
+        ..stock_only.clone()
+    };
+    let dec_all = PolicyGate::evaluate_doctype_with_context(
+        &all_only,
+        &address_spec,
+        PermissionAction::Read,
+        &custom_perms,
+        None,
+    )
+    .unwrap();
+    assert!(dec_all.allowed);
+    assert!(dec_all.if_owner_only);
+
+    // Accounts Manager gets permlevel=1 read/write from Custom DocPerm
+    let acc_mgr = AuthPrincipal {
+        roles: vec!["Accounts Manager".into()],
+        ..stock_only.clone()
+    };
+    let dec_mgr = PolicyGate::evaluate_doctype_with_context(
+        &acc_mgr,
+        &address_spec,
+        PermissionAction::Read,
+        &custom_perms,
+        None,
+    )
+    .unwrap();
+    assert!(dec_mgr.allowed);
+    assert!(!dec_mgr.if_owner_only);
+    assert_eq!(dec_mgr.max_readable_permlevel, 1);
+    assert_eq!(dec_mgr.max_writable_permlevel, 1);
+
+    // permlevel redaction & write-blocking
+    let mut doc = Map::new();
+    doc.insert("company".into(), json!("PT Demo"));
+    doc.insert("valuation_rate".into(), json!("15000"));
+    doc.insert("margin_secret".into(), json!("50000"));
+    RlsCompiler::redact_document_fields(&mut doc, &stock_entry_spec, 1);
+    assert!(doc.contains_key("valuation_rate"));
+    assert!(!doc.contains_key("margin_secret"));
+
+    let mut bad_write = Map::new();
+    bad_write.insert("valuation_rate".into(), json!("99999"));
+    assert!(matches!(
+        RlsCompiler::check_writable_fields(&bad_write, &stock_entry_spec, 0),
+        Err(RbacError::Forbidden(_))
+    ));
+
+    // RlsCompiler: Nested-Set lft..rgt subtree expansion for Warehouse + applicable_for + if_owner
+    let scopes = vec![
+        UserPermissionScope {
+            allow_doctype: "Warehouse".into(),
+            for_values: vec!["Gudang Pusat".into()],
+            applicable_for: Some("Stock Entry".into()),
+            hide_descendants: false,
+        },
+        UserPermissionScope {
+            allow_doctype: "Branch".into(),
+            for_values: vec!["Cabang Bandung".into()],
+            applicable_for: Some("Sales Invoice".into()),
+            hide_descendants: true,
+        },
+    ];
+    let compiled = RlsCompiler::compile_where(&stock_only, &stock_entry_spec, true, &scopes);
+    assert!(compiled.sql_where_fragment.contains("\"owner\" = $1"));
+    assert!(
+        compiled
+            .sql_where_fragment
+            .contains("FROM \"doc_warehouse\" t INNER JOIN \"doc_warehouse\" p ON t.\"lft\" >= p.\"lft\" AND t.\"rgt\" <= p.\"rgt\"")
+    );
+    assert!(!compiled.sql_where_fragment.contains("Cabang Bandung"));
+    assert_eq!(compiled.bind_values, vec!["ops@umkm.id", "Gudang Pusat"]);
+
+    // Tier 0 super-user bypasses everything
+    let tier0 = AuthPrincipal {
+        tier: UserTier::Tier0AdminServer,
+        roles: vec!["Administrator".into()],
+        ..stock_only.clone()
+    };
+    let dec0 = PolicyGate::evaluate_doctype_with_context(
+        &tier0,
+        &address_spec,
+        PermissionAction::Delete,
+        &custom_perms,
+        mp.as_ref(),
+    )
+    .unwrap();
+    assert!(dec0.allowed);
+    assert!(dec0.bypass_rls);
+    assert_eq!(dec0.max_readable_permlevel, u32::MAX);
+    assert!(
+        RlsCompiler::compile_where(&tier0, &stock_entry_spec, true, &scopes)
+            .sql_where_fragment
+            .is_empty()
+    );
+
+    // AuthorizationRule & AiAccountPolicy
+    let rules = vec![AuthorizationRuleRecord {
+        id: uuid::Uuid::new_v4().to_string(),
+        transaction: "Sales Invoice".into(),
+        based_on: "Grand Total".into(),
+        company: Some("PT Demo".into()),
+        value: Decimal::from(5_000_000),
+        system_role: Some("Stock User".into()),
+        system_user: None,
+        approving_role: Some("Accounts Manager".into()),
+        approving_user: None,
+    }];
+    assert!(matches!(
+        PolicyGate::check_authorization_rules(
+            &stock_only,
+            "Sales Invoice",
+            Some("PT Demo"),
+            Some(Decimal::from(7_500_000)),
+            None,
+            &rules
+        ),
+        Err(RbacError::Forbidden(_))
+    ));
+    assert!(
+        PolicyGate::check_ai_policy(
+            &tier1_sysmgr,
+            "buat_dokumen_draf",
+            true,
+            true,
+            Some(Decimal::from(500_000))
+        )
+        .is_err()
+    );
+    assert!(
+        PolicyGate::check_ai_policy(
+            &tier1_sysmgr,
+            "buat_dokumen_draf",
+            true,
+            false,
+            Some(Decimal::from(2_000_000))
+        )
+        .is_err()
+    );
+    assert!(
+        PolicyGate::check_ai_policy(
+            &tier1_sysmgr,
+            "buat_dokumen_draf",
+            true,
+            false,
+            Some(Decimal::from(500_000))
+        )
+        .is_ok()
+    );
+
+    // SessionGate kill switch check
+    let gate = SessionGate::new();
+    gate.set_kill_switch(KillSwitchState {
+        global_disabled: false,
+        disabled_accounts: vec!["acc-t1".into()],
+        ..Default::default()
+    });
+    assert_eq!(gate.check("sess-1", "acc-t1"), SessionStatus::KillSwitched);
+}

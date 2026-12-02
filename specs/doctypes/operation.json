@@ -347,5 +347,46 @@
       "mandatory_depends_on": null,
       "read_only_depends_on": null
     }
+  ],
+  "is_virtual_doctype": false,
+  "permissions": [
+    {
+      "role": "Manufacturing User",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true,
+      "write": true,
+      "create": true,
+      "delete": true,
+      "submit": false,
+      "cancel": false,
+      "amend": false,
+      "report": false,
+      "export": true,
+      "import": true,
+      "print": false,
+      "email": false,
+      "select": false,
+      "share": true
+    },
+    {
+      "role": "Manufacturing Manager",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true,
+      "write": true,
+      "create": true,
+      "delete": true,
+      "submit": false,
+      "cancel": false,
+      "amend": false,
+      "report": true,
+      "export": true,
+      "import": true,
+      "print": false,
+      "email": false,
+      "select": false,
+      "share": true
+    }
   ]
 }

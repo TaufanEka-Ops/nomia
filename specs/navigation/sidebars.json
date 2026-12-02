@@ -1,0 +1,5047 @@
+{
+  "version": "1.0",
+  "count": 24,
+  "sidebars": [
+    {
+      "name": "Accounts",
+      "label_id": "Akuntansi",
+      "module": "Accounts",
+      "app": "erpnext",
+      "items": [
+        {
+          "label": "Home",
+          "label_id": "Beranda",
+          "item_type": "Link",
+          "link_to": "Accounting",
+          "link_type": "Workspace",
+          "icon": "house",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "Dashboard",
+          "label_id": "Dasbor",
+          "item_type": "Link",
+          "link_to": "Accounts",
+          "link_type": "Dashboard",
+          "icon": "chart-column",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "Chart of Accounts",
+          "label_id": "Bagan Akun (COA)",
+          "item_type": "Link",
+          "link_to": "Account",
+          "link_type": "DocType",
+          "icon": "vault",
+          "idx": 3,
+          "child_items": []
+        },
+        {
+          "label": "Sales Invoice",
+          "label_id": "Faktur Penjualan",
+          "item_type": "Link",
+          "link_to": "Sales Invoice",
+          "link_type": "DocType",
+          "icon": "receipt-text",
+          "idx": 4,
+          "child_items": []
+        },
+        {
+          "label": "Purchase Invoice",
+          "label_id": "Faktur Pembelian",
+          "item_type": "Link",
+          "link_to": "Purchase Invoice",
+          "link_type": "DocType",
+          "icon": "receipt-text",
+          "idx": 5,
+          "child_items": []
+        },
+        {
+          "label": "Payment Entry",
+          "label_id": "Bukti Pembayaran",
+          "item_type": "Link",
+          "link_to": "Payment Entry",
+          "link_type": "DocType",
+          "icon": "banknote",
+          "idx": 6,
+          "child_items": []
+        },
+        {
+          "label": "Journal Entry",
+          "label_id": "Jurnal Umum",
+          "item_type": "Link",
+          "link_to": "Journal Entry",
+          "link_type": "DocType",
+          "icon": "notebook-pen",
+          "idx": 7,
+          "child_items": []
+        },
+        {
+          "label": "Reports",
+          "label_id": "Laporan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "sheet",
+          "idx": 8,
+          "child_items": [
+            {
+              "label": "General Ledger",
+              "label_id": "Buku Besar",
+              "item_type": "Link",
+              "link_to": "General Ledger",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Trial Balance",
+              "label_id": "Neraca Saldo",
+              "item_type": "Link",
+              "link_to": "Trial Balance",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Trial Balance for Party",
+              "label_id": "Neraca Saldo per Pihak",
+              "item_type": "Link",
+              "link_to": "Trial Balance for Party",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Profit and Loss",
+              "label_id": "Laporan Laba Rugi",
+              "item_type": "Link",
+              "link_to": "Profit and Loss Statement",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            },
+            {
+              "label": "Balance Sheet",
+              "label_id": "Neraca Keuangan",
+              "item_type": "Link",
+              "link_to": "Balance Sheet",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 5,
+              "child_items": []
+            },
+            {
+              "label": "Cash Flow",
+              "label_id": "Laporan Arus Kas",
+              "item_type": "Link",
+              "link_to": "Cash Flow",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 6,
+              "child_items": []
+            },
+            {
+              "label": "Consolidated Report",
+              "label_id": "Laporan Konsolidasi",
+              "item_type": "Link",
+              "link_to": "Consolidated Financial Statement",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 7,
+              "child_items": []
+            },
+            {
+              "label": "Profitability Analysis",
+              "label_id": "Analisis Profitabilitas",
+              "item_type": "Link",
+              "link_to": "Profitability Analysis",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 8,
+              "child_items": []
+            },
+            {
+              "label": "Accounts Receivable",
+              "label_id": "Piutang Usaha",
+              "item_type": "Link",
+              "link_to": "Accounts Receivable",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 9,
+              "child_items": []
+            },
+            {
+              "label": "Accounts Payable",
+              "label_id": "Utang Usaha",
+              "item_type": "Link",
+              "link_to": "Accounts Payable",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 10,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Banking",
+          "label_id": "Perbankan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "landmark",
+          "idx": 9,
+          "child_items": [
+            {
+              "label": "Banking",
+              "label_id": "Perbankan",
+              "item_type": "Link",
+              "link_to": null,
+              "link_type": "URL",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Bank Account",
+              "label_id": "Rekening Bank",
+              "item_type": "Link",
+              "link_to": "Bank Account",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Bank Clearance",
+              "label_id": "Kliring Bank",
+              "item_type": "Link",
+              "link_to": "Bank Clearance",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Taxes",
+          "label_id": "Pajak",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "badge-percent",
+          "idx": 10,
+          "child_items": [
+            {
+              "label": "Sales Tax Template",
+              "label_id": "Penjualan Pajak Templat",
+              "item_type": "Link",
+              "link_to": "Sales Taxes and Charges Template",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Purchase Tax Template",
+              "label_id": "Pembelian Pajak Templat",
+              "item_type": "Link",
+              "link_to": "Purchase Taxes and Charges Template",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Item Tax Template",
+              "label_id": "Templat Pajak Barang",
+              "item_type": "Link",
+              "link_to": "Item Tax Template",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Tax Rule",
+              "label_id": "Aturan Pajak",
+              "item_type": "Link",
+              "link_to": "Tax Rule",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            },
+            {
+              "label": "Tax Withholding Category",
+              "label_id": "Kategori Potong/Pungut Pajak (PPh)",
+              "item_type": "Link",
+              "link_to": "Tax Withholding Category",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 5,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Budgeting",
+          "label_id": "Penganggaran",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "piggy-bank",
+          "idx": 11,
+          "child_items": [
+            {
+              "label": "Budget",
+              "label_id": "Anggaran",
+              "item_type": "Link",
+              "link_to": "Budget",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Cost Center Allocation",
+              "label_id": "Alokasi Pusat Biaya",
+              "item_type": "Link",
+              "link_to": "Cost Center Allocation",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Monthly Distribution",
+              "label_id": "Distribusi Bulanan",
+              "item_type": "Link",
+              "link_to": "Monthly Distribution",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Budget Variance",
+              "label_id": "Varians Anggaran",
+              "item_type": "Link",
+              "link_to": "Budget Variance Report",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Setup",
+          "label_id": "Pengaturan Awal",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "database",
+          "idx": 12,
+          "child_items": [
+            {
+              "label": "Company",
+              "label_id": "Perusahaan",
+              "item_type": "Link",
+              "link_to": "Company",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Fiscal Year",
+              "label_id": "Tahun Buku",
+              "item_type": "Link",
+              "link_to": "Fiscal Year",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Chart of Cost Centers",
+              "label_id": "Struktur Pusat Biaya",
+              "item_type": "Link",
+              "link_to": "Cost Center",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Accounting Dimension",
+              "label_id": "Dimensi Akuntansi",
+              "item_type": "Link",
+              "link_to": "Accounting Dimension",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            },
+            {
+              "label": "Account Category",
+              "label_id": "Kategori Akun",
+              "item_type": "Link",
+              "link_to": "Account Category",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 5,
+              "child_items": []
+            },
+            {
+              "label": "Financial Report Template",
+              "label_id": "Templat Laporan Keuangan",
+              "item_type": "Link",
+              "link_to": "Financial Report Template",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 6,
+              "child_items": []
+            },
+            {
+              "label": "Mode of Payment",
+              "label_id": "Metode Pembayaran",
+              "item_type": "Link",
+              "link_to": "Mode of Payment",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 7,
+              "child_items": []
+            },
+            {
+              "label": "Payment Terms Template",
+              "label_id": "Templat Termin Pembayaran",
+              "item_type": "Link",
+              "link_to": "Payment Terms Template",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 8,
+              "child_items": []
+            },
+            {
+              "label": "Currency Exchange",
+              "label_id": "Kurs Mata Uang",
+              "item_type": "Link",
+              "link_to": "Currency Exchange",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 9,
+              "child_items": []
+            },
+            {
+              "label": "Accounts Settings",
+              "label_id": "Pengaturan Akuntansi",
+              "item_type": "Link",
+              "link_to": "Accounts Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 10,
+              "child_items": []
+            },
+            {
+              "label": "Subscription Settings",
+              "label_id": "Pengaturan Langganan",
+              "item_type": "Link",
+              "link_to": "Subscription Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 11,
+              "child_items": []
+            },
+            {
+              "label": "Currency Exchange Settings",
+              "label_id": "Pengaturan Kurs Mata Uang",
+              "item_type": "Link",
+              "link_to": "Currency Exchange Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 12,
+              "child_items": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Assets",
+      "label_id": "Aset Tetap",
+      "module": "Assets",
+      "app": "erpnext",
+      "items": [
+        {
+          "label": "Home",
+          "label_id": "Beranda",
+          "item_type": "Link",
+          "link_to": "Assets",
+          "link_type": "Workspace",
+          "icon": "house",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "Dashboard",
+          "label_id": "Dasbor",
+          "item_type": "Link",
+          "link_to": "Asset",
+          "link_type": "Dashboard",
+          "icon": "chart-column",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "Asset",
+          "label_id": "Aset Tetap",
+          "item_type": "Link",
+          "link_to": "Asset",
+          "link_type": "DocType",
+          "icon": "building",
+          "idx": 3,
+          "child_items": []
+        },
+        {
+          "label": "Depreciation Schedule",
+          "label_id": "Jadwal Penyusutan",
+          "item_type": "Link",
+          "link_to": "Asset Depreciation Schedule",
+          "link_type": "DocType",
+          "icon": "trending-down",
+          "idx": 4,
+          "child_items": []
+        },
+        {
+          "label": "Asset Movement",
+          "label_id": "Perpindahan Aset",
+          "item_type": "Link",
+          "link_to": "Asset Movement",
+          "link_type": "DocType",
+          "icon": "move",
+          "idx": 5,
+          "child_items": []
+        },
+        {
+          "label": "Fixed Asset Register",
+          "label_id": "Daftar Aset Tetap",
+          "item_type": "Link",
+          "link_to": "Fixed Asset Register",
+          "link_type": "Report",
+          "icon": "table",
+          "idx": 6,
+          "child_items": []
+        },
+        {
+          "label": "Reports",
+          "label_id": "Laporan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "sheet",
+          "idx": 7,
+          "child_items": [
+            {
+              "label": "Asset Depreciation Ledger",
+              "label_id": "Buku Besar Penyusutan Aset",
+              "item_type": "Link",
+              "link_to": "Asset Depreciation Ledger",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Asset Depreciations and Balances",
+              "label_id": "Penyusutan & Saldo Aset",
+              "item_type": "Link",
+              "link_to": "Asset Depreciations and Balances",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Asset Activity",
+              "label_id": "Aktivitas Aset",
+              "item_type": "Link",
+              "link_to": "Asset Activity",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Value Changes",
+          "label_id": "Perubahan Nilai",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "sliders-horizontal",
+          "idx": 8,
+          "child_items": [
+            {
+              "label": "Asset Capitalization",
+              "label_id": "Kapitalisasi Aset",
+              "item_type": "Link",
+              "link_to": "Asset Capitalization",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Asset Value Adjustment",
+              "label_id": "Penyesuaian Nilai Aset",
+              "item_type": "Link",
+              "link_to": "Asset Value Adjustment",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Maintenance",
+          "label_id": "Pemeliharaan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "wrench",
+          "idx": 9,
+          "child_items": [
+            {
+              "label": "Asset Maintenance",
+              "label_id": "Pemeliharaan Aset",
+              "item_type": "Link",
+              "link_to": "Asset Maintenance",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Asset Maintenance Log",
+              "label_id": "Log Pemeliharaan Aset",
+              "item_type": "Link",
+              "link_to": "Asset Maintenance Log",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Asset Repair",
+              "label_id": "Perbaikan Aset",
+              "item_type": "Link",
+              "link_to": "Asset Repair",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Asset Maintenance Team",
+              "label_id": "Tim Pemeliharaan Aset",
+              "item_type": "Link",
+              "link_to": "Asset Maintenance Team",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Setup",
+          "label_id": "Pengaturan Awal",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "database",
+          "idx": 10,
+          "child_items": [
+            {
+              "label": "Asset Category",
+              "label_id": "Kategori Aset",
+              "item_type": "Link",
+              "link_to": "Asset Category",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Location",
+              "label_id": "Lokasi",
+              "item_type": "Link",
+              "link_to": "Location",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Accounts Settings",
+              "label_id": "Pengaturan Akuntansi",
+              "item_type": "Link",
+              "link_to": "Accounts Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Automation",
+      "label_id": "Otomasi",
+      "module": "Automation",
+      "app": "frappe",
+      "items": [
+        {
+          "label": "Automation Flow",
+          "label_id": "Alur Otomasi",
+          "item_type": "Link",
+          "link_to": "Automation Flow",
+          "link_type": "DocType",
+          "icon": "sparkles",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "Automation Trigger Queue",
+          "label_id": "Antrean Pemicu Otomasi",
+          "item_type": "Link",
+          "link_to": "Automation Trigger Queue",
+          "link_type": "DocType",
+          "icon": "list-end",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "Assignment Rule",
+          "label_id": "Aturan Penugasan",
+          "item_type": "Link",
+          "link_to": "Assignment Rule",
+          "link_type": "DocType",
+          "icon": "user-cog",
+          "idx": 3,
+          "child_items": []
+        },
+        {
+          "label": "Milestone",
+          "label_id": "Tonggak Pencapaian",
+          "item_type": "Link",
+          "link_to": "Milestone",
+          "link_type": "DocType",
+          "icon": "flag",
+          "idx": 4,
+          "child_items": []
+        },
+        {
+          "label": "Auto Repeat",
+          "label_id": "Transaksi Berulang",
+          "item_type": "Link",
+          "link_to": "Auto Repeat",
+          "link_type": "DocType",
+          "icon": "repeat-2",
+          "idx": 5,
+          "child_items": []
+        },
+        {
+          "label": "Auto Email Report",
+          "label_id": "Laporan Email Otomatis",
+          "item_type": "Link",
+          "link_to": "Auto Email Report",
+          "link_type": "DocType",
+          "icon": "calendar-sync",
+          "idx": 6,
+          "child_items": []
+        },
+        {
+          "label": "Reminder",
+          "label_id": "Pengingat",
+          "item_type": "Link",
+          "link_to": "Reminder",
+          "link_type": "DocType",
+          "icon": "bell-ring",
+          "idx": 7,
+          "child_items": []
+        }
+      ]
+    },
+    {
+      "name": "Build",
+      "label_id": "Pengembang & Sistem",
+      "module": "Build",
+      "app": "frappe",
+      "items": [
+        {
+          "label": "Home",
+          "label_id": "Beranda",
+          "item_type": "Link",
+          "link_to": "Build",
+          "link_type": "Workspace",
+          "icon": "house",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "DocType",
+          "label_id": "Definisi Entitas (DocType)",
+          "item_type": "Link",
+          "link_to": "DocType",
+          "link_type": "DocType",
+          "icon": "file-code-2",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "Customization",
+          "label_id": "Kustomisasi",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": null,
+          "icon": "sliders-horizontal",
+          "idx": 3,
+          "child_items": [
+            {
+              "label": "Customize Form",
+              "label_id": "Ubah Tata Letak Form",
+              "item_type": "Link",
+              "link_to": "Customize Form",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "DocType Layout",
+              "label_id": "Tata Letak DocType",
+              "item_type": "Link",
+              "link_to": "DocType Layout",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Custom Field",
+              "label_id": "Field Kustom",
+              "item_type": "Link",
+              "link_to": "Custom Field",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Property Setter",
+              "label_id": "Pengaturan Properti Field",
+              "item_type": "Link",
+              "link_to": "Property Setter",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            },
+            {
+              "label": "Custom Translation",
+              "label_id": "Terjemahan Kustom",
+              "item_type": "Link",
+              "link_to": "Translation",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 5,
+              "child_items": []
+            },
+            {
+              "label": "Navbar Settings",
+              "label_id": "Pengaturan Bilah Atas",
+              "item_type": "Link",
+              "link_to": "Navbar Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 6,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Scripting",
+          "label_id": "Skrip Otomasi",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": null,
+          "icon": "code",
+          "idx": 4,
+          "child_items": [
+            {
+              "label": "Server Script",
+              "label_id": "Skrip Server",
+              "item_type": "Link",
+              "link_to": "Server Script",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Client Script",
+              "label_id": "Skrip Antarmuka",
+              "item_type": "Link",
+              "link_to": "Client Script",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Views",
+          "label_id": "Tampilan Data",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": null,
+          "icon": "layout-dashboard",
+          "idx": 5,
+          "child_items": [
+            {
+              "label": "Report",
+              "label_id": "Laporan",
+              "item_type": "Link",
+              "link_to": "Report",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Dashboard",
+              "label_id": "Dasbor",
+              "item_type": "Link",
+              "link_to": "Dashboard",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Dashboard Chart",
+              "label_id": "Grafik Dasbor",
+              "item_type": "Link",
+              "link_to": "Dashboard Chart",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Dashboard Chart Source",
+              "label_id": "Sumber Grafik Dasbor",
+              "item_type": "Link",
+              "link_to": "Dashboard Chart Source",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            },
+            {
+              "label": "Kanban Board",
+              "label_id": "Papan Kanban",
+              "item_type": "Link",
+              "link_to": "Kanban Board",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 5,
+              "child_items": []
+            },
+            {
+              "label": "Calendar View",
+              "label_id": "Tampilan Kalender",
+              "item_type": "Link",
+              "link_to": "Calendar View",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 6,
+              "child_items": []
+            },
+            {
+              "label": "List Filter",
+              "label_id": "Filter Daftar",
+              "item_type": "Link",
+              "link_to": "List Filter",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 7,
+              "child_items": []
+            },
+            {
+              "label": "Page",
+              "label_id": "Halaman Khusus",
+              "item_type": "Link",
+              "link_to": "Page",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 8,
+              "child_items": []
+            },
+            {
+              "label": "Workspace",
+              "label_id": "Ruang Kerja",
+              "item_type": "Link",
+              "link_to": "Workspace",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 9,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Desk",
+          "label_id": "Ruang Kerja",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": null,
+          "icon": "monitor",
+          "idx": 6,
+          "child_items": [
+            {
+              "label": "ToDo",
+              "label_id": "Daftar Tugas (ToDo)",
+              "item_type": "Link",
+              "link_to": "ToDo",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Event",
+              "label_id": "Kalender / Acara",
+              "item_type": "Link",
+              "link_to": "Event",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Tag",
+              "label_id": "Penanda (Tag)",
+              "item_type": "Link",
+              "link_to": "Tag",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Bulk Update",
+              "label_id": "Pembaruan Massal",
+              "item_type": "Link",
+              "link_to": "Bulk Update",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            },
+            {
+              "label": "Desktop Icon",
+              "label_id": "Ikon Desktop",
+              "item_type": "Link",
+              "link_to": "Desktop Icon",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 5,
+              "child_items": []
+            },
+            {
+              "label": "Route History",
+              "label_id": "Riwayat Navigasi",
+              "item_type": "Link",
+              "link_to": "Route History",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 6,
+              "child_items": []
+            },
+            {
+              "label": "Notification Log",
+              "label_id": "Log Notifikasi",
+              "item_type": "Link",
+              "link_to": "Notification Log",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 7,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Modules",
+          "label_id": "Modul Sistem",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": null,
+          "icon": "boxes",
+          "idx": 7,
+          "child_items": [
+            {
+              "label": "Module Def",
+              "label_id": "Definisi Modul",
+              "item_type": "Link",
+              "link_to": "Module Def",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Module Onboarding",
+              "label_id": "Panduan Awal Modul",
+              "item_type": "Link",
+              "link_to": "Module Onboarding",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Packages",
+          "label_id": "Paket Ekstensi",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": null,
+          "icon": "package",
+          "idx": 8,
+          "child_items": [
+            {
+              "label": "Package",
+              "label_id": "Paket Aplikasi",
+              "item_type": "Link",
+              "link_to": "Package",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Package Import",
+              "label_id": "Impor Paket",
+              "item_type": "Link",
+              "link_to": "Package Import",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Settings",
+          "label_id": "Pengaturan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": null,
+          "icon": "settings",
+          "idx": 9,
+          "child_items": [
+            {
+              "label": "Global Search Settings",
+              "label_id": "Pengaturan Pencarian Global",
+              "item_type": "Link",
+              "link_to": "Global Search Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Notification Settings",
+              "label_id": "Pengaturan Notifikasi",
+              "item_type": "Link",
+              "link_to": "Notification Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Reports",
+          "label_id": "Laporan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": null,
+          "icon": "table",
+          "idx": 10,
+          "child_items": [
+            {
+              "label": "Audit System Hooks",
+              "label_id": "Audit Hook Sistem",
+              "item_type": "Link",
+              "link_to": "Audit System Hooks",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Buying",
+      "label_id": "Pembelian",
+      "module": "Buying",
+      "app": "erpnext",
+      "items": [
+        {
+          "label": "Home",
+          "label_id": "Beranda",
+          "item_type": "Link",
+          "link_to": "Buying",
+          "link_type": "Workspace",
+          "icon": "house",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "Dashboard",
+          "label_id": "Dasbor",
+          "item_type": "Link",
+          "link_to": "Buying",
+          "link_type": "Dashboard",
+          "icon": "chart-column",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "Supplier",
+          "label_id": "Pemasok",
+          "item_type": "Link",
+          "link_to": "Supplier",
+          "link_type": "DocType",
+          "icon": "truck",
+          "idx": 3,
+          "child_items": []
+        },
+        {
+          "label": "Material Request",
+          "label_id": "Permintaan Material",
+          "item_type": "Link",
+          "link_to": "Material Request",
+          "link_type": "DocType",
+          "icon": "clipboard-list",
+          "idx": 4,
+          "child_items": []
+        },
+        {
+          "label": "Request for Quotation",
+          "label_id": "Permintaan Penawaran (RFQ)",
+          "item_type": "Link",
+          "link_to": "Request for Quotation",
+          "link_type": "DocType",
+          "icon": "file-question-mark",
+          "idx": 5,
+          "child_items": []
+        },
+        {
+          "label": "Supplier Quotation",
+          "label_id": "Penawaran Pemasok",
+          "item_type": "Link",
+          "link_to": "Supplier Quotation",
+          "link_type": "DocType",
+          "icon": "file-text",
+          "idx": 6,
+          "child_items": []
+        },
+        {
+          "label": "Purchase Order",
+          "label_id": "Pesanan Pembelian",
+          "item_type": "Link",
+          "link_to": "Purchase Order",
+          "link_type": "DocType",
+          "icon": "shopping-cart",
+          "idx": 7,
+          "child_items": []
+        },
+        {
+          "label": "Purchase Receipt",
+          "label_id": "Penerimaan Barang",
+          "item_type": "Link",
+          "link_to": "Purchase Receipt",
+          "link_type": "DocType",
+          "icon": "package-check",
+          "idx": 8,
+          "child_items": []
+        },
+        {
+          "label": "Purchase Invoice",
+          "label_id": "Faktur Pembelian",
+          "item_type": "Link",
+          "link_to": "Purchase Invoice",
+          "link_type": "DocType",
+          "icon": "receipt-text",
+          "idx": 9,
+          "child_items": []
+        },
+        {
+          "label": "Reports",
+          "label_id": "Laporan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "sheet",
+          "idx": 10,
+          "child_items": [
+            {
+              "label": "Purchase Analytics",
+              "label_id": "Analitik Pembelian",
+              "item_type": "Link",
+              "link_to": "Purchase Analytics",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Purchase Order Analysis",
+              "label_id": "Analisis Pesanan Pembelian",
+              "item_type": "Link",
+              "link_to": "Purchase Order Analysis",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Purchase Register",
+              "label_id": "Daftar Pembelian",
+              "item_type": "Link",
+              "link_to": "Purchase Register",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Supplier Quotation Comparison",
+              "label_id": "Perbandingan Penawaran Pemasok",
+              "item_type": "Link",
+              "link_to": "Supplier Quotation Comparison",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            },
+            {
+              "label": "Accounts Payable",
+              "label_id": "Utang Usaha",
+              "item_type": "Link",
+              "link_to": "Accounts Payable",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 5,
+              "child_items": []
+            },
+            {
+              "label": "Accounts Payable Summary",
+              "label_id": "Ringkasan Utang Usaha",
+              "item_type": "Link",
+              "link_to": "Accounts Payable Summary",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 6,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Items",
+          "label_id": "Barang & Produk",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "package",
+          "idx": 11,
+          "child_items": [
+            {
+              "label": "Item",
+              "label_id": "Barang / Produk",
+              "item_type": "Link",
+              "link_to": "Item",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Item Group",
+              "label_id": "Grup Barang",
+              "item_type": "Link",
+              "link_to": "Item Group",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Price List",
+              "label_id": "Daftar Harga",
+              "item_type": "Link",
+              "link_to": "Price List",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Setup",
+          "label_id": "Pengaturan Awal",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "database",
+          "idx": 12,
+          "child_items": [
+            {
+              "label": "Supplier Group",
+              "label_id": "Grup Pemasok",
+              "item_type": "Link",
+              "link_to": "Supplier Group",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Supplier Scorecard",
+              "label_id": "Kartu Skor Pemasok",
+              "item_type": "Link",
+              "link_to": "Supplier Scorecard",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Buying Settings",
+              "label_id": "Pengaturan Pembelian",
+              "item_type": "Link",
+              "link_to": "Buying Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "CRM",
+      "label_id": "CRM & Pelanggan",
+      "module": "CRM",
+      "app": "erpnext",
+      "items": [
+        {
+          "label": "Home",
+          "label_id": "Beranda",
+          "item_type": "Link",
+          "link_to": "CRM",
+          "link_type": "Dashboard",
+          "icon": "chart-column",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "Lead",
+          "label_id": "Prospek (Lead)",
+          "item_type": "Link",
+          "link_to": "Lead",
+          "link_type": "DocType",
+          "icon": "users-round",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "Opportunity",
+          "label_id": "Peluang Penjualan",
+          "item_type": "Link",
+          "link_to": "Opportunity",
+          "link_type": "DocType",
+          "icon": "lightbulb",
+          "idx": 3,
+          "child_items": []
+        },
+        {
+          "label": "Customer",
+          "label_id": "Pelanggan",
+          "item_type": "Link",
+          "link_to": "Customer",
+          "link_type": "DocType",
+          "icon": "user",
+          "idx": 4,
+          "child_items": []
+        },
+        {
+          "label": "Reports",
+          "label_id": "Laporan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "sheet",
+          "idx": 5,
+          "child_items": [
+            {
+              "label": "Sales Analytics",
+              "label_id": "Analitik Penjualan",
+              "item_type": "Link",
+              "link_to": "Sales Analytics",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Lead Details",
+              "label_id": "Rincian Prospek",
+              "item_type": "Link",
+              "link_to": "Lead Details",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Sales Pipeline Analytics",
+              "label_id": "Analitik Pipeline Penjualan",
+              "item_type": "Link",
+              "link_to": "Sales Pipeline Analytics",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Opportunity Summary by Sales Stage",
+              "label_id": "Peluang Ringkasan berdasarkan Penjualan Stage",
+              "item_type": "Link",
+              "link_to": "Opportunity Summary by Sales Stage",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            },
+            {
+              "label": "Sales Funnel",
+              "label_id": "Penjualan Funnel",
+              "item_type": "Link",
+              "link_to": "sales-funnel",
+              "link_type": "Page",
+              "icon": null,
+              "idx": 5,
+              "child_items": []
+            },
+            {
+              "label": "Prospects Engaged But Not Converted",
+              "label_id": "Prospek Aktif Belum Konversi",
+              "item_type": "Link",
+              "link_to": "Prospects Engaged But Not Converted",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 6,
+              "child_items": []
+            },
+            {
+              "label": "First Response Time for Opportunity",
+              "label_id": "First Respons Waktu untuk Peluang",
+              "item_type": "Link",
+              "link_to": "First Response Time for Opportunity",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 7,
+              "child_items": []
+            },
+            {
+              "label": "Campaign Efficiency",
+              "label_id": "Kampanye Efficiency",
+              "item_type": "Link",
+              "link_to": "Campaign Efficiency",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 8,
+              "child_items": []
+            },
+            {
+              "label": "Lead Owner Efficiency",
+              "label_id": "Prospek Pemilik Efficiency",
+              "item_type": "Link",
+              "link_to": "Lead Owner Efficiency",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 9,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Maintenance",
+          "label_id": "Pemeliharaan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "rocket",
+          "idx": 6,
+          "child_items": [
+            {
+              "label": "Maintenance Schedule",
+              "label_id": "Jadwal Pemeliharaan",
+              "item_type": "Link",
+              "link_to": "Maintenance Schedule",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Maintenance Visit",
+              "label_id": "Kunjungan Pemeliharaan",
+              "item_type": "Link",
+              "link_to": "Maintenance Visit",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Warranty Claim",
+              "label_id": "Klaim Garansi",
+              "item_type": "Link",
+              "link_to": "Warranty Claim",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Sales Pipeline",
+          "label_id": "Penjualan Alur Peluang",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "funnel",
+          "idx": 7,
+          "child_items": [
+            {
+              "label": "Contract",
+              "label_id": "Kontrak",
+              "item_type": "Link",
+              "link_to": "Contract",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Appointment",
+              "label_id": "Janji Temu",
+              "item_type": "Link",
+              "link_to": "Appointment",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Communication",
+              "label_id": "Riwayat Komunikasi",
+              "item_type": "Link",
+              "link_to": "Communication",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Campaign",
+          "label_id": "Kampanye",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "store",
+          "idx": 8,
+          "child_items": [
+            {
+              "label": "Campaign",
+              "label_id": "Kampanye",
+              "item_type": "Link",
+              "link_to": "Campaign",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Email Campaign",
+              "label_id": "Email Kampanye",
+              "item_type": "Link",
+              "link_to": "Email Campaign",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "SMS Center",
+              "label_id": "Pusat Pengiriman SMS",
+              "item_type": "Link",
+              "link_to": "SMS Center",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "SMS Log",
+              "label_id": "SMS Log",
+              "item_type": "Link",
+              "link_to": "SMS Log",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            },
+            {
+              "label": "Email Group",
+              "label_id": "Email Grup",
+              "item_type": "Link",
+              "link_to": "Email Group",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 5,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Setup",
+          "label_id": "Pengaturan Awal",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "database",
+          "idx": 9,
+          "child_items": [
+            {
+              "label": "Territory",
+              "label_id": "Wilayah Pemasaran",
+              "item_type": "Link",
+              "link_to": "Territory",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Customer Group",
+              "label_id": "Grup Pelanggan",
+              "item_type": "Link",
+              "link_to": "Customer Group",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Contact",
+              "label_id": "Kontak",
+              "item_type": "Link",
+              "link_to": "Contact",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Prospect",
+              "label_id": "Calon Pelanggan",
+              "item_type": "Link",
+              "link_to": "Prospect",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            },
+            {
+              "label": "Sales Person",
+              "label_id": "Tenaga Penjual",
+              "item_type": "Link",
+              "link_to": "Sales Person",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 5,
+              "child_items": []
+            },
+            {
+              "label": "Sales Stage",
+              "label_id": "Penjualan Stage",
+              "item_type": "Link",
+              "link_to": "Sales Stage",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 6,
+              "child_items": []
+            },
+            {
+              "label": "Lead Source",
+              "label_id": "Prospek Sumber",
+              "item_type": "Link",
+              "link_to": "UTM Source",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 7,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Settings",
+          "label_id": "Pengaturan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "settings",
+          "idx": 10,
+          "child_items": [
+            {
+              "label": "CRM Settings",
+              "label_id": "Pengaturan CRM",
+              "item_type": "Link",
+              "link_to": "CRM Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "SMS Settings",
+              "label_id": "Pengaturan SMS",
+              "item_type": "Link",
+              "link_to": "SMS Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Appointment Booking Settings",
+              "label_id": "Janji Temu Pemesanan Pengaturan",
+              "item_type": "Link",
+              "link_to": "Appointment Booking Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Contacts",
+      "label_id": "Kontak",
+      "module": "Contacts",
+      "app": "frappe",
+      "items": [
+        {
+          "label": "Address",
+          "label_id": "Alamat",
+          "item_type": "Link",
+          "link_to": "Address",
+          "link_type": "DocType",
+          "icon": "map-pin",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "Contact",
+          "label_id": "Kontak",
+          "item_type": "Link",
+          "link_to": "Contact",
+          "link_type": "DocType",
+          "icon": "contact",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "Address Template",
+          "label_id": "Alamat Templat",
+          "item_type": "Link",
+          "link_to": "Address Template",
+          "link_type": "DocType",
+          "icon": "file-text",
+          "idx": 3,
+          "child_items": []
+        },
+        {
+          "label": "Gender",
+          "label_id": "Jenis Kelamin",
+          "item_type": "Link",
+          "link_to": "Gender",
+          "link_type": "DocType",
+          "icon": "venus-and-mars",
+          "idx": 4,
+          "child_items": []
+        },
+        {
+          "label": "Salutation",
+          "label_id": "Sapaan",
+          "item_type": "Link",
+          "link_to": "Salutation",
+          "link_type": "DocType",
+          "icon": "user-round-pen",
+          "idx": 5,
+          "child_items": []
+        },
+        {
+          "label": "Reports",
+          "label_id": "Laporan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": null,
+          "idx": 6,
+          "child_items": [
+            {
+              "label": "Addresses And Contacts",
+              "label_id": "Addresses & Kontak",
+              "item_type": "Link",
+              "link_to": "Addresses And Contacts",
+              "link_type": "Report",
+              "icon": "table",
+              "idx": 1,
+              "child_items": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Data",
+      "label_id": "Impor & Ekspor Data",
+      "module": "Data",
+      "app": "frappe",
+      "items": [
+        {
+          "label": "Data Import",
+          "label_id": "Impor Data",
+          "item_type": "Link",
+          "link_to": "Data Import",
+          "link_type": "DocType",
+          "icon": "upload",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "Data Export",
+          "label_id": "Ekspor Data",
+          "item_type": "Link",
+          "link_to": "Data Export",
+          "link_type": "DocType",
+          "icon": "download",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "File",
+          "label_id": "Berkas / Lampiran",
+          "item_type": "Link",
+          "link_to": "File",
+          "link_type": "DocType",
+          "icon": "file",
+          "idx": 3,
+          "child_items": []
+        },
+        {
+          "label": "DuckDB Sync",
+          "label_id": "Sinkronisasi Analitik DuckDB",
+          "item_type": "Link",
+          "link_to": "DuckDB Sync",
+          "link_type": "DocType",
+          "icon": "refresh-cw",
+          "idx": 4,
+          "child_items": []
+        },
+        {
+          "label": "Naming",
+          "label_id": "Penomoran",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "tag",
+          "idx": 5,
+          "child_items": [
+            {
+              "label": "Document Naming Rule",
+              "label_id": "Dokumen Penomoran Aturan",
+              "item_type": "Link",
+              "link_to": "Document Naming Rule",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Document Naming Settings",
+              "label_id": "Pengaturan Penomoran Dokumen",
+              "item_type": "Link",
+              "link_to": "Document Naming Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Logs",
+          "label_id": "Log",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "scroll-text",
+          "idx": 6,
+          "child_items": [
+            {
+              "label": "Data Import Log",
+              "label_id": "Data Impor Log",
+              "item_type": "Link",
+              "link_to": "Data Import Log",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Prepared Report",
+              "label_id": "Prepared Laporan",
+              "item_type": "Link",
+              "link_to": "Prepared Report",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ERPNext Indonesia Localisation",
+      "label_id": "Pajak & CoreTax Indonesia",
+      "module": "ERPNext Indonesia Localisation",
+      "app": "erpnext_indonesia_localisation",
+      "items": [
+        {
+          "label": "Indonesia Localisation",
+          "label_id": "Lokalisasi Indonesia",
+          "item_type": "Link",
+          "link_to": "Indonesia Localisation",
+          "link_type": "Workspace",
+          "icon": "wallpaper",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "Indonesia CoreTax",
+          "label_id": "CoreTax DJP",
+          "item_type": "Link",
+          "link_to": "Indonesia CoreTax",
+          "link_type": "Workspace",
+          "icon": "wallpaper",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "Indonesia Localisation Settings",
+          "label_id": "Pengaturan Pajak Indonesia",
+          "item_type": "Link",
+          "link_to": "Indonesia Localisation Settings",
+          "link_type": "DocType",
+          "icon": "settings",
+          "idx": 3,
+          "child_items": []
+        },
+        {
+          "label": "Tax Invoice Number",
+          "label_id": "Nomor Seri Faktur Pajak",
+          "item_type": "Link",
+          "link_to": "Tax Invoice Number",
+          "link_type": "DocType",
+          "icon": null,
+          "idx": 4,
+          "child_items": []
+        },
+        {
+          "label": "Tax Invoice Number Importer",
+          "label_id": "Impor Nomor Faktur Pajak",
+          "item_type": "Link",
+          "link_to": "Tax Invoice Number Importer",
+          "link_type": "DocType",
+          "icon": null,
+          "idx": 5,
+          "child_items": []
+        },
+        {
+          "label": "Tax Invoice Exporter",
+          "label_id": "Pajak Faktur Pengekspor",
+          "item_type": "Link",
+          "link_to": "Tax Invoice Exporter",
+          "link_type": "DocType",
+          "icon": null,
+          "idx": 6,
+          "child_items": []
+        },
+        {
+          "label": "VAT Output Metadata",
+          "label_id": "Metadata PPN Keluaran",
+          "item_type": "Link",
+          "link_to": "VAT Output Metadata",
+          "link_type": "DocType",
+          "icon": null,
+          "idx": 7,
+          "child_items": []
+        },
+        {
+          "label": "CoreTax Unit Ref",
+          "label_id": "CoreTax Satuan Ref",
+          "item_type": "Link",
+          "link_to": "CoreTax Unit Ref",
+          "link_type": "DocType",
+          "icon": null,
+          "idx": 8,
+          "child_items": []
+        },
+        {
+          "label": "CoreTax Barang Jasa Ref",
+          "label_id": "Referensi Barang & Jasa CoreTax",
+          "item_type": "Link",
+          "link_to": "CoreTax Barang Jasa Ref",
+          "link_type": "DocType",
+          "icon": null,
+          "idx": 9,
+          "child_items": []
+        },
+        {
+          "label": "CoreTax Additional Info Ref",
+          "label_id": "CoreTax Tambahan Informasi Ref",
+          "item_type": "Link",
+          "link_to": "CoreTax Additional Info Ref",
+          "link_type": "DocType",
+          "icon": null,
+          "idx": 10,
+          "child_items": []
+        },
+        {
+          "label": "CoreTax Facility Stamp Ref",
+          "label_id": "Referensi Cap Fasilitas CoreTax",
+          "item_type": "Link",
+          "link_to": "CoreTax Facility Stamp Ref",
+          "link_type": "DocType",
+          "icon": null,
+          "idx": 11,
+          "child_items": []
+        },
+        {
+          "label": "Coretax XML Exporter",
+          "label_id": "Ekspor XML CoreTax",
+          "item_type": "Link",
+          "link_to": "Coretax XML Exporter",
+          "link_type": "DocType",
+          "icon": null,
+          "idx": 12,
+          "child_items": []
+        },
+        {
+          "label": "CoreTax Importer",
+          "label_id": "CoreTax Pengimpor",
+          "item_type": "Link",
+          "link_to": "CoreTax Importer",
+          "link_type": "DocType",
+          "icon": null,
+          "idx": 13,
+          "child_items": []
+        },
+        {
+          "label": "CoreTax Transaction Code Ref",
+          "label_id": "CoreTax Transaksi Kode Ref",
+          "item_type": "Link",
+          "link_to": "CoreTax Transaction Code Ref",
+          "link_type": "DocType",
+          "icon": null,
+          "idx": 14,
+          "child_items": []
+        },
+        {
+          "label": "Reports",
+          "label_id": "Laporan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": null,
+          "icon": null,
+          "idx": 15,
+          "child_items": [
+            {
+              "label": "PPN Keluaran",
+              "label_id": "PPN Keluaran",
+              "item_type": "Link",
+              "link_to": "PPN Keluaran",
+              "link_type": "Report",
+              "icon": "table",
+              "idx": 1,
+              "child_items": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Email",
+      "label_id": "Email & Notifikasi",
+      "module": "Email",
+      "app": "frappe",
+      "items": [
+        {
+          "label": "Email Account",
+          "label_id": "Akun Email",
+          "item_type": "Link",
+          "link_to": "Email Account",
+          "link_type": "DocType",
+          "icon": "mail",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "Communication",
+          "label_id": "Riwayat Komunikasi",
+          "item_type": "Link",
+          "link_to": "Communication",
+          "link_type": "DocType",
+          "icon": "message-square-reply",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "Email Domain",
+          "label_id": "Domain Email",
+          "item_type": "Link",
+          "link_to": "Email Domain",
+          "link_type": "DocType",
+          "icon": "at-sign",
+          "idx": 3,
+          "child_items": []
+        },
+        {
+          "label": "Email Queue",
+          "label_id": "Email Antrean",
+          "item_type": "Link",
+          "link_to": "Email Queue",
+          "link_type": "DocType",
+          "icon": "list-end",
+          "idx": 4,
+          "child_items": []
+        },
+        {
+          "label": "Email Template",
+          "label_id": "Email Templat",
+          "item_type": "Link",
+          "link_to": "Email Template",
+          "link_type": "DocType",
+          "icon": "notepad-text",
+          "idx": 5,
+          "child_items": []
+        },
+        {
+          "label": "Unhandled Email",
+          "label_id": "Email Belum Tertangani",
+          "item_type": "Link",
+          "link_to": "Unhandled Email",
+          "link_type": "DocType",
+          "icon": "mail-x",
+          "idx": 6,
+          "child_items": []
+        }
+      ]
+    },
+    {
+      "name": "Flow",
+      "label_id": "Asisten AI (Flow)",
+      "module": "Flow",
+      "app": "frappe",
+      "items": [
+        {
+          "label": "Home",
+          "label_id": "Beranda",
+          "item_type": "Link",
+          "link_to": "Flow",
+          "link_type": "Workspace",
+          "icon": "wallpaper",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "Agents",
+          "label_id": "Agen AI",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "bot",
+          "idx": 2,
+          "child_items": [
+            {
+              "label": "Flow Agent",
+              "label_id": "Alur Agent",
+              "item_type": "Link",
+              "link_to": "Flow Agent",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Flow Tool",
+              "label_id": "Alat AI (Flow Tool)",
+              "item_type": "Link",
+              "link_to": "Flow Tool",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Flow Trigger",
+              "label_id": "Alur Pemicu",
+              "item_type": "Link",
+              "link_to": "Flow Trigger",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Knowledge",
+          "label_id": "Pengetahuan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "book-open",
+          "idx": 3,
+          "child_items": [
+            {
+              "label": "Flow Knowledge Base",
+              "label_id": "Alur Pengetahuan Dasar",
+              "item_type": "Link",
+              "link_to": "Flow Knowledge Base",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Flow Knowledge Source",
+              "label_id": "Alur Pengetahuan Sumber",
+              "item_type": "Link",
+              "link_to": "Flow Knowledge Source",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Conversations",
+          "label_id": "Percakapan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "messages-square",
+          "idx": 4,
+          "child_items": [
+            {
+              "label": "Flow Session",
+              "label_id": "Sesi Percakapan AI",
+              "item_type": "Link",
+              "link_to": "Flow Session",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Flow Run",
+              "label_id": "Log Eksekusi Alat AI",
+              "item_type": "Link",
+              "link_to": "Flow Run",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Configuration",
+          "label_id": "Konfigurasi",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "settings",
+          "idx": 5,
+          "child_items": [
+            {
+              "label": "Flow Model",
+              "label_id": "Alur Model",
+              "item_type": "Link",
+              "link_to": "Flow Model",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Flow Provider",
+              "label_id": "Alur Penyedia",
+              "item_type": "Link",
+              "link_to": "Flow Provider",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Flow Knowledge Settings",
+              "label_id": "Pengaturan Pengetahuan AI",
+              "item_type": "Link",
+              "link_to": "Flow Knowledge Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Geo",
+      "label_id": "Wilayah & Geografis",
+      "module": "Geo",
+      "app": "frappe",
+      "items": [
+        {
+          "label": "Country",
+          "label_id": "Negara",
+          "item_type": "Link",
+          "link_to": "Country",
+          "link_type": "DocType",
+          "icon": "flag",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "Currency",
+          "label_id": "Mata Uang",
+          "item_type": "Link",
+          "link_to": "Currency",
+          "link_type": "DocType",
+          "icon": "coins",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "Language",
+          "label_id": "Bahasa",
+          "item_type": "Link",
+          "link_to": "Language",
+          "link_type": "DocType",
+          "icon": "languages",
+          "idx": 3,
+          "child_items": []
+        },
+        {
+          "label": "Translation",
+          "label_id": "Terjemahan",
+          "item_type": "Link",
+          "link_to": "Translation",
+          "link_type": "DocType",
+          "icon": "book-type",
+          "idx": 4,
+          "child_items": []
+        }
+      ]
+    },
+    {
+      "name": "Integrations",
+      "label_id": "Integrasi",
+      "module": "Integrations",
+      "app": "frappe",
+      "items": [
+        {
+          "label": "Connected App",
+          "label_id": "Aplikasi Terhubung",
+          "item_type": "Link",
+          "link_to": "Connected App",
+          "link_type": "DocType",
+          "icon": "cable",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "Push Notification Settings",
+          "label_id": "Pengaturan Notifikasi Push",
+          "item_type": "Link",
+          "link_to": "Push Notification Settings",
+          "link_type": "DocType",
+          "icon": "bell-dot",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "Webhook",
+          "label_id": "Webhook",
+          "item_type": "Link",
+          "link_to": "Webhook",
+          "link_type": "DocType",
+          "icon": "webhook",
+          "idx": 3,
+          "child_items": []
+        },
+        {
+          "label": "Google",
+          "label_id": "Google",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "integration",
+          "idx": 4,
+          "child_items": [
+            {
+              "label": "Google Contacts",
+              "label_id": "Google Kontak",
+              "item_type": "Link",
+              "link_to": "Google Contacts",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Google Calendar",
+              "label_id": "Google Kalender",
+              "item_type": "Link",
+              "link_to": "Google Calendar",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Google Settings",
+              "label_id": "Pengaturan Integrasi Google",
+              "item_type": "Link",
+              "link_to": "Google Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Authentication",
+          "label_id": "Autentikasi",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "user-lock",
+          "idx": 5,
+          "child_items": [
+            {
+              "label": "Social Login Key",
+              "label_id": "Sosial Login Kunci",
+              "item_type": "Link",
+              "link_to": "Social Login Key",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "LDAP Settings",
+              "label_id": "Pengaturan LDAP",
+              "item_type": "Link",
+              "link_to": "LDAP Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "OAuth Client",
+              "label_id": "OAuth Klien",
+              "item_type": "Link",
+              "link_to": "OAuth Client",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "OAuth Provider Settings",
+              "label_id": "Pengaturan Penyedia OAuth",
+              "item_type": "Link",
+              "link_to": "OAuth Provider Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Manufacturing",
+      "label_id": "Manufaktur",
+      "module": "Manufacturing",
+      "app": "erpnext",
+      "items": [
+        {
+          "label": "Home",
+          "label_id": "Beranda",
+          "item_type": "Link",
+          "link_to": "Manufacturing",
+          "link_type": "Workspace",
+          "icon": "house",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "Dashboard",
+          "label_id": "Dasbor",
+          "item_type": "Link",
+          "link_to": "Manufacturing",
+          "link_type": "Dashboard",
+          "icon": "chart-column",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "BOM Creator",
+          "label_id": "Pembuat BOM",
+          "item_type": "Link",
+          "link_to": "BOM Creator",
+          "link_type": "DocType",
+          "icon": "network",
+          "idx": 3,
+          "child_items": []
+        },
+        {
+          "label": "BOM",
+          "label_id": "Daftar Bahan Baku (BOM)",
+          "item_type": "Link",
+          "link_to": "BOM",
+          "link_type": "DocType",
+          "icon": "list-tree",
+          "idx": 4,
+          "child_items": []
+        },
+        {
+          "label": "Production Plan",
+          "label_id": "Rencana Produksi",
+          "item_type": "Link",
+          "link_to": "Production Plan",
+          "link_type": "DocType",
+          "icon": "calendar-check",
+          "idx": 5,
+          "child_items": []
+        },
+        {
+          "label": "Work Order",
+          "label_id": "Perintah Kerja Produksi",
+          "item_type": "Link",
+          "link_to": "Work Order",
+          "link_type": "DocType",
+          "icon": "factory",
+          "idx": 6,
+          "child_items": []
+        },
+        {
+          "label": "Job Card",
+          "label_id": "Kartu Kerja",
+          "item_type": "Link",
+          "link_to": "Job Card",
+          "link_type": "DocType",
+          "icon": "clipboard-list",
+          "idx": 7,
+          "child_items": []
+        },
+        {
+          "label": "Stock Entry",
+          "label_id": "Mutasi Stok",
+          "item_type": "Link",
+          "link_to": "Stock Entry",
+          "link_type": "DocType",
+          "icon": "arrow-left-right",
+          "idx": 8,
+          "child_items": []
+        },
+        {
+          "label": "Reports",
+          "label_id": "Laporan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "sheet",
+          "idx": 9,
+          "child_items": [
+            {
+              "label": "Production Analytics",
+              "label_id": "Analitik Produksi",
+              "item_type": "Link",
+              "link_to": "Production Analytics",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Work Order Summary",
+              "label_id": "Ringkasan Perintah Kerja",
+              "item_type": "Link",
+              "link_to": "Work Order Summary",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Job Card Summary",
+              "label_id": "Pekerjaan Kartu Ringkasan",
+              "item_type": "Link",
+              "link_to": "Job Card Summary",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Production Planning Report",
+              "label_id": "Produksi Perencanaan Laporan",
+              "item_type": "Link",
+              "link_to": "Production Planning Report",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            },
+            {
+              "label": "Material Requirements Planning Report",
+              "label_id": "Material Requirements Perencanaan Laporan",
+              "item_type": "Link",
+              "link_to": "Material Requirements Planning Report",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 5,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Subcontracting",
+          "label_id": "Maklon",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "shopping-bag",
+          "idx": 10,
+          "child_items": [
+            {
+              "label": "Subcontracting Order",
+              "label_id": "Pesanan Maklon",
+              "item_type": "Link",
+              "link_to": "Subcontracting Order",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Subcontracting Receipt",
+              "label_id": "Penerimaan Maklon",
+              "item_type": "Link",
+              "link_to": "Subcontracting Receipt",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Subcontracting BOM",
+              "label_id": "Maklon BOM",
+              "item_type": "Link",
+              "link_to": "Subcontracting BOM",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Subcontracting Inward Order",
+              "label_id": "Maklon Inward Pesanan",
+              "item_type": "Link",
+              "link_to": "Subcontracting Inward Order",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            },
+            {
+              "label": "Inward Order Summary",
+              "label_id": "Inward Pesanan Ringkasan",
+              "item_type": "Link",
+              "link_to": "Subcontracting Inward Order Summary",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 5,
+              "child_items": []
+            },
+            {
+              "label": "Raw Materials To Be Received",
+              "label_id": "Bahan Baku Material ke Be Diterima",
+              "item_type": "Link",
+              "link_to": "Subcontracted Raw Materials To Be Received",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 6,
+              "child_items": []
+            },
+            {
+              "label": "Items To Be Delivered",
+              "label_id": "Barang ke Be Delivered",
+              "item_type": "Link",
+              "link_to": "Subcontracted Items To Be Delivered",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 7,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Tools",
+          "label_id": "Alat Bantu",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "wrench",
+          "idx": 11,
+          "child_items": [
+            {
+              "label": "BOM Update Tool",
+              "label_id": "BOM Pembaruan Alat",
+              "item_type": "Link",
+              "link_to": "BOM Update Tool",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Downtime Entry",
+              "label_id": "Waktu Henti Entri",
+              "item_type": "Link",
+              "link_to": "Downtime Entry",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Setup",
+          "label_id": "Pengaturan Awal",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "database",
+          "idx": 12,
+          "child_items": [
+            {
+              "label": "Workstation",
+              "label_id": "Stasiun Kerja / Mesin",
+              "item_type": "Link",
+              "link_to": "Workstation",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Operation",
+              "label_id": "Tahap Operasi",
+              "item_type": "Link",
+              "link_to": "Operation",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Routing",
+              "label_id": "Alur Proses (Routing)",
+              "item_type": "Link",
+              "link_to": "Routing",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Plant Floor",
+              "label_id": "Lantai Produksi",
+              "item_type": "Link",
+              "link_to": "Plant Floor",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            },
+            {
+              "label": "Manufacturing Settings",
+              "label_id": "Pengaturan Manufaktur",
+              "item_type": "Link",
+              "link_to": "Manufacturing Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 5,
+              "child_items": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Printing",
+      "label_id": "Format Cetak",
+      "module": "Printing",
+      "app": "frappe",
+      "items": [
+        {
+          "label": "Print Format",
+          "label_id": "Format Cetak",
+          "item_type": "Link",
+          "link_to": "Print Format",
+          "link_type": "DocType",
+          "icon": "printer",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "Print Heading",
+          "label_id": "Cetak Heading",
+          "item_type": "Link",
+          "link_to": "Print Heading",
+          "link_type": "DocType",
+          "icon": "heading",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "Letter Head",
+          "label_id": "Kop Surat",
+          "item_type": "Link",
+          "link_to": "Letter Head",
+          "link_type": "DocType",
+          "icon": "book-text",
+          "idx": 3,
+          "child_items": []
+        },
+        {
+          "label": "Print Format Editor",
+          "label_id": "Cetak Format Editor",
+          "item_type": "Link",
+          "link_to": "print-format-builder-beta",
+          "link_type": "Page",
+          "icon": "pen-tool",
+          "idx": 4,
+          "child_items": []
+        },
+        {
+          "label": "Print Settings",
+          "label_id": "Pengaturan Cetak",
+          "item_type": "Link",
+          "link_to": "Print Settings",
+          "link_type": "DocType",
+          "icon": "settings",
+          "idx": 5,
+          "child_items": []
+        }
+      ]
+    },
+    {
+      "name": "Projects",
+      "label_id": "Proyek",
+      "module": "Projects",
+      "app": "erpnext",
+      "items": [
+        {
+          "label": "Home",
+          "label_id": "Beranda",
+          "item_type": "Link",
+          "link_to": "Projects",
+          "link_type": "Workspace",
+          "icon": "house",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "Dashboard",
+          "label_id": "Dasbor",
+          "item_type": "Link",
+          "link_to": "Project",
+          "link_type": "Dashboard",
+          "icon": "chart-column",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "Project",
+          "label_id": "Proyek",
+          "item_type": "Link",
+          "link_to": "Project",
+          "link_type": "DocType",
+          "icon": "folder-kanban",
+          "idx": 3,
+          "child_items": []
+        },
+        {
+          "label": "Task",
+          "label_id": "Tugas Proyek",
+          "item_type": "Link",
+          "link_to": "Task",
+          "link_type": "DocType",
+          "icon": "list-checks",
+          "idx": 4,
+          "child_items": []
+        },
+        {
+          "label": "Timesheet",
+          "label_id": "Catatan Jam Kerja",
+          "item_type": "Link",
+          "link_to": "Timesheet",
+          "link_type": "DocType",
+          "icon": "clock",
+          "idx": 5,
+          "child_items": []
+        },
+        {
+          "label": "Reports",
+          "label_id": "Laporan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "sheet",
+          "idx": 6,
+          "child_items": [
+            {
+              "label": "Project Summary",
+              "label_id": "Proyek Ringkasan",
+              "item_type": "Link",
+              "link_to": "Project Summary",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Timesheet Billing Summary",
+              "label_id": "Catatan Jam Kerja Penagihan Ringkasan",
+              "item_type": "Link",
+              "link_to": "Timesheet Billing Summary",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Daily Timesheet Summary",
+              "label_id": "Harian Catatan Jam Kerja Ringkasan",
+              "item_type": "Link",
+              "link_to": "Daily Timesheet Summary",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Delayed Tasks Summary",
+              "label_id": "Delayed Tugas Ringkasan",
+              "item_type": "Link",
+              "link_to": "Delayed Tasks Summary",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            },
+            {
+              "label": "Project wise Stock Tracking",
+              "label_id": "Proyek wise Stok Pelacakan",
+              "item_type": "Link",
+              "link_to": "Project wise Stock Tracking",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 5,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Setup",
+          "label_id": "Pengaturan Awal",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "database",
+          "idx": 7,
+          "child_items": [
+            {
+              "label": "Activity Type",
+              "label_id": "Aktivitas Tipe",
+              "item_type": "Link",
+              "link_to": "Activity Type",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Activity Cost",
+              "label_id": "Aktivitas Biaya",
+              "item_type": "Link",
+              "link_to": "Activity Cost",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Project Type",
+              "label_id": "Proyek Tipe",
+              "item_type": "Link",
+              "link_to": "Project Type",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Task Type",
+              "label_id": "Tugas Tipe",
+              "item_type": "Link",
+              "link_to": "Task Type",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            },
+            {
+              "label": "Project Template",
+              "label_id": "Proyek Templat",
+              "item_type": "Link",
+              "link_to": "Project Template",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 5,
+              "child_items": []
+            },
+            {
+              "label": "Project Update",
+              "label_id": "Proyek Pembaruan",
+              "item_type": "Link",
+              "link_to": "Project Update",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 6,
+              "child_items": []
+            },
+            {
+              "label": "Projects Settings",
+              "label_id": "Pengaturan Proyek",
+              "item_type": "Link",
+              "link_to": "Projects Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 7,
+              "child_items": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Quality",
+      "label_id": "Manajemen Mutu",
+      "module": "Quality Management",
+      "app": "erpnext",
+      "items": [
+        {
+          "label": "Home",
+          "label_id": "Beranda",
+          "item_type": "Link",
+          "link_to": "Quality",
+          "link_type": "Workspace",
+          "icon": "house",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "Quality Inspection",
+          "label_id": "Inspeksi Mutu",
+          "item_type": "Link",
+          "link_to": "Quality Inspection",
+          "link_type": "DocType",
+          "icon": "clipboard-check",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "Quality Goal",
+          "label_id": "Target Mutu",
+          "item_type": "Link",
+          "link_to": "Quality Goal",
+          "link_type": "DocType",
+          "icon": "target",
+          "idx": 3,
+          "child_items": []
+        },
+        {
+          "label": "Quality Procedure",
+          "label_id": "Prosedur Mutu",
+          "item_type": "Link",
+          "link_to": "Quality Procedure",
+          "link_type": "DocType",
+          "icon": "clipboard-list",
+          "idx": 4,
+          "child_items": []
+        },
+        {
+          "label": "Quality Review",
+          "label_id": "Tinjauan Mutu",
+          "item_type": "Link",
+          "link_to": "Quality Review",
+          "link_type": "DocType",
+          "icon": "clipboard-check",
+          "idx": 5,
+          "child_items": []
+        },
+        {
+          "label": "Non Conformance",
+          "label_id": "Ketidaksesuaian Mutu",
+          "item_type": "Link",
+          "link_to": "Non Conformance",
+          "link_type": "DocType",
+          "icon": "triangle-alert",
+          "idx": 6,
+          "child_items": []
+        },
+        {
+          "label": "Quality Action",
+          "label_id": "Mutu Action",
+          "item_type": "Link",
+          "link_to": "Quality Action",
+          "link_type": "DocType",
+          "icon": "check-check",
+          "idx": 7,
+          "child_items": []
+        },
+        {
+          "label": "Reports",
+          "label_id": "Laporan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "sheet",
+          "idx": 8,
+          "child_items": [
+            {
+              "label": "Quality Inspection Summary",
+              "label_id": "Mutu Inspeksi Ringkasan",
+              "item_type": "Link",
+              "link_to": "Quality Inspection Summary",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Review",
+              "label_id": "Tinjauan",
+              "item_type": "Link",
+              "link_to": "Review",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Maintenance Schedules",
+              "label_id": "Pemeliharaan Jadwal",
+              "item_type": "Link",
+              "link_to": "Maintenance Schedules",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Meetings & Feedback",
+          "label_id": "Meetings & Umpan Balik",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "users",
+          "idx": 9,
+          "child_items": [
+            {
+              "label": "Quality Meeting",
+              "label_id": "Mutu Meeting",
+              "item_type": "Link",
+              "link_to": "Quality Meeting",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Quality Feedback",
+              "label_id": "Mutu Umpan Balik",
+              "item_type": "Link",
+              "link_to": "Quality Feedback",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Maintenance",
+          "label_id": "Pemeliharaan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "wrench",
+          "idx": 10,
+          "child_items": [
+            {
+              "label": "Maintenance Schedule",
+              "label_id": "Jadwal Pemeliharaan",
+              "item_type": "Link",
+              "link_to": "Maintenance Schedule",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Maintenance Visit",
+              "label_id": "Kunjungan Pemeliharaan",
+              "item_type": "Link",
+              "link_to": "Maintenance Visit",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Setup",
+          "label_id": "Pengaturan Awal",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "database",
+          "idx": 11,
+          "child_items": [
+            {
+              "label": "Quality Inspection Template",
+              "label_id": "Mutu Inspeksi Templat",
+              "item_type": "Link",
+              "link_to": "Quality Inspection Template",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Feedback Template",
+              "label_id": "Umpan Balik Templat",
+              "item_type": "Link",
+              "link_to": "Quality Feedback Template",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Selling",
+      "label_id": "Penjualan",
+      "module": "Selling",
+      "app": "erpnext",
+      "items": [
+        {
+          "label": "Home",
+          "label_id": "Beranda",
+          "item_type": "Link",
+          "link_to": "Selling",
+          "link_type": "Workspace",
+          "icon": "house",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "Dashboard",
+          "label_id": "Dasbor",
+          "item_type": "Link",
+          "link_to": "Selling",
+          "link_type": "Dashboard",
+          "icon": "chart-column",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "Customer",
+          "label_id": "Pelanggan",
+          "item_type": "Link",
+          "link_to": "Customer",
+          "link_type": "DocType",
+          "icon": "user-round",
+          "idx": 3,
+          "child_items": []
+        },
+        {
+          "label": "Quotation",
+          "label_id": "Penawaran Penjualan",
+          "item_type": "Link",
+          "link_to": "Quotation",
+          "link_type": "DocType",
+          "icon": "file-text",
+          "idx": 4,
+          "child_items": []
+        },
+        {
+          "label": "Sales Order",
+          "label_id": "Pesanan Penjualan",
+          "item_type": "Link",
+          "link_to": "Sales Order",
+          "link_type": "DocType",
+          "icon": "shopping-cart",
+          "idx": 5,
+          "child_items": []
+        },
+        {
+          "label": "Delivery Note",
+          "label_id": "Surat Jalan",
+          "item_type": "Link",
+          "link_to": "Delivery Note",
+          "link_type": "DocType",
+          "icon": "truck",
+          "idx": 6,
+          "child_items": []
+        },
+        {
+          "label": "Sales Invoice",
+          "label_id": "Faktur Penjualan",
+          "item_type": "Link",
+          "link_to": "Sales Invoice",
+          "link_type": "DocType",
+          "icon": "receipt-text",
+          "idx": 7,
+          "child_items": []
+        },
+        {
+          "label": "Reports",
+          "label_id": "Laporan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "sheet",
+          "idx": 8,
+          "child_items": [
+            {
+              "label": "Sales Analytics",
+              "label_id": "Analitik Penjualan",
+              "item_type": "Link",
+              "link_to": "Sales Analytics",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Sales Register",
+              "label_id": "Daftar Penjualan",
+              "item_type": "Link",
+              "link_to": "Sales Register",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Accounts Receivable",
+              "label_id": "Piutang Usaha",
+              "item_type": "Link",
+              "link_to": "Accounts Receivable",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Accounts Receivable Summary",
+              "label_id": "Ringkasan Piutang Usaha",
+              "item_type": "Link",
+              "link_to": "Accounts Receivable Summary",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            },
+            {
+              "label": "Gross Profit",
+              "label_id": "Kotor Laba",
+              "item_type": "Link",
+              "link_to": "Gross Profit",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 5,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Items",
+          "label_id": "Barang & Produk",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "package",
+          "idx": 9,
+          "child_items": [
+            {
+              "label": "Item",
+              "label_id": "Barang / Produk",
+              "item_type": "Link",
+              "link_to": "Item",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Price List",
+              "label_id": "Daftar Harga",
+              "item_type": "Link",
+              "link_to": "Price List",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Pricing Rule",
+              "label_id": "Aturan Harga & Diskon",
+              "item_type": "Link",
+              "link_to": "Pricing Rule",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "POS",
+          "label_id": "POS",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "monitor",
+          "idx": 10,
+          "child_items": [
+            {
+              "label": "POS Profile",
+              "label_id": "Profil Kasir (POS)",
+              "item_type": "Link",
+              "link_to": "POS Profile",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "POS Invoice",
+              "label_id": "Faktur Kasir (POS)",
+              "item_type": "Link",
+              "link_to": "POS Invoice",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "POS Settings",
+              "label_id": "Pengaturan Kasir (POS)",
+              "item_type": "Link",
+              "link_to": "POS Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Setup",
+          "label_id": "Pengaturan Awal",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "database",
+          "idx": 11,
+          "child_items": [
+            {
+              "label": "Customer Group",
+              "label_id": "Grup Pelanggan",
+              "item_type": "Link",
+              "link_to": "Customer Group",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Territory",
+              "label_id": "Wilayah Pemasaran",
+              "item_type": "Link",
+              "link_to": "Territory",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Sales Person",
+              "label_id": "Tenaga Penjual",
+              "item_type": "Link",
+              "link_to": "Sales Person",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Selling Settings",
+              "label_id": "Pengaturan Penjualan",
+              "item_type": "Link",
+              "link_to": "Selling Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Setup",
+      "label_id": "Pengaturan Awal",
+      "module": "Setup",
+      "app": "erpnext",
+      "items": [
+        {
+          "label": "Home",
+          "label_id": "Beranda",
+          "item_type": "Link",
+          "link_to": "Home",
+          "link_type": "Workspace",
+          "icon": "house",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "Company",
+          "label_id": "Perusahaan",
+          "item_type": "Link",
+          "link_to": "Company",
+          "link_type": "DocType",
+          "icon": "building-complex",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "Users",
+          "label_id": "Pengguna & Akses",
+          "item_type": "Link",
+          "link_to": "User",
+          "link_type": "DocType",
+          "icon": "users",
+          "idx": 3,
+          "child_items": []
+        },
+        {
+          "label": "Organization",
+          "label_id": "Organisasi",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "building-2",
+          "idx": 4,
+          "child_items": [
+            {
+              "label": "Branch",
+              "label_id": "Cabang",
+              "item_type": "Link",
+              "link_to": "Branch",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Department",
+              "label_id": "Departemen",
+              "item_type": "Link",
+              "link_to": "Department",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Designation",
+              "label_id": "Jabatan",
+              "item_type": "Link",
+              "link_to": "Designation",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Holiday List",
+              "label_id": "Daftar Hari Libur",
+              "item_type": "Link",
+              "link_to": "Holiday List",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Access",
+          "label_id": "Akses & Log",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "shield-check",
+          "idx": 5,
+          "child_items": [
+            {
+              "label": "Role",
+              "label_id": "Peran Akses (Role)",
+              "item_type": "Link",
+              "link_to": "Role",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Role Permissions",
+              "label_id": "Peran Hak Akses",
+              "item_type": "Link",
+              "link_to": "permission-manager",
+              "link_type": "Page",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "User Permissions",
+              "label_id": "Pengguna Hak Akses",
+              "item_type": "Link",
+              "link_to": "User Permission",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Authorization Rule",
+              "label_id": "Aturan Otorisasi",
+              "item_type": "Link",
+              "link_to": "Authorization Rule",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Printing",
+          "label_id": "Format Cetak",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "printer",
+          "idx": 6,
+          "child_items": [
+            {
+              "label": "Letter Head",
+              "label_id": "Kop Surat",
+              "item_type": "Link",
+              "link_to": "Letter Head",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Print Format",
+              "label_id": "Format Cetak",
+              "item_type": "Link",
+              "link_to": "Print Format",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Print Settings",
+              "label_id": "Pengaturan Cetak",
+              "item_type": "Link",
+              "link_to": "Print Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Email",
+          "label_id": "Email & Notifikasi",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "mail",
+          "idx": 7,
+          "child_items": [
+            {
+              "label": "Email Account",
+              "label_id": "Akun Email",
+              "item_type": "Link",
+              "link_to": "Email Account",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Email Template",
+              "label_id": "Email Templat",
+              "item_type": "Link",
+              "link_to": "Email Template",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Email Digest",
+              "label_id": "Ringkasan Email",
+              "item_type": "Link",
+              "link_to": "Email Digest",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Data",
+          "label_id": "Impor & Ekspor Data",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "database",
+          "idx": 8,
+          "child_items": [
+            {
+              "label": "Data Import",
+              "label_id": "Impor Data",
+              "item_type": "Link",
+              "link_to": "Data Import",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Rename Tool",
+              "label_id": "Alat Ubah Nama",
+              "item_type": "Link",
+              "link_to": "Rename Tool",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Bulk Transaction Log",
+              "label_id": "Log Transaksi Massal",
+              "item_type": "Link",
+              "link_to": "Bulk Transaction Log",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Transaction Deletion Record",
+              "label_id": "Transaksi Deletion Rekaman",
+              "item_type": "Link",
+              "link_to": "Transaction Deletion Record",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Integrations",
+          "label_id": "Integrasi",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "plug",
+          "idx": 9,
+          "child_items": [
+            {
+              "label": "Incoming Call Settings",
+              "label_id": "Masuk Call Pengaturan",
+              "item_type": "Link",
+              "link_to": "Incoming Call Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Voice Call Settings",
+              "label_id": "Voice Call Pengaturan",
+              "item_type": "Link",
+              "link_to": "Voice Call Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Call Log",
+              "label_id": "Log Panggilan",
+              "item_type": "Link",
+              "link_to": "Call Log",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Telephony Call Type",
+              "label_id": "Telephony Call Tipe",
+              "item_type": "Link",
+              "link_to": "Telephony Call Type",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            },
+            {
+              "label": "Communication Medium",
+              "label_id": "Komunikasi Medium",
+              "item_type": "Link",
+              "link_to": "Communication Medium",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 5,
+              "child_items": []
+            },
+            {
+              "label": "Code List",
+              "label_id": "Kode Daftar",
+              "item_type": "Link",
+              "link_to": "Code List",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 6,
+              "child_items": []
+            },
+            {
+              "label": "Common Code",
+              "label_id": "Umum Kode",
+              "item_type": "Link",
+              "link_to": "Common Code",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 7,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "System Settings",
+          "label_id": "Pengaturan Sistem",
+          "item_type": "Link",
+          "link_to": "System Settings",
+          "link_type": "DocType",
+          "icon": "settings",
+          "idx": 10,
+          "child_items": []
+        },
+        {
+          "label": "Global Defaults",
+          "label_id": "Pengaturan Bawaan Global",
+          "item_type": "Link",
+          "link_to": "Global Defaults",
+          "link_type": "DocType",
+          "icon": "globe",
+          "idx": 11,
+          "child_items": []
+        }
+      ]
+    },
+    {
+      "name": "Stock",
+      "label_id": "Persediaan & Gudang",
+      "module": "Stock",
+      "app": "erpnext",
+      "items": [
+        {
+          "label": "Home",
+          "label_id": "Beranda",
+          "item_type": "Link",
+          "link_to": "Stock",
+          "link_type": "Workspace",
+          "icon": "house",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "Dashboard",
+          "label_id": "Dasbor",
+          "item_type": "Link",
+          "link_to": "Stock",
+          "link_type": "Dashboard",
+          "icon": "chart-column",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "Item",
+          "label_id": "Barang / Produk",
+          "item_type": "Link",
+          "link_to": "Item",
+          "link_type": "DocType",
+          "icon": "package",
+          "idx": 3,
+          "child_items": []
+        },
+        {
+          "label": "Warehouse",
+          "label_id": "Gudang",
+          "item_type": "Link",
+          "link_to": "Warehouse",
+          "link_type": "DocType",
+          "icon": "warehouse",
+          "idx": 4,
+          "child_items": []
+        },
+        {
+          "label": "Material Request",
+          "label_id": "Permintaan Material",
+          "item_type": "Link",
+          "link_to": "Material Request",
+          "link_type": "DocType",
+          "icon": "clipboard-list",
+          "idx": 5,
+          "child_items": []
+        },
+        {
+          "label": "Stock Entry",
+          "label_id": "Mutasi Stok",
+          "item_type": "Link",
+          "link_to": "Stock Entry",
+          "link_type": "DocType",
+          "icon": "arrow-left-right",
+          "idx": 6,
+          "child_items": []
+        },
+        {
+          "label": "Stock Reconciliation",
+          "label_id": "Opname Stok",
+          "item_type": "Link",
+          "link_to": "Stock Reconciliation",
+          "link_type": "DocType",
+          "icon": "scale",
+          "idx": 7,
+          "child_items": []
+        },
+        {
+          "label": "Purchase Receipt",
+          "label_id": "Penerimaan Barang",
+          "item_type": "Link",
+          "link_to": "Purchase Receipt",
+          "link_type": "DocType",
+          "icon": "package-check",
+          "idx": 8,
+          "child_items": []
+        },
+        {
+          "label": "Delivery Note",
+          "label_id": "Surat Jalan",
+          "item_type": "Link",
+          "link_to": "Delivery Note",
+          "link_type": "DocType",
+          "icon": "truck",
+          "idx": 9,
+          "child_items": []
+        },
+        {
+          "label": "Reports",
+          "label_id": "Laporan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "sheet",
+          "idx": 10,
+          "child_items": [
+            {
+              "label": "Stock Ledger",
+              "label_id": "Kartu Stok",
+              "item_type": "Link",
+              "link_to": "Stock Ledger",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Stock Balance",
+              "label_id": "Saldo Persediaan",
+              "item_type": "Link",
+              "link_to": "Stock Balance",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Stock Projected Qty",
+              "label_id": "Stok Projected Qty",
+              "item_type": "Link",
+              "link_to": "Stock Projected Qty",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Stock Ageing",
+              "label_id": "Umur Persediaan",
+              "item_type": "Link",
+              "link_to": "Stock Ageing",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            },
+            {
+              "label": "Stock Analytics",
+              "label_id": "Stok Analitik",
+              "item_type": "Link",
+              "link_to": "Stock Analytics",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 5,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Tools",
+          "label_id": "Alat Bantu",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "wrench",
+          "idx": 11,
+          "child_items": [
+            {
+              "label": "Pick List",
+              "label_id": "Daftar Pengambilan Barang",
+              "item_type": "Link",
+              "link_to": "Pick List",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Landed Cost Voucher",
+              "label_id": "Biaya Tambahan Pembelian",
+              "item_type": "Link",
+              "link_to": "Landed Cost Voucher",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Quality Inspection",
+              "label_id": "Inspeksi Mutu",
+              "item_type": "Link",
+              "link_to": "Quality Inspection",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Packing Slip",
+              "label_id": "Daftar Kemasan",
+              "item_type": "Link",
+              "link_to": "Packing Slip",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Serial & Batch",
+          "label_id": "Nomor Seri & Batch",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "layers",
+          "idx": 12,
+          "child_items": [
+            {
+              "label": "Serial No",
+              "label_id": "Nomor Seri",
+              "item_type": "Link",
+              "link_to": "Serial No",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Batch No",
+              "label_id": "Batch Nomor",
+              "item_type": "Link",
+              "link_to": "Batch",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Serial and Batch Bundle",
+              "label_id": "Nomor Seri & Batch Paket",
+              "item_type": "Link",
+              "link_to": "Serial and Batch Bundle",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Setup",
+          "label_id": "Pengaturan Awal",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "database",
+          "idx": 13,
+          "child_items": [
+            {
+              "label": "Item Group",
+              "label_id": "Grup Barang",
+              "item_type": "Link",
+              "link_to": "Item Group",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Item Attribute",
+              "label_id": "Barang Atribut",
+              "item_type": "Link",
+              "link_to": "Item Attribute",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Brand",
+              "label_id": "Merek",
+              "item_type": "Link",
+              "link_to": "Brand",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Unit of Measure (UOM)",
+              "label_id": "Satuan dari Measure (Satuan (UOM))",
+              "item_type": "Link",
+              "link_to": "UOM",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            },
+            {
+              "label": "Inventory Dimension",
+              "label_id": "Persediaan Dimensi",
+              "item_type": "Link",
+              "link_to": "Inventory Dimension",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 5,
+              "child_items": []
+            },
+            {
+              "label": "Stock Settings",
+              "label_id": "Pengaturan Persediaan",
+              "item_type": "Link",
+              "link_to": "Stock Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 6,
+              "child_items": []
+            },
+            {
+              "label": "Item Variant Settings",
+              "label_id": "Pengaturan Varian Barang",
+              "item_type": "Link",
+              "link_to": "Item Variant Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 7,
+              "child_items": []
+            },
+            {
+              "label": "Delivery Settings",
+              "label_id": "Pengaturan Pengiriman",
+              "item_type": "Link",
+              "link_to": "Delivery Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 8,
+              "child_items": []
+            },
+            {
+              "label": "Stock Reposting Settings",
+              "label_id": "Pengaturan Hitung Ulang Stok",
+              "item_type": "Link",
+              "link_to": "Stock Reposting Settings",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 9,
+              "child_items": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Support",
+      "label_id": "Layanan Pelanggan",
+      "module": "Support",
+      "app": "erpnext",
+      "items": [
+        {
+          "label": "Home",
+          "label_id": "Beranda",
+          "item_type": "Link",
+          "link_to": "Support",
+          "link_type": "Workspace",
+          "icon": "house",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "Issue",
+          "label_id": "Tiket Dukungan",
+          "item_type": "Link",
+          "link_to": "Issue",
+          "link_type": "DocType",
+          "icon": "file-question-mark",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "Maintenance Schedule",
+          "label_id": "Jadwal Pemeliharaan",
+          "item_type": "Link",
+          "link_to": "Maintenance Schedule",
+          "link_type": "DocType",
+          "icon": "calendar-days",
+          "idx": 3,
+          "child_items": []
+        },
+        {
+          "label": "Maintenance Visit",
+          "label_id": "Kunjungan Pemeliharaan",
+          "item_type": "Link",
+          "link_to": "Maintenance Visit",
+          "link_type": "DocType",
+          "icon": "calendar-check-2",
+          "idx": 4,
+          "child_items": []
+        },
+        {
+          "label": "Warranty Claim",
+          "label_id": "Klaim Garansi",
+          "item_type": "Link",
+          "link_to": "Warranty Claim",
+          "link_type": "DocType",
+          "icon": "grid-2x2-check",
+          "idx": 5,
+          "child_items": []
+        },
+        {
+          "label": "Setup",
+          "label_id": "Pengaturan Awal",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "database",
+          "idx": 6,
+          "child_items": [
+            {
+              "label": "Issue Type",
+              "label_id": "Tiket Tipe",
+              "item_type": "Link",
+              "link_to": "Issue Type",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Issue Priority",
+              "label_id": "Tiket Prioritas",
+              "item_type": "Link",
+              "link_to": "Issue Priority",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Service Level Agreement",
+              "label_id": "Perjanjian Tingkat Layanan (SLA)",
+              "item_type": "Link",
+              "link_to": "Service Level Agreement",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Reports",
+          "label_id": "Laporan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "notepad-text",
+          "idx": 7,
+          "child_items": [
+            {
+              "label": "First Response Time for Issues",
+              "label_id": "First Respons Waktu untuk Tiket",
+              "item_type": "Link",
+              "link_to": "First Response Time for Issues",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Support Settings",
+          "label_id": "Pengaturan Dukungan",
+          "item_type": "Link",
+          "link_to": "Support Settings",
+          "link_type": "DocType",
+          "icon": "settings",
+          "idx": 8,
+          "child_items": []
+        }
+      ]
+    },
+    {
+      "name": "System",
+      "label_id": "Administrasi Sistem",
+      "module": "System",
+      "app": "frappe",
+      "items": [
+        {
+          "label": "System Health Report",
+          "label_id": "Laporan Kesehatan Sistem",
+          "item_type": "Link",
+          "link_to": "System Health Report",
+          "link_type": "DocType",
+          "icon": "heart-pulse",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "System Settings",
+          "label_id": "Pengaturan Sistem",
+          "item_type": "Link",
+          "link_to": "System Settings",
+          "link_type": "DocType",
+          "icon": "settings",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "Patch Log",
+          "label_id": "Tambalan Log",
+          "item_type": "Link",
+          "link_to": "Patch Log",
+          "link_type": "DocType",
+          "icon": "file-clock",
+          "idx": 3,
+          "child_items": []
+        },
+        {
+          "label": "Version",
+          "label_id": "Versi",
+          "item_type": "Link",
+          "link_to": "Version",
+          "link_type": "DocType",
+          "icon": "rotate-ccw-clock",
+          "idx": 4,
+          "child_items": []
+        },
+        {
+          "label": "Jobs",
+          "label_id": "Pekerjaan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "timer",
+          "idx": 5,
+          "child_items": [
+            {
+              "label": "Scheduled Job Type",
+              "label_id": "Scheduled Pekerjaan Tipe",
+              "item_type": "Link",
+              "link_to": "Scheduled Job Type",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Scheduled Job Log",
+              "label_id": "Scheduled Pekerjaan Log",
+              "item_type": "Link",
+              "link_to": "Scheduled Job Log",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "RQ Job",
+              "label_id": "Antrean Pekerjaan (RQ)",
+              "item_type": "Link",
+              "link_to": "RQ Job",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "RQ Worker",
+              "label_id": "Pekerja Antrean (RQ)",
+              "item_type": "Link",
+              "link_to": "RQ Worker",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Logs",
+          "label_id": "Log",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "scroll-text",
+          "idx": 6,
+          "child_items": [
+            {
+              "label": "Error Log",
+              "label_id": "Log Kesalahan",
+              "item_type": "Link",
+              "link_to": "Error Log",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Activity Log",
+              "label_id": "Log Aktivitas",
+              "item_type": "Link",
+              "link_to": "Activity Log",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Access Log",
+              "label_id": "Log Akses",
+              "item_type": "Link",
+              "link_to": "Access Log",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "API Request Log",
+              "label_id": "API Permintaan Log",
+              "item_type": "Link",
+              "link_to": "API Request Log",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            },
+            {
+              "label": "View Log",
+              "label_id": "Tampilan Log",
+              "item_type": "Link",
+              "link_to": "View Log",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 5,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Reports",
+          "label_id": "Laporan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": "DocType",
+          "icon": "table",
+          "idx": 7,
+          "child_items": [
+            {
+              "label": "Database Storage Usage By Tables",
+              "label_id": "Database Storage Penggunaan berdasarkan Tabel",
+              "item_type": "Link",
+              "link_to": "Database Storage Usage By Tables",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Prepared Report Analytics",
+              "label_id": "Prepared Laporan Analitik",
+              "item_type": "Link",
+              "link_to": "Prepared Report Analytics",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Users",
+      "label_id": "Pengguna & Akses",
+      "module": "Users",
+      "app": "frappe",
+      "items": [
+        {
+          "label": "Home",
+          "label_id": "Beranda",
+          "item_type": "Link",
+          "link_to": "Users",
+          "link_type": "Workspace",
+          "icon": "house",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "User",
+          "label_id": "Pengguna Sistem",
+          "item_type": "Link",
+          "link_to": "User",
+          "link_type": "DocType",
+          "icon": "user",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "Role",
+          "label_id": "Peran Akses (Role)",
+          "item_type": "Link",
+          "link_to": "Role",
+          "link_type": "DocType",
+          "icon": "shield",
+          "idx": 3,
+          "child_items": []
+        },
+        {
+          "label": "User Group",
+          "label_id": "Pengguna Grup",
+          "item_type": "Link",
+          "link_to": "User Group",
+          "link_type": "DocType",
+          "icon": "users",
+          "idx": 4,
+          "child_items": []
+        },
+        {
+          "label": "User Invitation",
+          "label_id": "Pengguna Invitation",
+          "item_type": "Link",
+          "link_to": "User Invitation",
+          "link_type": "DocType",
+          "icon": "mail-plus",
+          "idx": 5,
+          "child_items": []
+        },
+        {
+          "label": "Profiles",
+          "label_id": "Profil",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": null,
+          "icon": "id-card",
+          "idx": 6,
+          "child_items": [
+            {
+              "label": "Role Profile",
+              "label_id": "Profil Peran",
+              "item_type": "Link",
+              "link_to": "Role Profile",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Module Profile",
+              "label_id": "Profil Modul",
+              "item_type": "Link",
+              "link_to": "Module Profile",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "User Type",
+              "label_id": "Pengguna Tipe",
+              "item_type": "Link",
+              "link_to": "User Type",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Permissions",
+          "label_id": "Hak Akses",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": null,
+          "icon": "lock",
+          "idx": 7,
+          "child_items": [
+            {
+              "label": "Role Permissions Manager",
+              "label_id": "Peran Hak Akses Manajer",
+              "item_type": "Link",
+              "link_to": "permission-manager",
+              "link_type": "Page",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "User Permission",
+              "label_id": "Batasan Data Pengguna",
+              "item_type": "Link",
+              "link_to": "User Permission",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "Role Permission for Page and Report",
+              "label_id": "Izin Halaman & Laporan per Role",
+              "item_type": "Link",
+              "link_to": "Role Permission for Page and Report",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            },
+            {
+              "label": "Permission Inspector",
+              "label_id": "Pemeriksa Hak Akses",
+              "item_type": "Link",
+              "link_to": "Permission Inspector",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 4,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Logs",
+          "label_id": "Log",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": null,
+          "icon": "scroll-text",
+          "idx": 8,
+          "child_items": [
+            {
+              "label": "Activity Log",
+              "label_id": "Log Aktivitas",
+              "item_type": "Link",
+              "link_to": "Activity Log",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Access Log",
+              "label_id": "Log Akses",
+              "item_type": "Link",
+              "link_to": "Access Log",
+              "link_type": "DocType",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            }
+          ]
+        },
+        {
+          "label": "Reports",
+          "label_id": "Laporan",
+          "item_type": "Section Break",
+          "link_to": null,
+          "link_type": null,
+          "icon": "table",
+          "idx": 9,
+          "child_items": [
+            {
+              "label": "Permitted Documents For User",
+              "label_id": "Permitted Dokumen untuk Pengguna",
+              "item_type": "Link",
+              "link_to": "Permitted Documents For User",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 1,
+              "child_items": []
+            },
+            {
+              "label": "Document Share Report",
+              "label_id": "Dokumen Bagikan Laporan",
+              "item_type": "Link",
+              "link_to": "Document Share Report",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 2,
+              "child_items": []
+            },
+            {
+              "label": "User Doctype Permissions",
+              "label_id": "Pengguna Doctype Hak Akses",
+              "item_type": "Link",
+              "link_to": "User Doctype Permissions",
+              "link_type": "Report",
+              "icon": null,
+              "idx": 3,
+              "child_items": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Workflow",
+      "label_id": "Alur Persetujuan",
+      "module": "Workflow",
+      "app": "frappe",
+      "items": [
+        {
+          "label": "Workflow",
+          "label_id": "Alur Persetujuan",
+          "item_type": "Link",
+          "link_to": "Workflow",
+          "link_type": "DocType",
+          "icon": "workflow",
+          "idx": 1,
+          "child_items": []
+        },
+        {
+          "label": "Workflow State",
+          "label_id": "Status Alur Persetujuan",
+          "item_type": "Link",
+          "link_to": "Workflow State",
+          "link_type": "DocType",
+          "icon": "circle-dot",
+          "idx": 2,
+          "child_items": []
+        },
+        {
+          "label": "Workflow Action Master",
+          "label_id": "Master Aksi Persetujuan",
+          "item_type": "Link",
+          "link_to": "Workflow Action Master",
+          "link_type": "DocType",
+          "icon": "zap",
+          "idx": 3,
+          "child_items": []
+        },
+        {
+          "label": "Workflow Action",
+          "label_id": "Alur Persetujuan Action",
+          "item_type": "Link",
+          "link_to": "Workflow Action",
+          "link_type": "DocType",
+          "icon": "list-todo",
+          "idx": 4,
+          "child_items": []
+        },
+        {
+          "label": "Workflow Transition Tasks",
+          "label_id": "Alur Persetujuan Transition Tugas",
+          "item_type": "Link",
+          "link_to": "Workflow Transition Tasks",
+          "link_type": "DocType",
+          "icon": "list-checks",
+          "idx": 5,
+          "child_items": []
+        },
+        {
+          "label": "Workflow Builder",
+          "label_id": "Alur Persetujuan Builder",
+          "item_type": "Link",
+          "link_to": "workflow-builder",
+          "link_type": "Page",
+          "icon": "panel-top",
+          "idx": 6,
+          "child_items": []
+        }
+      ]
+    }
+  ]
+}

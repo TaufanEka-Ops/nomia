@@ -1,0 +1,42 @@
+{
+  "slug": "authorization_control",
+  "name": "Authorization Control",
+  "label_id": "Kontrol Otorisasi",
+  "module": "Setup",
+  "area_nav": "setelan",
+  "kind": "single",
+  "autoname": {
+    "mode": "hash",
+    "pattern": null,
+    "field": null,
+    "series_options": []
+  },
+  "tree_parent_field": null,
+  "title_field": null,
+  "search_fields": [],
+  "summary_hint_id": "Pengaturan tunggal untuk Kontrol Otorisasi pada modul Pengaturan Awal.",
+  "glossary_key": null,
+  "is_virtual_doctype": false,
+  "permissions": [
+    {
+      "role": "System Manager",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true,
+      "write": true,
+      "create": true,
+      "delete": true,
+      "submit": false,
+      "cancel": false,
+      "amend": false,
+      "report": true,
+      "export": true,
+      "import": false,
+      "print": true,
+      "email": true,
+      "select": false,
+      "share": true
+    }
+  ],
+  "fields": []
+}

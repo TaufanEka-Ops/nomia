@@ -1,0 +1,215 @@
+{
+  "slug": "geolocation_settings",
+  "name": "Geolocation Settings",
+  "label_id": "Pengaturan Geolokasi",
+  "module": "Integrations",
+  "area_nav": "modul_lain",
+  "kind": "single",
+  "autoname": {
+    "mode": "hash",
+    "pattern": null,
+    "field": null,
+    "series_options": []
+  },
+  "tree_parent_field": null,
+  "title_field": null,
+  "search_fields": [],
+  "summary_hint_id": "Pengaturan tunggal untuk Pengaturan Geolokasi pada modul Integrasi.",
+  "glossary_key": null,
+  "is_virtual_doctype": false,
+  "permissions": [
+    {
+      "role": "System Manager",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true,
+      "write": true,
+      "create": true,
+      "delete": true,
+      "submit": false,
+      "cancel": false,
+      "amend": false,
+      "report": false,
+      "export": false,
+      "import": false,
+      "print": true,
+      "email": true,
+      "select": false,
+      "share": true
+    }
+  ],
+  "fields": [
+    {
+      "fieldname": "enable_address_autocompletion",
+      "fieldtype": "Check",
+      "label_id": "Enable Alamat Autocompletion",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": "0",
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": null,
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "provider",
+      "fieldtype": "Select",
+      "label_id": "Penyedia",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {
+        "select_options": [
+          "Geoapify",
+          "Nomatim",
+          "HERE"
+        ]
+      },
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": null,
+      "mandatory_depends_on": {
+        "op": "truthy",
+        "target": {
+          "kind": "doc",
+          "field": "enable_address_autocompletion"
+        }
+      },
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "base_url",
+      "fieldtype": "Data",
+      "label_id": "Dasar URL",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "eq",
+        "left": {
+          "kind": "doc",
+          "field": "provider"
+        },
+        "right": {
+          "kind": "lit",
+          "value": "Nomatim"
+        }
+      },
+      "mandatory_depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "eq",
+            "left": {
+              "kind": "doc",
+              "field": "provider"
+            },
+            "right": {
+              "kind": "lit",
+              "value": "Nomatim"
+            }
+          },
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "enable_address_autocompletion"
+            }
+          }
+        ]
+      },
+      "read_only_depends_on": null
+    },
+    {
+      "fieldname": "api_key",
+      "fieldtype": "Password",
+      "label_id": "API Kunci",
+      "glossary_key": null,
+      "hint_awam": null,
+      "show_inline_helper": false,
+      "options": {},
+      "default_value": null,
+      "reqd": false,
+      "unique": false,
+      "read_only": false,
+      "hidden": false,
+      "allow_on_submit": false,
+      "in_list_view": false,
+      "in_standard_filter": false,
+      "is_virtual": false,
+      "is_custom_overlay": false,
+      "permlevel": 0,
+      "fetch_from": null,
+      "depends_on": {
+        "op": "in",
+        "needle": {
+          "kind": "doc",
+          "field": "provider"
+        },
+        "haystack": [
+          "Geoapify",
+          "HERE"
+        ]
+      },
+      "mandatory_depends_on": {
+        "op": "and",
+        "args": [
+          {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "enable_address_autocompletion"
+            }
+          },
+          {
+            "op": "in",
+            "needle": {
+              "kind": "doc",
+              "field": "provider"
+            },
+            "haystack": [
+              "Geoapify",
+              "HERE"
+            ]
+          }
+        ]
+      },
+      "read_only_depends_on": null
+    }
+  ]
+}

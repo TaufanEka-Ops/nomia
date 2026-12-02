@@ -1,0 +1,201 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+  apiClient,
+  clearApiSession,
+  configureApiSession,
+  type BootstrapResponse,
+  type BootstrapStatus,
+  type LoginResponse,
+} from "../engine/apiClient";
+import type { AuthSessionState } from "../engine/contracts";
+import { defaultDeviceKeyBridge, type DeviceKeyBridgeAdapter } from "./DeviceKeyBridge";
+
+interface AuthContextValue {
+  session: AuthSessionState;
+  bootstrapStatus: BootstrapStatus | null;
+  deviceBridge: DeviceKeyBridgeAdapter;
+  refreshBootstrapStatus: () => Promise<BootstrapStatus>;
+  login: (params: {
+    username: string;
+    password: string;
+    totpCode?: string;
+    recoveryCode?: string;
+    deviceName?: string;
+  }) => Promise<LoginResponse>;
+  bootstrapTier0: (params: {
+    setupToken: string;
+    username: string;
+    password: string;
+    totpCode: string;
+    totpSecretB32: string;
+    deviceName: string;
+  }) => Promise<BootstrapResponse>;
+  logout: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({
+  children,
+  deviceBridge = defaultDeviceKeyBridge,
+  initialStatus,
+}: {
+  children: React.ReactNode;
+  deviceBridge?: DeviceKeyBridgeAdapter;
+  initialStatus?: AuthSessionState;
+}) {
+  const [session, setSession] = useState<AuthSessionState>(
+    initialStatus ?? {
+      status: "unauthenticated",
+      principal: null,
+      access_token: null,
+      expires_at: null,
+    },
+  );
+  const [bootstrapStatus, setBootstrapStatus] = useState<BootstrapStatus | null>(null);
+
+  const applyLoginResponse = useCallback((resp: LoginResponse) => {
+    const expiresAt = new Date(
+      Date.now() + resp.tokens.expires_in_seconds * 1000,
+    ).toISOString();
+    configureApiSession({
+      accessToken: resp.tokens.access_token,
+      refreshToken: resp.tokens.refresh_token,
+    });
+    setSession({
+      status: "authenticated",
+      principal: resp.principal,
+      access_token: resp.tokens.access_token,
+      expires_at: expiresAt,
+    });
+  }, []);
+
+  useEffect(() => {
+    configureApiSession({
+      onTokensRefreshed: applyLoginResponse,
+      onUnauthorizedExpired: () => {
+        setSession({
+          status: "unauthenticated",
+          principal: null,
+          access_token: null,
+          expires_at: null,
+        });
+      },
+    });
+  }, [applyLoginResponse]);
+
+  const refreshBootstrapStatus = useCallback(async () => {
+    const status = await apiClient.auth.bootstrapStatus();
+    setBootstrapStatus(status);
+    if (!status.locked) {
+      setSession((prev) =>
+        prev.status === "authenticated"
+          ? prev
+          : { ...prev, status: "bootstrap_required" },
+      );
+    }
+    return status;
+  }, []);
+
+  const login = useCallback(
+    async (params: {
+      username: string;
+      password: string;
+      totpCode?: string;
+      recoveryCode?: string;
+      deviceName?: string;
+    }) => {
+      const dev = await deviceBridge.getOrCreateDeviceKey();
+      const challenge = `countimo-login:${params.username}:${dev.device_id}`;
+      const signed = await deviceBridge.signChallenge(challenge);
+      const resp = await apiClient.auth.login({
+        username: params.username,
+        password: params.password,
+        totp_code: params.totpCode?.trim() || null,
+        recovery_code: params.recoveryCode?.trim() || null,
+        device_id: signed.device_id,
+        device_signature_b64: signed.signature_b64,
+        challenge,
+        device_name: params.deviceName ?? "Desktop Countimo",
+        device_public_key_ed25519_b64: signed.public_key_ed25519_b64,
+      });
+      applyLoginResponse(resp);
+      return resp;
+    },
+    [deviceBridge, applyLoginResponse],
+  );
+
+  const bootstrapTier0 = useCallback(
+    async (params: {
+      setupToken: string;
+      username: string;
+      password: string;
+      totpCode: string;
+      totpSecretB32: string;
+      deviceName: string;
+    }) => {
+      const dev = await deviceBridge.getOrCreateDeviceKey("server");
+      const resp = await apiClient.auth.bootstrap({
+        setup_token: params.setupToken,
+        username: params.username,
+        password: params.password,
+        totp_code: params.totpCode,
+        totp_secret_b32: params.totpSecretB32,
+        device_name: params.deviceName,
+        device_public_key_ed25519_b64: dev.public_key_ed25519_b64,
+        device_id: dev.device_id,
+      });
+      applyLoginResponse(resp);
+      setBootstrapStatus((prev) =>
+        prev ? { ...prev, locked: true, tier0_exists: true } : prev,
+      );
+      return resp;
+    },
+    [deviceBridge, applyLoginResponse],
+  );
+
+  const logout = useCallback(async () => {
+    try {
+      await apiClient.auth.logout();
+    } finally {
+      clearApiSession();
+      setSession({
+        status: "unauthenticated",
+        principal: null,
+        access_token: null,
+        expires_at: null,
+      });
+    }
+  }, []);
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      session,
+      bootstrapStatus,
+      deviceBridge,
+      refreshBootstrapStatus,
+      login,
+      bootstrapTier0,
+      logout,
+    }),
+    [
+      session,
+      bootstrapStatus,
+      deviceBridge,
+      refreshBootstrapStatus,
+      login,
+      bootstrapTier0,
+      logout,
+    ],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) {
+    throw new Error("useAuth harus dipanggil di dalam AuthProvider");
+  }
+  return ctx;
+}

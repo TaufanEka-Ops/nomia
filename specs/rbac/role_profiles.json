@@ -1,0 +1,41 @@
+{
+  "version": "1.0",
+  "count": 5,
+  "role_profiles": [
+    {
+      "name": "Accounts",
+      "label_id": "Profil Tim Keuangan & Pajak",
+      "default_tier": 2,
+      "focus_modules": ["Accounts", "ERPNext Indonesia Localisation", "Setup"],
+      "roles": ["All", "Desk User", "Employee", "Flow User", "Prepared Report User", "Accounts User", "Accounts Manager", "Pajak User", "Pajak Admin"]
+    },
+    {
+      "name": "Inventory",
+      "label_id": "Profil Tim Gudang & Persediaan",
+      "default_tier": 2,
+      "focus_modules": ["Stock", "Setup"],
+      "roles": ["All", "Desk User", "Employee", "Flow User", "Prepared Report User", "Stock User", "Stock Manager", "Delivery User", "Item Manager"]
+    },
+    {
+      "name": "Manufacturing",
+      "label_id": "Profil Tim Produksi & Manufaktur",
+      "default_tier": 2,
+      "focus_modules": ["Manufacturing", "Stock", "Quality Management"],
+      "roles": ["All", "Desk User", "Employee", "Flow User", "Prepared Report User", "Manufacturing User", "Manufacturing Manager", "Stock User", "Quality Manager"]
+    },
+    {
+      "name": "Purchase",
+      "label_id": "Profil Tim Pembelian",
+      "default_tier": 3,
+      "focus_modules": ["Buying", "Stock", "Accounts"],
+      "roles": ["All", "Desk User", "Employee", "Flow User", "Prepared Report User", "Purchase User", "Purchase Manager", "Purchase Master Manager"]
+    },
+    {
+      "name": "Sales",
+      "label_id": "Profil Tim Penjualan & Kasir",
+      "default_tier": 3,
+      "focus_modules": ["Selling", "CRM", "Stock", "Accounts"],
+      "roles": ["All", "Desk User", "Employee", "Flow User", "Prepared Report User", "Sales User", "Sales Manager", "Sales Master Manager", "Delivery User"]
+    }
+  ]
+}

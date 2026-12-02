@@ -1,0 +1,67 @@
+{
+  "slug": "account",
+  "name": "Account",
+  "label_id": "Bagan Akun (COA)",
+  "module": "Accounts",
+  "area_nav": "buku_besar",
+  "kind": "tree",
+  "autoname": { "mode": "field", "pattern": null, "field": "account_name", "series_options": [] },
+  "tree_parent_field": "parent_account",
+  "title_field": "account_name",
+  "search_fields": ["account_name", "account_number"],
+  "summary_hint_id": "Daftar kode dan pos keuangan (Aset, Kewajiban, Modal, Pendapatan, Beban).",
+  "glossary_key": "coa",
+  "list_columns": [
+    { "fieldname": "account_name", "label_id": "Nama Akun", "fieldtype": "Data", "glossary_key": "coa" }
+  ],
+  "standard_filters": [],
+  "tabs": [
+    {
+      "id": "tab_utama",
+      "label_id": "Informasi Utama",
+      "depends_on": null,
+      "hidden": false,
+      "sections": [
+        {
+          "id": "sec_utama",
+          "label_id": "Rincian Akun",
+          "glossary_key": "coa",
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "col_0",
+              "fields": [
+                {
+                  "fieldname": "account_name",
+                  "fieldtype": "Data",
+                  "widget": "text",
+                  "label_id": "Nama Akun",
+                  "glossary_key": "coa",
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {},
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": true,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "permlevel": 0,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

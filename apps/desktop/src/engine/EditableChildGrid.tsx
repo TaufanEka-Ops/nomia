@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   type ColumnDef,
   createColumnHelper,
@@ -7,8 +7,8 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { Plus, Trash2 } from "lucide-react";
-import { getSchema } from "./schemaLoader";
-import type { UiFieldSchema } from "./types";
+import { fetchSchema, getSchema } from "./schemaLoader";
+import type { UiDoctypeSchema, UiFieldSchema } from "./types";
 
 interface EditableChildGridProps {
   field: UiFieldSchema;
@@ -23,9 +23,33 @@ export function EditableChildGrid({
   readOnly,
   onChange,
 }: EditableChildGridProps) {
-  const childSchema = field.child_schema_slug
-    ? getSchema(field.child_schema_slug)
-    : undefined;
+  const [childSchema, setChildSchema] = useState<UiDoctypeSchema | undefined>(() =>
+    field.child_schema_slug ? getSchema(field.child_schema_slug) : undefined,
+  );
+
+  useEffect(() => {
+    const slug = field.child_schema_slug;
+    if (!slug) {
+      setChildSchema(undefined);
+      return;
+    }
+    const cached = getSchema(slug);
+    if (cached) {
+      setChildSchema(cached);
+      return;
+    }
+    let cancelled = false;
+    void fetchSchema(slug)
+      .then((loaded) => {
+        if (!cancelled) setChildSchema(loaded);
+      })
+      .catch(() => {
+        // Fallback placeholder shown if offline and uncached
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [field.child_schema_slug]);
 
   const gridColumns = useMemo(() => {
     if (!childSchema) return [];

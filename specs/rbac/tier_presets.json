@@ -1,0 +1,80 @@
+{
+  "version": "1.0",
+  "presets": [
+    {
+      "tier": 0,
+      "tier_key": "tier0_admin_server",
+      "label_id": "Admin Server (Tier 0)",
+      "description_id": "Otoritas penuh infrastruktur & super-user seluruh 826 DocType (eksklusif loopback + TOTP + Server Device Key).",
+      "default_roles": ["Administrator", "System Manager", "Script Manager", "Workspace Manager", "All", "Desk User", "Flow User"],
+      "default_ai_policy": {
+        "ai_enabled": true,
+        "ai_mode": "full_with_confirmation",
+        "allowed_llm_providers": ["openai_compatible", "gemini", "anthropic", "ollama"],
+        "max_transaction_amount_ai": "999999999999",
+        "blocked_tools": [],
+        "require_pin_above_amount": null
+      }
+    },
+    {
+      "tier": 1,
+      "tier_key": "tier1_admin_ops",
+      "label_id": "Admin Operasional / Pemilik (Tier 1)",
+      "description_id": "Kelola modul bisnis & master data tanpa akses endpoint tata kelola Tier 0 (diblokir 403).",
+      "default_roles": ["System Manager", "Workspace Manager", "All", "Analytics", "Desk User", "Employee", "Flow User", "Prepared Report User"],
+      "default_ai_policy": {
+        "ai_enabled": true,
+        "ai_mode": "full_with_confirmation",
+        "allowed_llm_providers": ["openai_compatible", "gemini", "anthropic", "ollama"],
+        "max_transaction_amount_ai": "500000000",
+        "blocked_tools": ["eksekusi_kalkulasi_terbatas"],
+        "require_pin_above_amount": "50000000"
+      }
+    },
+    {
+      "tier": 2,
+      "tier_key": "tier2_head",
+      "label_id": "Kepala Divisi / Approver (Tier 2)",
+      "description_id": "Submit, Cancel, Amend & approval transaksi dalam modul divisinya.",
+      "default_roles": ["All", "Analytics", "Desk User", "Employee", "Flow User", "Prepared Report User", "Accounts Manager", "Stock Manager", "Sales Manager", "Purchase Manager"],
+      "default_ai_policy": {
+        "ai_enabled": true,
+        "ai_mode": "full_with_confirmation",
+        "allowed_llm_providers": ["openai_compatible", "gemini", "anthropic", "ollama"],
+        "max_transaction_amount_ai": "100000000",
+        "blocked_tools": ["eksekusi_kalkulasi_terbatas"],
+        "require_pin_above_amount": "25000000"
+      }
+    },
+    {
+      "tier": 3,
+      "tier_key": "tier3_staff",
+      "label_id": "Staf Operasional (Tier 3)",
+      "description_id": "Buat & ubah draf transaksi pada modul & cabang/gudang yang diizinkan.",
+      "default_roles": ["All", "Desk User", "Employee", "Flow User", "Prepared Report User", "Sales User", "Purchase User", "Stock User", "Accounts User"],
+      "default_ai_policy": {
+        "ai_enabled": true,
+        "ai_mode": "draft_only",
+        "allowed_llm_providers": ["ollama", "gemini", "openai_compatible"],
+        "max_transaction_amount_ai": "25000000",
+        "blocked_tools": ["eksekusi_kalkulasi_terbatas", "jalankan_aksi_dokumen", "hapus_dokumen_draf"],
+        "require_pin_above_amount": "10000000"
+      }
+    },
+    {
+      "tier": 4,
+      "tier_key": "tier4_auditor",
+      "label_id": "Auditor / Viewer (Tier 4)",
+      "description_id": "Baca saja dokumen & laporan dengan AI Agent mode baca saja.",
+      "default_roles": ["All", "Analytics", "Desk User", "Employee", "Flow User", "Prepared Report User", "Auditor"],
+      "default_ai_policy": {
+        "ai_enabled": true,
+        "ai_mode": "read_only",
+        "allowed_llm_providers": ["ollama", "gemini", "openai_compatible"],
+        "max_transaction_amount_ai": "0",
+        "blocked_tools": ["buat_dokumen_draf", "ubah_dokumen_draf", "hapus_dokumen_draf", "jalankan_aksi_dokumen", "eksekusi_kalkulasi_terbatas", "panggil_aksi_domain", "ambil_halaman_web", "minta_kredensial_aman"],
+        "require_pin_above_amount": null
+      }
+    }
+  ]
+}

@@ -1,17 +1,85 @@
 import glossaryData from "../generated/glossary.json";
 import manifestData from "../generated/manifest.json";
+import { apiClient, type MetaSchemaFetchResult } from "./apiClient";
 import type { GlossaryTerm, UiDoctypeSchema, UiManifestEntry } from "./types";
 
-const schemaModules = import.meta.glob("../generated/schemas/*.json", {
-  eager: true,
-}) as Record<string, { default?: UiDoctypeSchema } | UiDoctypeSchema>;
+export const SCHEMA_CACHE_MAX_ENTRIES = 64;
 
-const schemaMap = new Map<string, UiDoctypeSchema>();
-for (const [path, mod] of Object.entries(schemaModules)) {
-  const schema = ("default" in mod && mod.default ? mod.default : mod) as UiDoctypeSchema;
-  const fallbackSlug = path.split("/").pop()?.replace(/\.json$/, "") ?? "";
-  schemaMap.set(schema.slug || fallbackSlug, schema);
+interface CachedSchemaEntry {
+  schema: UiDoctypeSchema;
+  etag?: string;
 }
+
+export type SchemaFetcher = (slug: string, etag?: string) => Promise<MetaSchemaFetchResult>;
+
+/**
+ * Bounded 64-entry LRU cache + ETag-aware server-driven lazy schema loader.
+ * Replaces Phase 0 eager Vite `import.meta.glob` bundling of all DocTypes.
+ */
+export class LruSchemaCache {
+  private readonly maxEntries: number;
+  private readonly cache = new Map<string, CachedSchemaEntry>();
+
+  constructor(maxEntries = SCHEMA_CACHE_MAX_ENTRIES) {
+    this.maxEntries = maxEntries;
+  }
+
+  get size(): number {
+    return this.cache.size;
+  }
+
+  has(slug: string): boolean {
+    return this.cache.has(slug);
+  }
+
+  keys(): string[] {
+    return Array.from(this.cache.keys());
+  }
+
+  get(slug: string): CachedSchemaEntry | undefined {
+    const entry = this.cache.get(slug);
+    if (!entry) return undefined;
+    // Refresh LRU recency
+    this.cache.delete(slug);
+    this.cache.set(slug, entry);
+    return entry;
+  }
+
+  set(slug: string, schema: UiDoctypeSchema, etag?: string): void {
+    if (this.cache.has(slug)) {
+      this.cache.delete(slug);
+    } else if (this.cache.size >= this.maxEntries) {
+      const oldestKey = this.cache.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.cache.delete(oldestKey);
+      }
+    }
+    this.cache.set(slug, { schema, etag });
+  }
+
+  clear(): void {
+    this.cache.clear();
+  }
+
+  async load(
+    slug: string,
+    fetcher: SchemaFetcher = (s, etag) => apiClient.getMetaDoctype(s, etag),
+  ): Promise<UiDoctypeSchema> {
+    const cached = this.cache.get(slug);
+    const result = await fetcher(slug, cached?.etag);
+    if (result.status === 304) {
+      if (!cached) {
+        throw new Error(`Server mengembalikan 304 untuk '${slug}' tanpa entri cache lokal`);
+      }
+      this.get(slug);
+      return cached.schema;
+    }
+    this.set(slug, result.schema, result.etag);
+    return result.schema;
+  }
+}
+
+export const schemaCache = new LruSchemaCache(SCHEMA_CACHE_MAX_ENTRIES);
 
 export const MANIFEST: UiManifestEntry[] = manifestData as UiManifestEntry[];
 
@@ -24,7 +92,22 @@ const glossaryByKey = new Map<string, GlossaryTerm>(
 );
 
 export function getSchema(slug: string): UiDoctypeSchema | undefined {
-  return schemaMap.get(slug);
+  return schemaCache.get(slug)?.schema;
+}
+
+export function fetchSchema(
+  slug: string,
+  fetcher?: SchemaFetcher,
+): Promise<UiDoctypeSchema> {
+  return schemaCache.load(slug, fetcher);
+}
+
+export function registerSchemaFixture(schema: UiDoctypeSchema, etag?: string): void {
+  schemaCache.set(schema.slug, schema, etag);
+}
+
+export function clearSchemaCache(): void {
+  schemaCache.clear();
 }
 
 export function getGlossaryTerm(key: string | null | undefined): GlossaryTerm | undefined {

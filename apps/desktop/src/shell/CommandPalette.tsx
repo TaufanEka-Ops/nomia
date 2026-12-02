@@ -91,7 +91,7 @@ export function CommandPalette({
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Cari 50 DocType Spike atau istilah akuntansi/pajak/manufaktur (mis. BOM, PPN, Faktur)..."
+                placeholder="Cari 826 DocType atau istilah akuntansi/pajak/manufaktur (mis. BOM, PPN, Faktur)..."
                 className="flex-1 border-0 outline-none bg-transparent text-[13px]"
                 style={{ color: "var(--text-primary)" }}
               />

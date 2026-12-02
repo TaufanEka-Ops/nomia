@@ -23,6 +23,11 @@ impl<'a> AuthorizedTx<'a> {
         };
         let companies = principal.allowed_companies.join(",");
 
+        sqlx::query("SET LOCAL ROLE countimo_app")
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| RbacError::Storage(err.to_string()))?;
+
         sqlx::query("SELECT set_config('countimo.allowed_companies', $1, true)")
             .bind(companies)
             .execute(&mut *tx)

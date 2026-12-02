@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "total_terms": 71,
+  "total_terms": 79,
   "terms": [
     {
       "glossary_key": "tax",
@@ -640,6 +640,78 @@
       "hint_awam": "Prinsip keamanan bahwa AI Agent di komputer karyawan tidak pernah punya hak lebih tinggi dari akun karyawan yang sedang login dan wajib meminta persetujuan manusia sebelum menyimpan transaksi.",
       "contoh_umkm": "Jika akun Anda hanya boleh buat Draf, AI tidak mungkin bisa melakukan Submit atau Hapus data.",
       "posisi_default": "Tooltip (?) di Panel AI & Konsol Admin Server"
+    },
+    {
+      "glossary_key": "nested_set_tree",
+      "istilah_en": "Nested-Set Tree",
+      "label_id": "Struktur Pohon Hierarki",
+      "kategori": "Metadata & Data",
+      "hint_awam": "Susunan data induk-anak bertingkat (seperti Bagan Akun atau Gudang) yang memudahkan rekap saldo per grup.",
+      "contoh_umkm": "Grup 'Aset Lancar' otomatis menjumlahkan saldo 'Kas' dan 'Bank'.",
+      "posisi_default": "Tooltip (?) + Tampilan Pohon"
+    },
+    {
+      "glossary_key": "docperm",
+      "istilah_en": "DocPerm",
+      "label_id": "Izin Akses Dokumen",
+      "kategori": "Keamanan & RBAC",
+      "hint_awam": "Matriks izin baca, tulis, buat, hapus, dan submit pada suatu jenis dokumen untuk tiap peran (Role).",
+      "contoh_umkm": "Kasir hanya boleh membuat Faktur POS, tidak boleh menghapus faktur lama.",
+      "posisi_default": "Tooltip (?) + Konsol Admin"
+    },
+    {
+      "glossary_key": "user_permission",
+      "istilah_en": "User Permission",
+      "label_id": "Batasan Data Pengguna",
+      "kategori": "Keamanan & RLS",
+      "hint_awam": "Aturan pembatasan agar karyawan hanya melihat data perusahaan, cabang, atau gudang miliknya.",
+      "contoh_umkm": "Kepala Gudang Bandung hanya melihat mutasi stok Gudang Bandung.",
+      "posisi_default": "Tooltip (?) + Konsol Admin"
+    },
+    {
+      "glossary_key": "workflow",
+      "istilah_en": "Workflow",
+      "label_id": "Alur Persetujuan",
+      "kategori": "Otomasi",
+      "hint_awam": "Aturan tahapan persetujuan berjenjang sebelum suatu dokumen boleh disubmit atau diproses.",
+      "contoh_umkm": "Pesanan Pembelian di atas Rp10 juta harus disetujui Manajer Keuangan.",
+      "posisi_default": "Tooltip (?) + Subjudul Halaman"
+    },
+    {
+      "glossary_key": "price_list",
+      "istilah_en": "Price List",
+      "label_id": "Daftar Harga",
+      "kategori": "Penjualan & Pembelian",
+      "hint_awam": "Daftar standar harga jual atau harga beli barang yang berlaku untuk kelompok pelanggan atau mata uang tertentu.",
+      "contoh_umkm": "Daftar Harga Grosir memberi harga lebih murah dibanding Harga Eceran.",
+      "posisi_default": "Tooltip (?) + Inline Helper"
+    },
+    {
+      "glossary_key": "tax_withholding",
+      "istilah_en": "Withholding Tax (PPh)",
+      "label_id": "Pajak Potong/Pungut (PPh)",
+      "kategori": "Pajak Indonesia",
+      "hint_awam": "Pemotongan atau pemungutan pajak penghasilan (mis. PPh 21/23/4(2)) saat pembayaran jasa atau sewa.",
+      "contoh_umkm": "Memotong PPh 23 sebesar 2% saat membayar tagihan jasa konsultan.",
+      "posisi_default": "Tooltip (?) + Inline Helper"
+    },
+    {
+      "glossary_key": "currency_exchange",
+      "istilah_en": "Currency Exchange",
+      "label_id": "Kurs Mata Uang",
+      "kategori": "Akuntansi",
+      "hint_awam": "Nilai tukar mata uang asing terhadap Rupiah pada tanggal transaksi untuk konversi laporan keuangan.",
+      "contoh_umkm": "1 USD = Rp15.800 pada tanggal faktur impor diterbitkan.",
+      "posisi_default": "Tooltip (?) + Inline Helper"
+    },
+    {
+      "glossary_key": "authorization_rule",
+      "istilah_en": "Authorization Rule",
+      "label_id": "Aturan Otorisasi Nominal",
+      "kategori": "Keamanan & RBAC",
+      "hint_awam": "Aturan batas nilai nominal atau diskon transaksi yang mewajibkan persetujuan peran/pejabat tertentu.",
+      "contoh_umkm": "Diskon penjualan di atas 15% wajib disetujui Kepala Penjualan.",
+      "posisi_default": "Tooltip (?) + Konsol Admin"
     }
   ]
 }
