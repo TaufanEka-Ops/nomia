@@ -1,0 +1,325 @@
+{
+  "slug": "user_permission",
+  "name": "User Permission",
+  "label_id": "Batasan Data Pengguna",
+  "module": "Core",
+  "area_nav": "setelan",
+  "kind": "document",
+  "autoname": {
+    "mode": "none",
+    "pattern": null,
+    "field": null,
+    "series_options": []
+  },
+  "tree_parent_field": null,
+  "title_field": "user",
+  "search_fields": [],
+  "summary_hint_id": "Pembatasan akses data baris tertentu (cabang, gudang, atau perusahaan) per pengguna.",
+  "glossary_key": "rbac",
+  "list_columns": [
+    {
+      "fieldname": "user",
+      "label_id": "Akun Pengguna",
+      "fieldtype": "Link",
+      "glossary_key": "rbac"
+    },
+    {
+      "fieldname": "allow",
+      "label_id": "Izinkan",
+      "fieldtype": "Link",
+      "glossary_key": null
+    },
+    {
+      "fieldname": "for_value",
+      "label_id": "Untuk Nilai",
+      "fieldtype": "Dynamic Link",
+      "glossary_key": null
+    },
+    {
+      "fieldname": "applicable_for",
+      "label_id": "Applicable Untuk",
+      "fieldtype": "Link",
+      "glossary_key": null
+    }
+  ],
+  "standard_filters": [
+    {
+      "fieldname": "user",
+      "label_id": "Akun Pengguna",
+      "fieldtype": "Link",
+      "glossary_key": "rbac"
+    },
+    {
+      "fieldname": "allow",
+      "label_id": "Izinkan",
+      "fieldtype": "Link",
+      "glossary_key": null
+    },
+    {
+      "fieldname": "for_value",
+      "label_id": "Untuk Nilai",
+      "fieldtype": "Dynamic Link",
+      "glossary_key": null
+    }
+  ],
+  "tabs": [
+    {
+      "id": "tab_utama",
+      "label_id": "Informasi Utama",
+      "depends_on": null,
+      "hidden": false,
+      "sections": [
+        {
+          "id": "sec_utama",
+          "label_id": "",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "col_0",
+              "fields": [
+                {
+                  "fieldname": "user",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Akun Pengguna",
+                  "glossary_key": "rbac",
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "User",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": true,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "allow",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Izinkan",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "DocType",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": true,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "for_value",
+                  "fieldtype": "Dynamic Link",
+                  "widget": "dynamic_link",
+                  "label_id": "Untuk Nilai",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": "allow",
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": true,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            },
+            {
+              "id": "column_break_3_col_1",
+              "fields": [
+                {
+                  "fieldname": "is_default",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Adalah Default",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "advanced_control_section",
+          "label_id": "Advanced Control",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "advanced_control_section_col_0",
+              "fields": [
+                {
+                  "fieldname": "apply_to_all_doctypes",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Terapkan Ke Semua Dokumen Types",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "1",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "applicable_for",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Applicable Untuk",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "DocType",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": {
+                    "op": "not",
+                    "arg": {
+                      "op": "truthy",
+                      "target": {
+                        "kind": "doc",
+                        "field": "apply_to_all_doctypes"
+                      }
+                    }
+                  },
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            },
+            {
+              "id": "column_break_9_col_1",
+              "fields": [
+                {
+                  "fieldname": "hide_descendants",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Hide Descendants",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": true,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

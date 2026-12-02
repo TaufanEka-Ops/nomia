@@ -1,0 +1,316 @@
+{
+  "slug": "uom",
+  "name": "UOM",
+  "label_id": "Satuan (UOM)",
+  "module": "Setup",
+  "area_nav": "persediaan",
+  "kind": "document",
+  "autoname": {
+    "mode": "field",
+    "pattern": null,
+    "field": "uom_name",
+    "series_options": []
+  },
+  "tree_parent_field": null,
+  "title_field": null,
+  "search_fields": [],
+  "summary_hint_id": "Master satuan hitung barang (Pcs, Kg, Dus, Meter) beserta konversinya.",
+  "glossary_key": "uom",
+  "list_columns": [
+    {
+      "fieldname": "uom_name",
+      "label_id": "Satuan Nama",
+      "fieldtype": "Data",
+      "glossary_key": null
+    },
+    {
+      "fieldname": "category",
+      "label_id": "Kategori",
+      "fieldtype": "Link",
+      "glossary_key": null
+    }
+  ],
+  "standard_filters": [
+    {
+      "fieldname": "category",
+      "label_id": "Kategori",
+      "fieldtype": "Link",
+      "glossary_key": null
+    }
+  ],
+  "tabs": [
+    {
+      "id": "tab_utama",
+      "label_id": "Informasi Utama",
+      "depends_on": null,
+      "hidden": false,
+      "sections": [
+        {
+          "id": "sec_utama",
+          "label_id": "",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "col_0",
+              "fields": [
+                {
+                  "fieldname": "uom_name",
+                  "fieldtype": "Data",
+                  "widget": "text",
+                  "label_id": "Satuan Nama",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": true,
+                  "unique": true,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "symbol",
+                  "fieldtype": "Data",
+                  "widget": "text",
+                  "label_id": "Symbol",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "common_code",
+                  "fieldtype": "Data",
+                  "widget": "text",
+                  "label_id": "Common Kode",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "description",
+                  "fieldtype": "Small Text",
+                  "widget": "textarea",
+                  "label_id": "Keterangan",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            },
+            {
+              "id": "column_break_obth_col_1",
+              "fields": [
+                {
+                  "fieldname": "category",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Kategori",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "UOM Category",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "enabled",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Aktif",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "1",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "must_be_whole_number",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Must be Whole Nomor",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "coretax",
+          "label_id": "CoreTax",
+          "glossary_key": "coretax",
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "coretax_col_0",
+              "fields": [
+                {
+                  "fieldname": "unit_ref",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Satuan Ref",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "CoreTax Unit Ref",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": true,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

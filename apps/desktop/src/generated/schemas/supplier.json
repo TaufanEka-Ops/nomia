@@ -1,0 +1,1938 @@
+{
+  "slug": "supplier",
+  "name": "Supplier",
+  "label_id": "Pemasok (Supplier)",
+  "module": "Buying",
+  "area_nav": "pembelian",
+  "kind": "document",
+  "autoname": {
+    "mode": "naming_series",
+    "pattern": "SUP-.YYYY.-",
+    "field": "naming_series",
+    "series_options": [
+      "SUP-.YYYY.-"
+    ]
+  },
+  "tree_parent_field": null,
+  "title_field": "supplier_name",
+  "search_fields": [
+    "supplier_group",
+    "alias"
+  ],
+  "summary_hint_id": "Master data pemasok bahan baku, barang dagang, atau jasa rekanan.",
+  "glossary_key": null,
+  "list_columns": [
+    {
+      "fieldname": "supplier_type",
+      "label_id": "Pemasok Tipe",
+      "fieldtype": "Select",
+      "glossary_key": null
+    },
+    {
+      "fieldname": "supplier_group",
+      "label_id": "Pemasok Kelompok",
+      "fieldtype": "Link",
+      "glossary_key": null
+    },
+    {
+      "fieldname": "default_currency",
+      "label_id": "Penagihan Mata Uang",
+      "fieldtype": "Link",
+      "glossary_key": null
+    }
+  ],
+  "standard_filters": [
+    {
+      "fieldname": "supplier_group",
+      "label_id": "Pemasok Kelompok",
+      "fieldtype": "Link",
+      "glossary_key": null
+    }
+  ],
+  "tabs": [
+    {
+      "id": "overview_tab",
+      "label_id": "Overview",
+      "depends_on": {
+        "op": "not",
+        "arg": {
+          "op": "truthy",
+          "target": {
+            "kind": "is_local"
+          }
+        }
+      },
+      "hidden": false,
+      "sections": [
+        {
+          "id": "sec_utama",
+          "label_id": "",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "col_0",
+              "fields": [
+                {
+                  "fieldname": "overview_html",
+                  "fieldtype": "HTML",
+                  "widget": "html_widget",
+                  "label_id": "Overview HTML",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "details_tab",
+      "label_id": "Rincian",
+      "depends_on": null,
+      "hidden": false,
+      "sections": [
+        {
+          "id": "sec_utama",
+          "label_id": "",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "col_0",
+              "fields": [
+                {
+                  "fieldname": "naming_series",
+                  "fieldtype": "Select",
+                  "widget": "select",
+                  "label_id": "Seri Penomoran",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [
+                      "SUP-.YYYY.-"
+                    ],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "supplier_name",
+                  "fieldtype": "Data",
+                  "widget": "text",
+                  "label_id": "Nama Pemasok",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": true,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "supplier_type",
+                  "fieldtype": "Select",
+                  "widget": "select",
+                  "label_id": "Pemasok Tipe",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [
+                      "Company",
+                      "Individual",
+                      "Partnership"
+                    ],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "Company",
+                  "reqd": true,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "alias",
+                  "fieldtype": "Data",
+                  "widget": "text",
+                  "label_id": "Alias",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": true,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "gender",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Gender",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Gender",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": {
+                    "op": "eq",
+                    "left": {
+                      "kind": "doc",
+                      "field": "supplier_type"
+                    },
+                    "right": {
+                      "kind": "lit",
+                      "value": "Individual"
+                    }
+                  },
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            },
+            {
+              "id": "column_break0_col_1",
+              "fields": [
+                {
+                  "fieldname": "supplier_group",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Pemasok Kelompok",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Supplier Group",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "country",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Negara",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Country",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "image",
+                  "fieldtype": "Attach Image",
+                  "widget": "attachment",
+                  "label_id": "Gambar",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": true,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "defaults_section",
+          "label_id": "Defaults",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "defaults_section_col_0",
+              "fields": [
+                {
+                  "fieldname": "default_currency",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Penagihan Mata Uang",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Currency",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "default_bank_account",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Perusahaan Bank Akun",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Bank Account",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            },
+            {
+              "id": "column_break_10_col_1",
+              "fields": [
+                {
+                  "fieldname": "default_price_list",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Harga Daftar",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Price List",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "payment_terms",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Pembayaran Syarat & Ketentuan Templat",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Payment Terms Template",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "contact_and_address_tab",
+      "label_id": "Alamat & Kontak",
+      "depends_on": null,
+      "hidden": false,
+      "sections": [
+        {
+          "id": "address_contacts",
+          "label_id": "Alamat dan Contacts",
+          "glossary_key": null,
+          "depends_on": {
+            "op": "not",
+            "arg": {
+              "op": "truthy",
+              "target": {
+                "kind": "is_local"
+              }
+            }
+          },
+          "hidden": false,
+          "columns": [
+            {
+              "id": "address_contacts_col_0",
+              "fields": [
+                {
+                  "fieldname": "address_html",
+                  "fieldtype": "HTML",
+                  "widget": "html_widget",
+                  "label_id": "Alamat HTML",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            },
+            {
+              "id": "column_break1_col_1",
+              "fields": [
+                {
+                  "fieldname": "contact_html",
+                  "fieldtype": "HTML",
+                  "widget": "html_widget",
+                  "label_id": "Kontak HTML",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "primary_address_and_contact_detail_section",
+          "label_id": "Primary Alamat dan Kontak",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": true,
+          "columns": [
+            {
+              "id": "primary_address_and_contact_detail_section_col_0",
+              "fields": [
+                {
+                  "fieldname": "supplier_primary_address",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Primary Alamat",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Address",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "primary_address",
+                  "fieldtype": "Text Editor",
+                  "widget": "rich_text",
+                  "label_id": "Primary Alamat Preview",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": true,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            },
+            {
+              "id": "column_break_mglr_col_1",
+              "fields": [
+                {
+                  "fieldname": "supplier_primary_contact",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Primary Kontak",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Contact",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "mobile_no",
+                  "fieldtype": "Read Only",
+                  "widget": "read_only",
+                  "label_id": "HP Nomor",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": true,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": {
+                    "source_field": "supplier_primary_contact",
+                    "target_field": "mobile_no",
+                    "if_empty": false
+                  },
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "email_id",
+                  "fieldtype": "Read Only",
+                  "widget": "read_only",
+                  "label_id": "Email ID",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": true,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": {
+                    "source_field": "supplier_primary_contact",
+                    "target_field": "email_id",
+                    "if_empty": false
+                  },
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "accounting_tab",
+      "label_id": "Accounting",
+      "depends_on": null,
+      "hidden": false,
+      "sections": [
+        {
+          "id": "default_accounts_section",
+          "label_id": "Default Akun",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "default_accounts_section_col_0",
+              "fields": [
+                {
+                  "fieldname": "accounts",
+                  "fieldtype": "Table",
+                  "widget": "editable_grid",
+                  "label_id": "Rincian Baris Akun",
+                  "glossary_key": "double_entry",
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": "Party Account"
+                  },
+                  "child_status": "deferred",
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "internal_supplier_section",
+          "label_id": "Internal Pemasok Rincian",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "internal_supplier_section_col_0",
+              "fields": [
+                {
+                  "fieldname": "is_internal_supplier",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Adalah Internal Pemasok",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "represents_company",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Represents Perusahaan",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Company",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": {
+                    "op": "truthy",
+                    "target": {
+                      "kind": "doc",
+                      "field": "is_internal_supplier"
+                    }
+                  },
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            },
+            {
+              "id": "column_break_16_col_1",
+              "fields": []
+            }
+          ]
+        },
+        {
+          "id": "section_break_pgad",
+          "label_id": "",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "section_break_pgad_col_0",
+              "fields": [
+                {
+                  "fieldname": "companies",
+                  "fieldtype": "Table",
+                  "widget": "editable_grid",
+                  "label_id": "Diizinkan Ke transact with",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": "Allowed To Transact With"
+                  },
+                  "child_status": "deferred",
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": {
+                    "op": "truthy",
+                    "target": {
+                      "kind": "doc",
+                      "field": "represents_company"
+                    }
+                  },
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tax_tab",
+      "label_id": "Pajak",
+      "depends_on": null,
+      "hidden": false,
+      "sections": [
+        {
+          "id": "taxation_section",
+          "label_id": "Pajak Identification",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "taxation_section_col_0",
+              "fields": [
+                {
+                  "fieldname": "tax_id",
+                  "fieldtype": "Data",
+                  "widget": "text",
+                  "label_id": "NPWP / NIK Pajak",
+                  "glossary_key": "coretax",
+                  "hint_awam": "Nomor Pokok Wajib Pajak 16 digit atau NIK untuk pelaporan CoreTax DJP.",
+                  "show_inline_helper": true,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "tax_category",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Pajak Kategori",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Tax Category",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            },
+            {
+              "id": "column_break_27_col_1",
+              "fields": [
+                {
+                  "fieldname": "tax_withholding_category",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Pajak PPh Potong/Pungut Kategori",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Tax Withholding Category",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "tax_withholding_group",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Pajak PPh Potong/Pungut Kelompok",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Tax Withholding Group",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "items_tab",
+      "label_id": "Daftar Barang",
+      "depends_on": {
+        "op": "not",
+        "arg": {
+          "op": "truthy",
+          "target": {
+            "kind": "is_local"
+          }
+        }
+      },
+      "hidden": false,
+      "sections": [
+        {
+          "id": "sec_utama",
+          "label_id": "",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "col_0",
+              "fields": [
+                {
+                  "fieldname": "frequently_bought_html",
+                  "fieldtype": "HTML",
+                  "widget": "html_widget",
+                  "label_id": "Frequently Bought HTML",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "party_specific_items_section",
+          "label_id": "",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "party_specific_items_section_col_0",
+              "fields": [
+                {
+                  "fieldname": "party_specific_items_html",
+                  "fieldtype": "HTML",
+                  "widget": "html_widget",
+                  "label_id": "Pihak Specific Daftar Barang HTML",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "settings_tab",
+      "label_id": "Pengaturan",
+      "depends_on": null,
+      "hidden": false,
+      "sections": [
+        {
+          "id": "company_restrictions_section",
+          "label_id": "Perusahaan Restrictions",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "company_restrictions_section_col_0",
+              "fields": [
+                {
+                  "fieldname": "restrict_to_companies",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Restrict Ke Companies",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "allowed_companies",
+                  "fieldtype": "Table MultiSelect",
+                  "widget": "multiselect_grid",
+                  "label_id": "Diizinkan Companies",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": "Company Restriction"
+                  },
+                  "child_status": "deferred",
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": {
+                    "op": "truthy",
+                    "target": {
+                      "kind": "doc",
+                      "field": "restrict_to_companies"
+                    }
+                  },
+                  "mandatory_depends_on": {
+                    "op": "truthy",
+                    "target": {
+                      "kind": "doc",
+                      "field": "restrict_to_companies"
+                    }
+                  },
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "invoice_settings_section",
+          "label_id": "",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "invoice_settings_section_col_0",
+              "fields": [
+                {
+                  "fieldname": "is_transporter",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Adalah Transporter",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "allow_purchase_invoice_creation_without_purchase_order",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Izinkan Pembelian Faktur creation without Pembelian Pesanan",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "allow_purchase_invoice_creation_without_purchase_receipt",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Izinkan Pembelian Faktur creation without Pembelian Penerimaan",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            },
+            {
+              "id": "column_break_54_col_1",
+              "fields": [
+                {
+                  "fieldname": "disabled",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Dinonaktifkan",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "is_frozen",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Adalah Frozen",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "block_supplier_section",
+          "label_id": "Block Pemasok",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "block_supplier_section_col_0",
+              "fields": [
+                {
+                  "fieldname": "on_hold",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Block Pemasok",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "hold_type",
+                  "fieldtype": "Select",
+                  "widget": "select",
+                  "label_id": "Hold Tipe",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [
+                      "All",
+                      "Invoices",
+                      "Payments"
+                    ],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "All",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": {
+                    "op": "truthy",
+                    "target": {
+                      "kind": "doc",
+                      "field": "on_hold"
+                    }
+                  },
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "release_date",
+                  "fieldtype": "Date",
+                  "widget": "date",
+                  "label_id": "Release Tanggal",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": {
+                    "op": "truthy",
+                    "target": {
+                      "kind": "doc",
+                      "field": "on_hold"
+                    }
+                  },
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "rfq_and_purchase_order_settings_section",
+          "label_id": "RFQ dan Pembelian Pesanan Pengaturan",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": true,
+          "columns": [
+            {
+              "id": "rfq_and_purchase_order_settings_section_col_0",
+              "fields": [
+                {
+                  "fieldname": "warn_rfqs",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Warn RFQs",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": true,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "prevent_rfqs",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Prevent RFQs",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": true,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            },
+            {
+              "id": "column_break_oxjw_col_1",
+              "fields": [
+                {
+                  "fieldname": "warn_pos",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Warn Kasir (POS)",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": true,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "prevent_pos",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Prevent Kasir (POS)",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": true,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "portal_users_tab",
+      "label_id": "Portal Users",
+      "depends_on": null,
+      "hidden": false,
+      "sections": [
+        {
+          "id": "sec_utama",
+          "label_id": "",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "col_0",
+              "fields": [
+                {
+                  "fieldname": "portal_users",
+                  "fieldtype": "Table",
+                  "widget": "editable_grid",
+                  "label_id": "Pemasok Portal Users",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": "Portal User"
+                  },
+                  "child_status": "deferred",
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "more_info_tab",
+      "label_id": "Lainnya Informasi",
+      "depends_on": null,
+      "hidden": false,
+      "sections": [
+        {
+          "id": "column_break2",
+          "label_id": "Lainnya Informasi",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "column_break2_col_0",
+              "fields": [
+                {
+                  "fieldname": "website",
+                  "fieldtype": "Data",
+                  "widget": "text",
+                  "label_id": "Website",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "language",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Cetak Bahasa",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Language",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            },
+            {
+              "id": "column_break_30_col_1",
+              "fields": [
+                {
+                  "fieldname": "supplier_details",
+                  "fieldtype": "Text",
+                  "widget": "textarea",
+                  "label_id": "Pemasok Rincian",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "section_break_jqla",
+          "label_id": "",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "section_break_jqla_col_0",
+              "fields": [
+                {
+                  "fieldname": "customer_numbers",
+                  "fieldtype": "Table",
+                  "widget": "editable_grid",
+                  "label_id": "Pelanggan Numbers",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": "Customer Number At Supplier"
+                  },
+                  "child_status": "deferred",
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard_tab",
+      "label_id": "Connections",
+      "depends_on": null,
+      "hidden": false,
+      "sections": []
+    }
+  ]
+}

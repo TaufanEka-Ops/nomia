@@ -1,0 +1,2599 @@
+{
+  "slug": "work_order",
+  "name": "Work Order",
+  "label_id": "Perintah Kerja Produksi",
+  "module": "Manufacturing",
+  "area_nav": "manufaktur",
+  "kind": "submittable",
+  "autoname": {
+    "mode": "naming_series",
+    "pattern": "MFG-WO-.YYYY.-",
+    "field": "naming_series",
+    "series_options": [
+      "MFG-WO-.YYYY.-"
+    ]
+  },
+  "tree_parent_field": null,
+  "title_field": "production_item",
+  "search_fields": [],
+  "summary_hint_id": "Surat perintah produksi di bengkel/pabrik yang memicu transfer bahan dan pencatatan HPP jadi.",
+  "glossary_key": "work_order",
+  "list_columns": [
+    {
+      "fieldname": "production_item",
+      "label_id": "Barang yang Diproduksi",
+      "fieldtype": "Link",
+      "glossary_key": "work_order"
+    },
+    {
+      "fieldname": "bom_no",
+      "label_id": "Nomor BOM",
+      "fieldtype": "Link",
+      "glossary_key": "bom"
+    },
+    {
+      "fieldname": "qty",
+      "label_id": "Jumlah (Qty)",
+      "fieldtype": "Float",
+      "glossary_key": null
+    }
+  ],
+  "standard_filters": [
+    {
+      "fieldname": "production_item",
+      "label_id": "Barang yang Diproduksi",
+      "fieldtype": "Link",
+      "glossary_key": "work_order"
+    }
+  ],
+  "tabs": [
+    {
+      "id": "item",
+      "label_id": "Produksi Barang",
+      "depends_on": null,
+      "hidden": false,
+      "sections": [
+        {
+          "id": "sec_utama",
+          "label_id": "",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "col_0",
+              "fields": [
+                {
+                  "fieldname": "company",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Perusahaan",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Company",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": true,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "naming_series",
+                  "fieldtype": "Select",
+                  "widget": "select",
+                  "label_id": "Seri Penomoran",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [
+                      "MFG-WO-.YYYY.-"
+                    ],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": true,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "production_item",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Barang yang Diproduksi",
+                  "glossary_key": "work_order",
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Item",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": true,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "bom_no",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Nomor BOM",
+                  "glossary_key": "bom",
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "BOM",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": true,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            },
+            {
+              "id": "column_break1_col_1",
+              "fields": [
+                {
+                  "fieldname": "qty",
+                  "fieldtype": "Float",
+                  "widget": "decimal",
+                  "label_id": "Jumlah (Qty)",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "1.0",
+                  "reqd": true,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "sales_order",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Penjualan Pesanan",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Sales Order",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": {
+                    "op": "not",
+                    "arg": {
+                      "op": "truthy",
+                      "target": {
+                        "kind": "doc",
+                        "field": "subcontracting_inward_order"
+                      }
+                    }
+                  },
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "reserve_stock",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Cadangkan Stok",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": {
+                    "op": "truthy",
+                    "target": {
+                      "kind": "doc",
+                      "field": "subcontracting_inward_order"
+                    }
+                  }
+                },
+                {
+                  "fieldname": "allow_alternative_item",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Izinkan Alternative Barang",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": {
+                    "op": "not",
+                    "arg": {
+                      "op": "truthy",
+                      "target": {
+                        "kind": "doc",
+                        "field": "subcontracting_inward_order"
+                      }
+                    }
+                  },
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "section_break_vrpa",
+          "label_id": "",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "section_break_vrpa_col_0",
+              "fields": [
+                {
+                  "fieldname": "produced_qty",
+                  "fieldtype": "Float",
+                  "widget": "decimal",
+                  "label_id": "Manufactured Jumlah",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": {
+                    "op": "eq",
+                    "left": {
+                      "kind": "docstatus"
+                    },
+                    "right": {
+                      "kind": "lit",
+                      "value": 1
+                    }
+                  },
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "process_loss_qty",
+                  "fieldtype": "Float",
+                  "widget": "decimal",
+                  "label_id": "Proses Susut/Rugi Jumlah",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": {
+                    "op": "truthy",
+                    "target": {
+                      "kind": "doc",
+                      "field": "process_loss_qty"
+                    }
+                  },
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "disassembled_qty",
+                  "fieldtype": "Float",
+                  "widget": "decimal",
+                  "label_id": "Disassembled Jumlah",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": {
+                    "op": "eq",
+                    "left": {
+                      "kind": "docstatus"
+                    },
+                    "right": {
+                      "kind": "lit",
+                      "value": 1
+                    }
+                  },
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            },
+            {
+              "id": "column_break_ezmq_col_1",
+              "fields": [
+                {
+                  "fieldname": "material_transferred_for_manufacturing",
+                  "fieldtype": "Float",
+                  "widget": "decimal",
+                  "label_id": "Material Transferred Untuk Manufacturing",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": {
+                    "op": "and",
+                    "args": [
+                      {
+                        "op": "eq",
+                        "left": {
+                          "kind": "docstatus"
+                        },
+                        "right": {
+                          "kind": "lit",
+                          "value": 1
+                        }
+                      },
+                      {
+                        "op": "eq",
+                        "left": {
+                          "kind": "doc",
+                          "field": "skip_transfer"
+                        },
+                        "right": {
+                          "kind": "lit",
+                          "value": 0
+                        }
+                      },
+                      {
+                        "op": "eq",
+                        "left": {
+                          "kind": "doc",
+                          "field": "track_semi_finished_goods"
+                        },
+                        "right": {
+                          "kind": "lit",
+                          "value": 0
+                        }
+                      }
+                    ]
+                  },
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "additional_transferred_qty",
+                  "fieldtype": "Float",
+                  "widget": "decimal",
+                  "label_id": "Additional Transferred Jumlah",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": {
+                    "op": "and",
+                    "args": [
+                      {
+                        "op": "eq",
+                        "left": {
+                          "kind": "docstatus"
+                        },
+                        "right": {
+                          "kind": "lit",
+                          "value": 1
+                        }
+                      },
+                      {
+                        "op": "eq",
+                        "left": {
+                          "kind": "doc",
+                          "field": "skip_transfer"
+                        },
+                        "right": {
+                          "kind": "lit",
+                          "value": 0
+                        }
+                      }
+                    ]
+                  },
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "max_producible_qty",
+                  "fieldtype": "Float",
+                  "widget": "decimal",
+                  "label_id": "Maks Producible Jumlah",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": true,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "warehouses",
+          "label_id": "Gudang",
+          "glossary_key": "warehouse",
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "warehouses_col_0",
+              "fields": [
+                {
+                  "fieldname": "wip_warehouse",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Gudang Barang Setengah Jadi (WIP)",
+                  "glossary_key": "wip",
+                  "hint_awam": "Tempat penyimpanan bahan yang sedang dalam proses produksi di pabrik.",
+                  "show_inline_helper": true,
+                  "options": {
+                    "link_target": "Warehouse",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": {
+                    "op": "not",
+                    "arg": {
+                      "op": "and",
+                      "args": [
+                        {
+                          "op": "truthy",
+                          "target": {
+                            "kind": "doc",
+                            "field": "skip_transfer"
+                          }
+                        },
+                        {
+                          "op": "truthy",
+                          "target": {
+                            "kind": "doc",
+                            "field": "subcontracting_inward_order"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "mandatory_depends_on": {
+                    "op": "or",
+                    "args": [
+                      {
+                        "op": "not",
+                        "arg": {
+                          "op": "truthy",
+                          "target": {
+                            "kind": "doc",
+                            "field": "skip_transfer"
+                          }
+                        }
+                      },
+                      {
+                        "op": "truthy",
+                        "target": {
+                          "kind": "doc",
+                          "field": "from_wip_warehouse"
+                        }
+                      }
+                    ]
+                  },
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "fg_warehouse",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Gudang Barang Jadi",
+                  "glossary_key": "warehouse",
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Warehouse",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": {
+                    "op": "truthy",
+                    "target": {
+                      "kind": "doc",
+                      "field": "subcontracting_inward_order"
+                    }
+                  }
+                },
+                {
+                  "fieldname": "scrap_warehouse",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Sisa/Scrap Gudang",
+                  "glossary_key": "warehouse",
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Warehouse",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            },
+            {
+              "id": "column_break_dqlq_col_1",
+              "fields": [
+                {
+                  "fieldname": "skip_transfer",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Lewati Material Transfer Ke WIP Gudang",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "from_wip_warehouse",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Backflush Bahan Baku Materials Dari Kerja Dalam Progress Gudang",
+                  "glossary_key": "wip",
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": {
+                    "op": "and",
+                    "args": [
+                      {
+                        "op": "truthy",
+                        "target": {
+                          "kind": "doc",
+                          "field": "skip_transfer"
+                        }
+                      },
+                      {
+                        "op": "not",
+                        "arg": {
+                          "op": "truthy",
+                          "target": {
+                            "kind": "doc",
+                            "field": "subcontracting_inward_order"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "operations_section",
+          "label_id": "Operasi",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "operations_section_col_0",
+              "fields": [
+                {
+                  "fieldname": "transfer_material_against",
+                  "fieldtype": "Select",
+                  "widget": "select",
+                  "label_id": "Transfer Material Terhadap",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [
+                      "Work Order",
+                      "Job Card"
+                    ],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": {
+                    "source_field": "bom_no",
+                    "target_field": "transfer_material_against",
+                    "if_empty": true
+                  },
+                  "depends_on": {
+                    "op": "and",
+                    "args": [
+                      {
+                        "op": "truthy",
+                        "target": {
+                          "kind": "len",
+                          "target": {
+                            "kind": "doc",
+                            "field": "operations"
+                          }
+                        }
+                      },
+                      {
+                        "op": "eq",
+                        "left": {
+                          "kind": "doc",
+                          "field": "track_semi_finished_goods"
+                        },
+                        "right": {
+                          "kind": "lit",
+                          "value": 0
+                        }
+                      }
+                    ]
+                  },
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "operations",
+                  "fieldtype": "Table",
+                  "widget": "editable_grid",
+                  "label_id": "Tahap Operasi Produksi",
+                  "glossary_key": "routing",
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": "Work Order Operation"
+                  },
+                  "child_status": "deferred",
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "section_break_ndpq",
+          "label_id": "Wajib Daftar Barang",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "section_break_ndpq_col_0",
+              "fields": [
+                {
+                  "fieldname": "use_multi_level_bom",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Gunakan Multi Level BOM",
+                  "glossary_key": "bom",
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "1",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": {
+                    "op": "truthy",
+                    "target": {
+                      "kind": "doc",
+                      "field": "subcontracting_inward_order"
+                    }
+                  }
+                },
+                {
+                  "fieldname": "source_warehouse",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Gudang Asal",
+                  "glossary_key": "warehouse",
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Warehouse",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": {
+                    "op": "truthy",
+                    "target": {
+                      "kind": "doc",
+                      "field": "subcontracting_inward_order"
+                    }
+                  }
+                },
+                {
+                  "fieldname": "required_items",
+                  "fieldtype": "Table",
+                  "widget": "editable_grid",
+                  "label_id": "Wajib Daftar Barang",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": "Work Order Item"
+                  },
+                  "child_status": "deferred",
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "work_order_configuration",
+      "label_id": "Scheduling & Costing",
+      "depends_on": null,
+      "hidden": false,
+      "sections": [
+        {
+          "id": "time",
+          "label_id": "Waktu",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "time_col_0",
+              "fields": [
+                {
+                  "fieldname": "planned_start_date",
+                  "fieldtype": "Datetime",
+                  "widget": "datetime",
+                  "label_id": "Direncanakan Mulai Tanggal",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "now",
+                  "reqd": true,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": true,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "planned_end_date",
+                  "fieldtype": "Datetime",
+                  "widget": "datetime",
+                  "label_id": "Direncanakan Akhir Tanggal",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": true,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": {
+                    "op": "and",
+                    "args": [
+                      {
+                        "op": "truthy",
+                        "target": {
+                          "kind": "doc",
+                          "field": "operations"
+                        }
+                      },
+                      {
+                        "op": "gt",
+                        "left": {
+                          "kind": "len",
+                          "target": {
+                            "kind": "doc",
+                            "field": "operations"
+                          }
+                        },
+                        "right": {
+                          "kind": "lit",
+                          "value": 0
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "fieldname": "expected_delivery_date",
+                  "fieldtype": "Date",
+                  "widget": "date",
+                  "label_id": "Expected Pengiriman Tanggal",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": true,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            },
+            {
+              "id": "column_break_13_col_1",
+              "fields": [
+                {
+                  "fieldname": "actual_start_date",
+                  "fieldtype": "Datetime",
+                  "widget": "datetime",
+                  "label_id": "Actual Mulai Tanggal",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": true,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": {
+                    "op": "and",
+                    "args": [
+                      {
+                        "op": "truthy",
+                        "target": {
+                          "kind": "doc",
+                          "field": "operations"
+                        }
+                      },
+                      {
+                        "op": "gt",
+                        "left": {
+                          "kind": "len",
+                          "target": {
+                            "kind": "doc",
+                            "field": "operations"
+                          }
+                        },
+                        "right": {
+                          "kind": "lit",
+                          "value": 0
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "fieldname": "actual_end_date",
+                  "fieldtype": "Datetime",
+                  "widget": "datetime",
+                  "label_id": "Actual Akhir Tanggal",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": true,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": {
+                    "op": "and",
+                    "args": [
+                      {
+                        "op": "truthy",
+                        "target": {
+                          "kind": "doc",
+                          "field": "operations"
+                        }
+                      },
+                      {
+                        "op": "gt",
+                        "left": {
+                          "kind": "len",
+                          "target": {
+                            "kind": "doc",
+                            "field": "operations"
+                          }
+                        },
+                        "right": {
+                          "kind": "lit",
+                          "value": 0
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "fieldname": "lead_time",
+                  "fieldtype": "Float",
+                  "widget": "decimal",
+                  "label_id": "Prospek Waktu",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "section_break_22",
+          "label_id": "Operasi Biaya",
+          "glossary_key": null,
+          "depends_on": {
+            "op": "truthy",
+            "target": {
+              "kind": "doc",
+              "field": "operations"
+            }
+          },
+          "hidden": false,
+          "columns": [
+            {
+              "id": "section_break_22_col_0",
+              "fields": [
+                {
+                  "fieldname": "planned_operating_cost",
+                  "fieldtype": "Currency",
+                  "widget": "currency",
+                  "label_id": "Direncanakan Operasional Biaya",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "actual_operating_cost",
+                  "fieldtype": "Currency",
+                  "widget": "currency",
+                  "label_id": "Actual Operasional Biaya",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "additional_operating_cost",
+                  "fieldtype": "Currency",
+                  "widget": "currency",
+                  "label_id": "Additional Operasional Biaya",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            },
+            {
+              "id": "column_break_24_col_1",
+              "fields": [
+                {
+                  "fieldname": "corrective_operation_cost",
+                  "fieldtype": "Currency",
+                  "widget": "currency",
+                  "label_id": "Corrective Operasi Biaya",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": true,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "total_operating_cost",
+                  "fieldtype": "Currency",
+                  "widget": "currency",
+                  "label_id": "Total Operasional Biaya",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "job_card_tab",
+      "label_id": "Kerja Cards",
+      "depends_on": null,
+      "hidden": false,
+      "sections": [
+        {
+          "id": "sec_utama",
+          "label_id": "",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "col_0",
+              "fields": [
+                {
+                  "fieldname": "job_card_list_html",
+                  "fieldtype": "HTML",
+                  "widget": "html_widget",
+                  "label_id": "Kerja Cards",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "material_request_tab",
+      "label_id": "Material Requests",
+      "depends_on": null,
+      "hidden": false,
+      "sections": [
+        {
+          "id": "sec_utama",
+          "label_id": "",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "col_0",
+              "fields": [
+                {
+                  "fieldname": "material_request_list_html",
+                  "fieldtype": "HTML",
+                  "widget": "html_widget",
+                  "label_id": "Material Requests",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "stock_entry_tab",
+      "label_id": "Stok Entries",
+      "depends_on": null,
+      "hidden": false,
+      "sections": [
+        {
+          "id": "sec_utama",
+          "label_id": "",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "col_0",
+              "fields": [
+                {
+                  "fieldname": "stock_entry_list_html",
+                  "fieldtype": "HTML",
+                  "widget": "html_widget",
+                  "label_id": "Stok Entries",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "more_info",
+      "label_id": "Lainnya Informasi",
+      "depends_on": null,
+      "hidden": false,
+      "sections": [
+        {
+          "id": "production_item_info_section",
+          "label_id": "Produksi Barang Informasi",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "production_item_info_section_col_0",
+              "fields": [
+                {
+                  "fieldname": "image",
+                  "fieldtype": "Attach Image",
+                  "widget": "attachment",
+                  "label_id": "Gambar",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": true,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": {
+                    "source_field": "production_item",
+                    "target_field": "image",
+                    "if_empty": false
+                  },
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "item_name",
+                  "fieldtype": "Data",
+                  "widget": "text",
+                  "label_id": "Nama Barang",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": {
+                    "source_field": "production_item",
+                    "target_field": "item_name",
+                    "if_empty": true
+                  },
+                  "depends_on": {
+                    "op": "truthy",
+                    "target": {
+                      "kind": "doc",
+                      "field": "production_item"
+                    }
+                  },
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "stock_uom",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Satuan Dasar Stok",
+                  "glossary_key": "uom",
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "UOM",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": {
+                    "source_field": "production_item",
+                    "target_field": "stock_uom",
+                    "if_empty": true
+                  },
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            },
+            {
+              "id": "column_break2_col_1",
+              "fields": [
+                {
+                  "fieldname": "description",
+                  "fieldtype": "Small Text",
+                  "widget": "textarea",
+                  "label_id": "Barang Keterangan",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "serial_no_and_batch_for_finished_good_section",
+          "label_id": "Finished Good Nomor Seri Batch",
+          "glossary_key": null,
+          "depends_on": {
+            "op": "and",
+            "args": [
+              {
+                "op": "not",
+                "arg": {
+                  "op": "truthy",
+                  "target": {
+                    "kind": "is_local"
+                  }
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "kind": "doc",
+                  "field": "track_semi_finished_goods"
+                },
+                "right": {
+                  "kind": "lit",
+                  "value": 0
+                }
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": {
+                      "kind": "doc",
+                      "field": "has_serial_no"
+                    },
+                    "right": {
+                      "kind": "lit",
+                      "value": 1
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "left": {
+                      "kind": "doc",
+                      "field": "has_batch_no"
+                    },
+                    "right": {
+                      "kind": "lit",
+                      "value": 1
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "hidden": false,
+          "columns": [
+            {
+              "id": "serial_no_and_batch_for_finished_good_section_col_0",
+              "fields": [
+                {
+                  "fieldname": "has_serial_no",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Memiliki Nomor Seri Nomor",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": {
+                    "source_field": "production_item",
+                    "target_field": "has_serial_no",
+                    "if_empty": false
+                  },
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "has_batch_no",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Memiliki Batch Nomor",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": {
+                    "source_field": "production_item",
+                    "target_field": "has_batch_no",
+                    "if_empty": false
+                  },
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            },
+            {
+              "id": "column_break_18_col_1",
+              "fields": [
+                {
+                  "fieldname": "batch_size",
+                  "fieldtype": "Float",
+                  "widget": "decimal",
+                  "label_id": "Batch Size",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": {
+                    "op": "truthy",
+                    "target": {
+                      "kind": "doc",
+                      "field": "has_batch_no"
+                    }
+                  },
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "additional_costs_section",
+          "label_id": "",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "additional_costs_section_col_0",
+              "fields": [
+                {
+                  "fieldname": "non_stock_items",
+                  "fieldtype": "Table",
+                  "widget": "editable_grid",
+                  "label_id": "Additional Costs as Per BOM",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": "Work Order Additional Item"
+                  },
+                  "child_status": "deferred",
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": true,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "secondary_items_section",
+          "label_id": "",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "secondary_items_section_col_0",
+              "fields": [
+                {
+                  "fieldname": "secondary_items",
+                  "fieldtype": "Table",
+                  "widget": "editable_grid",
+                  "label_id": "Secondary Daftar Barang as Per BOM",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": "Work Order Additional Item"
+                  },
+                  "child_status": "deferred",
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": true,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "reference_section",
+          "label_id": "Referensi",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "reference_section_col_0",
+              "fields": [
+                {
+                  "fieldname": "update_consumed_material_cost_in_project",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Perbarui Consumed Material Biaya Dalam Proyek",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "1",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "project",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Proyek",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Project",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": false,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "subcontracting_inward_order",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Maklon Inward Pesanan",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Subcontracting Inward Order",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": {
+                    "op": "truthy",
+                    "target": {
+                      "kind": "doc",
+                      "field": "subcontracting_inward_order"
+                    }
+                  },
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "production_plan",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Produksi Rencana",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Production Plan",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "mps",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "MPS",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Master Production Schedule",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "material_request",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Material Permintaan",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Material Request",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": {
+                    "op": "not",
+                    "arg": {
+                      "op": "truthy",
+                      "target": {
+                        "kind": "doc",
+                        "field": "subcontracting_inward_order"
+                      }
+                    }
+                  },
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            },
+            {
+              "id": "column_break_xbhk_col_1",
+              "fields": [
+                {
+                  "fieldname": "material_request_item",
+                  "fieldtype": "Data",
+                  "widget": "text",
+                  "label_id": "Material Permintaan Barang",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": true,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "subcontracting_inward_order_item",
+                  "fieldtype": "Data",
+                  "widget": "text",
+                  "label_id": "Maklon Inward Pesanan Barang",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": true,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "sales_order_item",
+                  "fieldtype": "Data",
+                  "widget": "text",
+                  "label_id": "Penjualan Pesanan Barang",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": true,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "production_plan_sub_assembly_item",
+                  "fieldtype": "Data",
+                  "widget": "text",
+                  "label_id": "Produksi Rencana Sub Assembly Barang",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": true,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "production_plan_item",
+                  "fieldtype": "Data",
+                  "widget": "text",
+                  "label_id": "Produksi Rencana Barang",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "product_bundle_item",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Produk Bundle Barang",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Item",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "section_break_ynih",
+          "label_id": "",
+          "glossary_key": null,
+          "depends_on": null,
+          "hidden": false,
+          "columns": [
+            {
+              "id": "section_break_ynih_col_0",
+              "fields": [
+                {
+                  "fieldname": "status",
+                  "fieldtype": "Select",
+                  "widget": "select",
+                  "label_id": "Status Dokumen",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [
+                      "Draft",
+                      "Submitted",
+                      "Not Started",
+                      "In Process",
+                      "Stock Reserved",
+                      "Stock Partially Reserved",
+                      "Completed",
+                      "Stopped",
+                      "Closed",
+                      "Cancelled"
+                    ],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "Draft",
+                  "reqd": true,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": {
+                    "op": "not",
+                    "arg": {
+                      "op": "truthy",
+                      "target": {
+                        "kind": "is_local"
+                      }
+                    }
+                  },
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                },
+                {
+                  "fieldname": "track_semi_finished_goods",
+                  "fieldtype": "Check",
+                  "widget": "checkbox",
+                  "label_id": "Produce Barang Per Operasi",
+                  "glossary_key": null,
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": null,
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": "0",
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": true,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": {
+                    "source_field": "bom_no",
+                    "target_field": "track_semi_finished_goods",
+                    "if_empty": false
+                  },
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            },
+            {
+              "id": "column_break_cvuw_col_1",
+              "fields": [
+                {
+                  "fieldname": "amended_from",
+                  "fieldtype": "Link",
+                  "widget": "link",
+                  "label_id": "Revisi Dari Dokumen",
+                  "glossary_key": "submit_cancel_amend",
+                  "hint_awam": null,
+                  "show_inline_helper": false,
+                  "options": {
+                    "link_target": "Work Order",
+                    "dynamic_link_pointer": null,
+                    "select_options": [],
+                    "child_doctype": null
+                  },
+                  "child_status": null,
+                  "child_schema_slug": null,
+                  "default_value": null,
+                  "reqd": false,
+                  "unique": false,
+                  "read_only": true,
+                  "hidden": false,
+                  "allow_on_submit": false,
+                  "is_virtual": false,
+                  "is_custom_overlay": false,
+                  "fetch_from": null,
+                  "depends_on": null,
+                  "mandatory_depends_on": null,
+                  "read_only_depends_on": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "connections_tab",
+      "label_id": "Connections",
+      "depends_on": null,
+      "hidden": false,
+      "sections": []
+    }
+  ]
+}
