@@ -4,6 +4,34 @@ Seluruh perubahan dicatat secara kronologis sesuai gerbang validasi (*Phase Gate
 
 ---
 
+## `[v0.2.0-phase-1]` — 2026-12-03 (Fase 1: Platform Core, Admin Server RBAC, Ekspansi 826 DocType, & AI Agent Zero-Trust)
+
+### Ditambahkan
+- **Domain Modeling & ADR**:
+  - [`GLOSSARY.md`](./GLOSSARY.md) serta 3 ADR baru: [`0001-separate-auth-account-and-hybrid-rls.md`](./docs/adr/0001-separate-auth-account-and-hybrid-rls.md), [`0002-dual-ed25519-confirmation-challenge.md`](./docs/adr/0002-dual-ed25519-confirmation-challenge.md), dan [`0003-rust-tauri-agent-loop-and-server-driven-schemas.md`](./docs/adr/0003-rust-tauri-agent-loop-and-server-driven-schemas.md).
+  - Sinkronisasi [`docs/04-Keamanan-Hierarki-Akun-dan-RBAC.md`](./docs/04-Keamanan-Hierarki-Akun-dan-RBAC.md) untuk kontrak penuh Tier 0 `Admin Server`.
+- **1A — Platform Keamanan & Konsol `Admin Server` (Tier 0)**:
+  - `crates/countimo-rbac`: `AuthService` (`Argon2id` + `Ed25519` JWT 15m + rotating Refresh Token dengan deteksi reuse + *Device Binding* Ed25519), `SessionGate` (`DashMap` instant revocation), `PolicyGate` (5-Tier, `52` Role, `5` Role Profile, `1.514` DocPerm aktif + `9` Custom DocPerm, Module Profile, Authorization Rule), Hybrid PG Native RLS (`countimo_app` di `137` tabel ber-`company` + `doc_company` serta `RlsCompiler` berparameter `QueryBuilder::push_bind`), dan `security_audit_log` (`INSERT`-only).
+  - Bootstrap loopback + TOTP/recovery codes untuk `Admin Server` Tier 0 pertama, Konsol `Admin Server` di desktop, backup/restore PostgreSQL nyata dengan checksum SHA-256 (`HostPgCliBackend` & `ContainerPgCliBackend`), serta wizard profil koneksi LAN/Tunnel.
+- **1B — Ekspansi Metadata Clean-Room (`50 → 826` DocType) & Shell Penuh**:
+  - Spesifikasi & generator diperluas ke `826` DocType aktif (`14.145` field: `760` tabel fisik + `62` Single + `4` Virtual) dengan `34` berkas migrasi PostgreSQL deterministik (`0001..0003`, `0010..0040_mod_*.sql`).
+  - Mesin Nested-Set Tree (`14` Tree, `pg_advisory_xact_lock`), Server-Authoritative `fetch_from` (`406` aktif / `415` total) + `/api/v1/meta/resolve-fetch`, Server-Driven Boot (`/api/v1/boot`), Lazy Schema (`/api/v1/meta/doctypes/{slug}` dengan ETag 304, proyeksi `permlevel`, dan merge `Custom Field`/`Property Setter`), serta `24` Sidebar aktif & `26` Workspace aktif tersaring izin akun.
+  - Jalur spike `/api/v0/docs/*` dan 50 JSON skema statis Fase 0 dihapus setelah migrasi penuh ke skema server-driven.
+- **1C — AI Agent Per-Desktop Zero-Trust & Sandboxed In-App Computer Use**:
+  - `crates/countimo-agent-core` tertanam di `apps/desktop/src-tauri` dengan penyimpanan API key LLM & Device Keypair di OS Keyring.
+  - Katalog `25` Flow Tools (`8` Dual-Ed25519 Signed Confirmation Token dengan RFC 8785 `payload_hash`, TTL 120s, single-use, + TOTP/Argon2id PIN threshold), `8` primitif `UiAction` *Sandboxed In-App Computer Use* (redaksi `Password` -> `"[REDACTED]"`), `UntrustedDataFence` per-sesi + taint warning, `24` ekstraktor lampiran (termasuk `calamine 0.39`), `DomainProvider` seam untuk `5` tool Fase 2/3, SSRF guard pada `web_fetch`, audit `Flow Run`, & Kill-Switch `Admin Server`.
+
+### Verifikasi Gate 1
+- Clean-Room `ADR-008`: `git ls-files erpnext-harvest/ | wc -l` = `0`; `cargo deny --offline --target x86_64-unknown-linux-gnu check licenses` (workspace & `apps/desktop/src-tauri`) = `licenses ok`.
+- `countimo-codegen check`: `826/826 DocType up-to-date, 0 drift, 0 errors`.
+- `cargo clippy --workspace --all-targets --offline -- -D warnings`: `0` warning/error.
+- Live PostgreSQL 16 (`cargo test --offline --workspace`): `65 passed, 0 failed` (mencakup `TC-SEC-01/02`, `pg_dump`/`pg_restore` nyata, Nested-Set Tree & `fetch_from`, serta `TC-AI-01..04`).
+- Tauri Desktop Rust (`apps/desktop/src-tauri`): `2 passed, 0 failed`.
+- Desktop React/TS (`typecheck`, `vitest`, `vite build`): `6 files / 21 tests passed` (`0` warning `act`), `vite build` sukses (`2029 modules`).
+- Audit Independen Teamwork: `Evaluator_r2 APPROVE`, `auditor_phase1_r2 CLEAN`, `VICTORY CONFIRMED`.
+
+---
+
 ## `[v0.1.0-phase-0]` — 2026-12-02 (Fase 0: Fondasi Monorepo & Spike Generator 50 DocType)
 
 ### Ditambahkan

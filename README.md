@@ -6,40 +6,48 @@
 
 ---
 
-## Arsitektur Monorepo (Status: Fase 0 Gate Passed — `v0.1.0-phase-0`)
+## Arsitektur Monorepo (Status: Fase 1 Gate Passed — `v0.2.0-phase-1`)
 
 ```text
 countimo/
-├── docs/                           # 12 dokumen SDLC + indeks (README.md, docs/01..12)
-├── specs/                          # Spesifikasi Clean-Room JSON (50 DocType Spike + 71 glosarium ID)
-├── migrations/                     # Migrasi PostgreSQL 16 deterministik dari countimo-codegen
+├── GLOSSARY.md                     # Kamus domain & terminologi terkunci
+├── docs/                           # 12 dokumen SDLC + docs/adr/0001..0003
+├── specs/                          # 826 DocType aktif + index.json, rbac/ (52 Role, 5 Role Profile, Custom DocPerm, Tier Presets), navigation/ (24 Sidebar, 26 Workspace), i18n/ (71 glosarium ID)
+├── migrations/                     # 34 migrasi PostgreSQL 16 deterministik (0001..0003 + 0010..0040_mod_*.sql)
 ├── crates/
 │   ├── countimo-types/             # Money/Quantity/Percent (rust_decimal), DocStatus, DoctypeSlug
 │   ├── countimo-metadata/          # 41 FieldType, SafeExpr AST (tanpa eval()), MetadataRegistry
-│   ├── countimo-codegen/           # Generator deterministik -> DDL PostgreSQL, manifest Rust, UI Schema JSON
-│   └── countimo-server/            # Self-hosted server Axum + SQLx PostgreSQL 16 (Spike Mode Fase 0)
+│   ├── countimo-rbac/              # Auth Argon2id/Ed25519 JWT/Device Binding, SessionGate, PolicyGate 5-Tier/52 Role, Hybrid PG RLS
+│   ├── countimo-agent-core/        # Orchestrator LLM per-desktop, 25 Flow Tools, UntrustedDataFence, 24 ekstraktor, Sandboxed UiBridge
+│   ├── countimo-codegen/           # Generator deterministik -> DDL PostgreSQL, manifest Rust, skema UI
+│   └── countimo-server/            # Server Axum + SQLx PG16 (Admin Server Tier 0, Nested-Set Tree, fetch_from, AI Zero-Trust Gate)
 └── apps/
-    └── desktop/                    # Tauri v2 + React 19 + Vite + Tailwind v4 + TanStack Table + Framer Motion
+    └── desktop/                    # Tauri v2 + OS Keyring + Rust countimo-agent-core bridge + React 19 Botanical Sage (Auth/Bootstrap, Admin Server Console, AI Computer Use)
 ```
 
 Untuk peta lengkap arsitektur, roadmap Fase 0–4, dan sistem desain visual, lihat [docs/README.md](./docs/README.md).
 
 ---
 
-## Menjalankan Lingkungan Pengembangan (Fase 0)
+## Menjalankan Lingkungan Pengembangan (Fase 1)
 
 1. **Nyalakan PostgreSQL 16 lokal (Podman)**:
    ```bash
    podman compose -f compose.dev.yaml up -d
    ```
-2. **Validasi & jalankan tes Rust**:
+2. **Validasi Clean-Room, generator skema, lisensi, & tes penuh**:
    ```bash
    cargo run --offline -p countimo-codegen -- --specs-dir specs --out-root . check
-   DATABASE_URL=postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev cargo test --workspace
+   cargo deny --offline --target x86_64-unknown-linux-gnu check licenses
+   DATABASE_URL=postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev cargo test --offline --workspace
+   cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline
+   npm --prefix apps/desktop run typecheck && npm --prefix apps/desktop run test && npm --prefix apps/desktop run build
    ```
-3. **Jalankan server & desktop client**:
+3. **Jalankan server, bootstrap Tier 0 (inisialisasi pertama), & desktop client**:
    ```bash
    # Terminal 1 — Countimo Server (127.0.0.1:8443)
+   # Saat setup pertama pada loopback, gunakan wizard Bootstrap Tier 0 atau jalankan:
+   # DATABASE_URL=postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev cargo run -p countimo-server -- bootstrap
    DATABASE_URL=postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev cargo run -p countimo-server
 
    # Terminal 2 — Frontend / Desktop Vite (http://localhost:1420)
