@@ -1,0 +1,176 @@
+@import "tailwindcss";
+@import "@fontsource/montserrat/400.css";
+@import "@fontsource/montserrat/500.css";
+@import "@fontsource/montserrat/600.css";
+@import "@fontsource/montserrat/700.css";
+
+:root,
+[data-theme="light"] {
+  --bg-canvas: linear-gradient(90deg, #d8ebe4 0%, #f6f0e4 100%);
+  --bg-surface: #ffffff;
+  --bg-subtle: #f7f7f3;
+  --bg-muted: #f1f1ee;
+  --border-hairline: #efefe8;
+  --border-default: #ecece6;
+  --border-strong: #c9cfc9;
+
+  --nav-rail-bg: #141715;
+  --nav-rail-active: #2a2f2b;
+  --nav-rail-icon: #9ba39c;
+  --nav-rail-icon-active: #ffffff;
+  --nav-rail-label: #d7e2d9;
+
+  --nav-segtrack-bg: #262b26;
+  --nav-seg-active-bg: #ffffff;
+  --nav-seg-active-fg: #141715;
+
+  --doc-chip-bg: #f6efd9;
+  --doc-chip-fg: #6b5520;
+  --doc-chip-x: #8a6d1f;
+
+  --text-primary: #141715;
+  --text-secondary: #6b6b66;
+  --text-muted: #8b8b84;
+
+  --cta-primary-bg: #141715;
+  --cta-primary-fg: #ffffff;
+
+  --accent-emerald: #087050;
+  --accent-emerald-soft: #e9f2ec;
+  --status-warn: #8a6d1f;
+  --status-warn-soft: #fbf3de;
+  --status-danger: #c03830;
+  --status-danger-soft: #f9e9e7;
+  --status-info: #5b8def;
+  --status-info-soft: #e8eefb;
+  --backdrop-modal: rgba(8, 8, 8, 0.58);
+
+  --shadow-card: 0px 4px 14px rgba(20, 23, 21, 0.07);
+  --shadow-popover: 0px 4px 14px rgba(0, 0, 0, 0.1);
+  --shadow-modal: 0px 8px 24px rgba(0, 0, 0, 0.12);
+
+  --fs-h1: 24px;
+  --fs-kpi: 22px;
+  --fs-h2: 15px;
+  --fs-body: 13px;
+  --fs-tab: 12px;
+  --fs-th: 10.5px;
+  --fs-hint: 11.5px;
+  --fs-chip: 11px;
+  --fs-rail: 9.5px;
+}
+
+[data-theme="dark"] {
+  --bg-canvas: linear-gradient(90deg, #101412 0%, #161816 100%);
+  --bg-surface: #1a1e1c;
+  --bg-subtle: #222724;
+  --bg-muted: #272c29;
+  --border-hairline: #2b312d;
+  --border-default: #313833;
+  --border-strong: #465049;
+
+  --nav-rail-bg: #0e110f;
+  --nav-rail-active: #25332b;
+  --nav-rail-icon: #879189;
+  --nav-rail-icon-active: #ffffff;
+  --nav-rail-label: #d7e2d9;
+
+  --nav-segtrack-bg: #1f2521;
+  --nav-seg-active-bg: #087050;
+  --nav-seg-active-fg: #ffffff;
+
+  --doc-chip-bg: #2e2818;
+  --doc-chip-fg: #f0cb6b;
+  --doc-chip-x: #d6a93b;
+
+  --text-primary: #edf2ee;
+  --text-secondary: #b2b9b4;
+  --text-muted: #879189;
+
+  --cta-primary-bg: #087050;
+  --cta-primary-fg: #ffffff;
+
+  --accent-emerald: #2fb383;
+  --accent-emerald-soft: #133326;
+  --status-warn: #f0bc4a;
+  --status-warn-soft: #332914;
+  --status-danger: #e86860;
+  --status-danger-soft: #381918;
+  --status-info: #7aa5f8;
+  --status-info-soft: #18243b;
+  --backdrop-modal: rgba(4, 5, 4, 0.72);
+
+  --shadow-card: 0px 4px 14px rgba(0, 0, 0, 0.24);
+  --shadow-popover: 0px 4px 14px rgba(0, 0, 0, 0.3);
+  --shadow-modal: 0px 8px 24px rgba(0, 0, 0, 0.42);
+}
+
+[data-density="compact"] {
+  --fs-h1: 22px;
+  --fs-kpi: 20px;
+  --fs-h2: 14px;
+  --fs-body: 12px;
+  --fs-tab: 11px;
+  --fs-th: 10px;
+  --fs-hint: 11px;
+  --fs-chip: 10px;
+  --fs-rail: 9px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  font-family: "Montserrat", "Inter", system-ui, -apple-system, sans-serif;
+  font-size: var(--fs-body);
+  color: var(--text-primary);
+  background: var(--bg-canvas);
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.countimo-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: 16px;
+  box-shadow: var(--shadow-card);
+}
+
+.countimo-btn-primary {
+  background-color: var(--cta-primary-bg);
+  color: var(--cta-primary-fg);
+  border-radius: 999px;
+  font-size: var(--fs-tab);
+  font-weight: 500;
+  transition: transform 120ms ease-out, opacity 120ms ease-out;
+}
+
+.countimo-btn-primary:active {
+  transform: scale(0.98);
+}
+
+[data-reduce-motion="true"] *,
+[data-reduce-motion="true"] *::before,
+[data-reduce-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

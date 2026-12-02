@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Kemampuan dasar jendela utama Countimo (terisolasi tanpa akses shell/fs acak)","local":true,"windows":["main"],"permissions":["core:default"]}}
