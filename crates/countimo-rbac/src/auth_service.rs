@@ -914,6 +914,14 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
     }
 
     pub fn verify_access_token(&self, token: &str) -> Result<AuthPrincipal, RbacError> {
+        self.verify_access_token_with_generation(token)
+            .map(|(principal, _)| principal)
+    }
+
+    pub fn verify_access_token_with_generation(
+        &self,
+        token: &str,
+    ) -> Result<(AuthPrincipal, u64), RbacError> {
         let mut parts = token.trim().split('.');
         let header_b64 = parts
             .next()
@@ -970,18 +978,21 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
             }
         }
 
-        Ok(AuthPrincipal {
-            auth_account_id: claims.sub,
-            user_id: claims.user_id,
-            username: claims.username,
-            tier: claims.tier,
-            device_id: claims.device_id,
-            session_id: claims.session_id,
-            roles: claims.roles,
-            module_profile: claims.module_profile,
-            allowed_companies: claims.allowed_companies,
-            ai_policy: claims.ai_policy,
-        })
+        Ok((
+            AuthPrincipal {
+                auth_account_id: claims.sub,
+                user_id: claims.user_id,
+                username: claims.username,
+                tier: claims.tier,
+                device_id: claims.device_id,
+                session_id: claims.session_id,
+                roles: claims.roles,
+                module_profile: claims.module_profile,
+                allowed_companies: claims.allowed_companies,
+                ai_policy: claims.ai_policy,
+            },
+            claims.generation,
+        ))
     }
 
     async fn issue_tokens(

@@ -29,6 +29,9 @@ pub enum ServerError {
     #[error("kesalahan basis data: {0}")]
     Database(#[from] sqlx::Error),
 
+    #[error("kapabilitas tidak tersedia di server: {0}")]
+    NotImplemented(String),
+
     #[error("kesalahan internal: {0}")]
     Internal(String),
 }
@@ -77,6 +80,7 @@ impl IntoResponse for ServerError {
                 (StatusCode::CONFLICT, "DUPLICATE_KEY")
             }
             Self::Database(_) => (StatusCode::INTERNAL_SERVER_ERROR, "DATABASE_ERROR"),
+            Self::NotImplemented(_) => (StatusCode::NOT_IMPLEMENTED, "NOT_IMPLEMENTED"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"),
         };
         let body = Json(json!({

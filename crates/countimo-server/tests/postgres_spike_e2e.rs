@@ -5,6 +5,7 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use countimo_metadata::MetadataRegistry;
+use countimo_types::{AiAccountPolicy, AuthPrincipal, UserTier};
 use http_body_util::BodyExt;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -33,20 +34,48 @@ async fn setup_app() -> (PgPool, axum::Router) {
     (pool, app)
 }
 
+fn test_tier0_principal() -> AuthPrincipal {
+    AuthPrincipal {
+        auth_account_id: "spike-test-t0".to_owned(),
+        user_id: "Administrator".to_owned(),
+        username: "Administrator".to_owned(),
+        tier: UserTier::Tier0AdminServer,
+        device_id: "spike-dev".to_owned(),
+        session_id: "spike-sess".to_owned(),
+        roles: vec!["Administrator".to_owned(), "System Manager".to_owned()],
+        module_profile: None,
+        allowed_companies: Vec::new(),
+        ai_policy: AiAccountPolicy::default(),
+    }
+}
+
 async fn send_json(
     app: &axum::Router,
     method: Method,
     uri: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
+    send_json_with_principal(app, method, uri, body, Some(test_tier0_principal())).await
+}
+
+async fn send_json_with_principal(
+    app: &axum::Router,
+    method: Method,
+    uri: &str,
+    body: Option<Value>,
+    principal: Option<AuthPrincipal>,
+) -> (StatusCode, Value) {
     let req_builder = Request::builder()
         .method(method)
         .uri(uri)
         .header("content-type", "application/json");
-    let req = match body {
+    let mut req = match body {
         Some(v) => req_builder.body(Body::from(v.to_string())).unwrap(),
         None => req_builder.body(Body::empty()).unwrap(),
     };
+    if let Some(p) = principal {
+        req.extensions_mut().insert(p);
+    }
     let resp = app.clone().oneshot(req).await.expect("router oneshot");
     let status = resp.status();
     let bytes = resp.into_body().collect().await.unwrap().to_bytes();
@@ -99,10 +128,18 @@ async fn migrations_create_760_physical_tables_and_system_tables() {
         .get(0);
     assert_eq!(manifest_rows, 826);
 
-    let (st, health) = send_json(&app, Method::GET, "/api/v0/health", None).await;
+    let (st, health) = send_json_with_principal(&app, Method::GET, "/api/v0/health", None, None).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(health["doctypes"], 826);
     assert_eq!(health["physical_tables"], 760);
+
+    // Unauthenticated /api/v0/docs/* backdoor must be gone (404), and /api/v1/docs/* unauth must be 401
+    let (st_v0, _) =
+        send_json_with_principal(&app, Method::GET, "/api/v0/docs/sales_invoice", None, None).await;
+    assert_eq!(st_v0, StatusCode::NOT_FOUND);
+    let (st_v1_unauth, _) =
+        send_json_with_principal(&app, Method::GET, "/api/v1/docs/sales_invoice", None, None).await;
+    assert_eq!(st_v1_unauth, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
@@ -114,7 +151,7 @@ async fn roundtrip_crud_submittable_tree_single_coretax_and_reserved_keywords() 
     let (st, created_si) = send_json(
         &app,
         Method::POST,
-        "/api/v0/docs/sales_invoice",
+        "/api/v1/docs/sales_invoice",
         Some(json!({
             "company": format!("PT Uji {tag}"),
             "naming_series": format!("UT-{tag}-.#####"),
@@ -159,7 +196,7 @@ async fn roundtrip_crud_submittable_tree_single_coretax_and_reserved_keywords() 
     let (st, got_si) = send_json(
         &app,
         Method::GET,
-        &format!("/api/v0/docs/sales_invoice/{si_name}"),
+        &format!("/api/v1/docs/sales_invoice/{si_name}"),
         None,
     )
     .await;
@@ -179,7 +216,7 @@ async fn roundtrip_crud_submittable_tree_single_coretax_and_reserved_keywords() 
     let (st, submitted_si) = send_json(
         &app,
         Method::PUT,
-        &format!("/api/v0/docs/sales_invoice/{si_name}"),
+        &format!("/api/v1/docs/sales_invoice/{si_name}"),
         Some(json!({ "docstatus": 1 })),
     )
     .await;
@@ -189,7 +226,7 @@ async fn roundtrip_crud_submittable_tree_single_coretax_and_reserved_keywords() 
     let (st, rejected_edit) = send_json(
         &app,
         Method::PUT,
-        &format!("/api/v0/docs/sales_invoice/{si_name}"),
+        &format!("/api/v1/docs/sales_invoice/{si_name}"),
         Some(json!({ "grand_total": "999999.00" })),
     )
     .await;
@@ -204,7 +241,7 @@ async fn roundtrip_crud_submittable_tree_single_coretax_and_reserved_keywords() 
     let (st, created_acc) = send_json(
         &app,
         Method::POST,
-        "/api/v0/docs/account",
+        "/api/v1/docs/account",
         Some(json!({
             "name": acc_name,
             "account_name": format!("Kas Utama {tag}"),
@@ -222,7 +259,7 @@ async fn roundtrip_crud_submittable_tree_single_coretax_and_reserved_keywords() 
     let (st, created_emp) = send_json(
         &app,
         Method::POST,
-        "/api/v0/docs/employee",
+        "/api/v1/docs/employee",
         Some(json!({
             "first_name": "Budi",
             "company": format!("PT Uji {tag}"),
@@ -240,7 +277,7 @@ async fn roundtrip_crud_submittable_tree_single_coretax_and_reserved_keywords() 
     let (st, saved_single) = send_json(
         &app,
         Method::PUT,
-        "/api/v0/docs/flow_settings/Flow%20Settings",
+        "/api/v1/docs/flow_settings/Flow%20Settings",
         Some(json!({
             "search_provider": "Brave",
             "guest_messages_per_hour": 42,
@@ -252,7 +289,7 @@ async fn roundtrip_crud_submittable_tree_single_coretax_and_reserved_keywords() 
     let (st, got_single) = send_json(
         &app,
         Method::GET,
-        "/api/v0/docs/flow_settings/Flow%20Settings",
+        "/api/v1/docs/flow_settings/Flow%20Settings",
         None,
     )
     .await;
@@ -265,7 +302,7 @@ async fn roundtrip_crud_submittable_tree_single_coretax_and_reserved_keywords() 
     let (st, created_ct) = send_json(
         &app,
         Method::POST,
-        "/api/v0/docs/coretax_xml_exporter",
+        "/api/v1/docs/coretax_xml_exporter",
         Some(json!({
             "start_invoice_date": "2026-12-01",
             "end_invoice_date": "2026-12-31",
@@ -280,7 +317,7 @@ async fn roundtrip_crud_submittable_tree_single_coretax_and_reserved_keywords() 
     let (st, created_up) = send_json(
         &app,
         Method::POST,
-        "/api/v0/docs/user_permission",
+        "/api/v1/docs/user_permission",
         Some(json!({
             "user": format!("staf-{tag}@umkm.id"),
             "allow": "Company",
@@ -296,7 +333,7 @@ async fn roundtrip_crud_submittable_tree_single_coretax_and_reserved_keywords() 
     let up_name = created_up["name"].as_str().unwrap().to_owned();
 
     // 6. Required validation negative check
-    let (st, _) = send_json(&app, Method::POST, "/api/v0/docs/branch", Some(json!({}))).await;
+    let (st, _) = send_json(&app, Method::POST, "/api/v1/docs/branch", Some(json!({}))).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
 
     // Cleanup test records so test stays idempotent
@@ -330,9 +367,12 @@ async fn roundtrip_crud_submittable_tree_single_coretax_and_reserved_keywords() 
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("DELETE FROM \"doc_user_permission\" WHERE \"name\" = $1")
-        .bind(&up_name)
-        .execute(&pool)
-        .await
-        .unwrap();
+    let (st_del_up, _) = send_json(
+        &app,
+        Method::DELETE,
+        &format!("/api/v1/docs/user_permission/{up_name}"),
+        None,
+    )
+    .await;
+    assert_eq!(st_del_up, StatusCode::OK);
 }

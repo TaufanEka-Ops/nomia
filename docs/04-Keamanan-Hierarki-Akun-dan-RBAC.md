@@ -45,16 +45,18 @@ flowchart TD
 | **Atur Role, Role Profile, Module Profile, User Permission** | **Boleh (Eksklusif)** | Dilarang | Dilarang | Dilarang | Dilarang |
 | **Atur Kebijakan AI per Akun & Kill-Switch AI** | **Boleh (Eksklusif)** | Dilarang | Dilarang | Dilarang | Dilarang |
 | **Konfigurasi Server, TLS/Tunnel Online, Backup & Restore DB** | **Boleh (Eksklusif)** | Dilarang | Dilarang | Dilarang | Dilarang |
-| **Lihat Audit Log Keamanan & `Flow Run` Semua Akun** | **Boleh (Penuh)** | Baca saja (jika diizinkan) | Divisinya saja (opsional) | Sesi sendiri saja | Baca saja (jika diizinkan) |
-| **Atur Pengaturan Modul Bisnis (`Accounts/Stock/Mfg/CoreTax Settings`)** | Boleh (opsional/darurat) | **Boleh** | Dilarang | Dilarang | Dilarang |
-| **Kelola Master Data (`COA`, `Item`, `BOM`, `Customer`, `Supplier`)** | **Boleh (Penuh — super-user, audit-logged)** | **Boleh** | Divisinya saja | Baca / Buat Draf | Baca saja |
-| **Buat & Ubah Draf Transaksi (`docstatus = 0`)** | **Boleh (Penuh — super-user, audit-logged)** | Boleh | **Boleh** (modulnya) | **Boleh** (modul & cabangnya) | Dilarang |
-| **Submit / Posting Jurnal & Stok (`docstatus = 1`)** | **Boleh (Penuh — super-user, audit-logged)** | Boleh | **Boleh** (modulnya) | Dilarang (kecuali izin khusus POS/Gudang) | Dilarang |
-| **Cancel & Amend Transaksi (`docstatus = 2`)** | **Boleh (Penuh — super-user, audit-logged)** | Boleh | **Boleh** (modulnya + alasan wajib) | Dilarang | Dilarang |
-| **Ekspor XML CoreTax DJP & Nomor Faktur Pajak** | **Boleh (Penuh — super-user, audit-logged)** | Boleh (`Pajak Admin`) | **`Pajak Admin`** | Draf saja (`Pajak User`) | Baca saja |
+| **Lihat Audit Log Keamanan & `Flow Run` Semua Akun** | **Boleh (Eksklusif)** | Dibatasi* (Audit Log khusus Tier 0; `Flow Run` sesuai `DocPerm`) | Dibatasi* (`Flow Run` divisinya sesuai `DocPerm`) | Dibatasi* (`Flow Run` milik sendiri via `if_owner`) | Dibatasi* (`Flow Run` baca saja sesuai `DocPerm`) |
+| **Atur Pengaturan Modul Bisnis (`Accounts/Stock/Mfg/CoreTax Settings`)** | **Boleh (Penuh — super-user, audit-logged)** | Dibatasi* (`System Manager` via `DocPerm`) | Dilarang | Dilarang | Dilarang |
+| **Kelola Master Data (`COA`, `Item`, `BOM`, `Customer`, `Supplier`)** | **Boleh (Penuh — super-user, audit-logged)** | Dibatasi* (`DocPerm` & `User Permission`) | Dibatasi* (divisinya via `DocPerm` & `User Permission`) | Dibatasi* (baca / buat draf sesuai `DocPerm` & `User Permission`) | Dibatasi* (baca saja sesuai `DocPerm` & `User Permission`) |
+| **Buat & Ubah Draf Transaksi (`docstatus = 0`)** | **Boleh (Penuh — super-user, audit-logged)** | Dibatasi* (`DocPerm` & `User Permission`) | Dibatasi* (modul & cabangnya via `DocPerm` & `User Permission`) | Dibatasi* (modul & cabangnya via `DocPerm` & `User Permission`) | Dilarang |
+| **Submit / Posting Jurnal & Stok (`docstatus = 1`)** | **Boleh (Penuh — super-user, audit-logged)** | Dibatasi* (`DocPerm` & `Authorization Rule`) | Dibatasi* (modulnya via `DocPerm` & `Authorization Rule`) | Dilarang (Dibatasi* jika diberi izin `Submit` khusus POS/Gudang) | Dilarang |
+| **Cancel & Amend Transaksi (`docstatus = 2`)** | **Boleh (Penuh — super-user, audit-logged)** | Dibatasi* (`DocPerm` & `Authorization Rule`) | Dibatasi* (modulnya via `DocPerm` & `Authorization Rule`) | Dilarang | Dilarang |
+| **Ekspor XML CoreTax DJP & Nomor Faktur Pajak** | **Boleh (Penuh — super-user, audit-logged)** | Dibatasi* (`Pajak Admin` via `DocPerm`) | Dibatasi* (`Pajak Admin` via `DocPerm`) | Dibatasi* (draf saja via `Pajak User` & `DocPerm`) | Dibatasi* (baca saja sesuai `DocPerm`) |
 | **Batas AI Agent (Tool Calling & In-App Computer Use)** | Penuh + Kelola Kebijakan | Sesuai kebijakan Tier 1 | Baca + Draf + Konfirmasi Submit | Baca + Isi Form Draf (Submit diblokir server) | **Mode Baca Saja** (0 mutasi) |
 
 > *Catatan Prinsip Super-User & Audit Otomatis (Decision 2A)*: `Admin Server` (Tier 0) bertindak sebagai *full super-user* yang melewati (`bypass`) seluruh pembatasan `DocPerm` dan `User Permission` pada ke-826 DocType (termasuk PG RLS via `SET LOCAL countimo.bypass_rls = 'on'`), namun dikunci ketat hanya dari koneksi lokal `localhost`/`127.0.0.1`/`::1` dengan TOTP wajib dan tanda tangan *Server Device Key*, serta setiap aksinya dicatat otomatis ke `security_audit_log` yang bersifat *append-only*.
+>
+> *Catatan `Dibatasi*` (Decision 2C — `GLOSSARY.md`)*: Seluruh sel bertanda **`Dibatasi*`** pada `Tier 1..4` tidak di-hardcode dari angka tier, melainkan dievaluasi 100% di sisi server oleh **`PolicyGate`** + **`RlsCompiler`** (`countimo-rbac`) berdasarkan kombinasi **`ModuleProfile`**, **`DocPerm`** / **`CustomDocPerm`**, **`UserPermission`** (`Company`, `Branch`, `Warehouse`, `Cost Center`, `Territory`, `Customer`, `Supplier`, ekspansi `NestedSetTree` `lft..rgt`, dan `if_owner`), serta **`AuthorizationRule`** (batas nominal/diskon); `Tier 1..4` berfungsi sebagai preset bawaan saat pembuatan **`AuthAccount`** serta batas atas untuk **`KillSwitch`** / endpoint tata kelola Tier 0.
 
 ---
 

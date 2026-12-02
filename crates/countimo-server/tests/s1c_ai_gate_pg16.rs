@@ -8,6 +8,8 @@ use countimo_agent_core::{
     Ed25519KeyPair, MemorySecretStore, SecretStore, canonical_payload_hash_hex,
 };
 use countimo_metadata::MetadataRegistry;
+use countimo_rbac::auth_service::generate_totp_code;
+use countimo_rbac::{AuthService, InMemoryAuthStore, SessionGate, SystemClock};
 use countimo_server::ai_gate::AiGateRuntime;
 use countimo_server::{AppState, run_migrations};
 use countimo_types::{
@@ -23,6 +25,11 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 async fn setup_ai_gate_pg16() -> (PgPool, axum::Router, Arc<AiGateRuntime>) {
+    let (pool, app, runtime, _) = setup_ai_gate_pg16_with_gate().await;
+    (pool, app, runtime)
+}
+
+async fn setup_ai_gate_pg16_with_gate() -> (PgPool, axum::Router, Arc<AiGateRuntime>, Arc<SessionGate>) {
     let db_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
         "postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev".to_owned()
     });
@@ -50,9 +57,10 @@ async fn setup_ai_gate_pg16() -> (PgPool, axum::Router, Arc<AiGateRuntime>) {
         "test-server-ed25519",
     )));
     let state = AppState::new(pool.clone(), registry).with_ai_runtime(Arc::clone(&runtime));
+    let gate = Arc::clone(&state.session_gate);
     let app = countimo_server::build_app_with_state(state);
 
-    (pool, app, runtime)
+    (pool, app, runtime, gate)
 }
 
 async fn enroll_device(
@@ -686,4 +694,431 @@ async fn tc_ai_04_ten_concurrent_clients_sessions_reads_and_domain_metadata() {
     for h in handles {
         h.await.unwrap();
     }
+}
+
+#[tokio::test]
+async fn tc_ai_remediation_totp_server_sig_rbac_rls_fetch_from_generation_and_non_facades() {
+    let (pool, app, runtime, gate) = setup_ai_gate_pg16_with_gate().await;
+    let tag = &Uuid::new_v4().simple().to_string()[..8];
+    let company = format!("PT Remedi {tag}");
+    let acct = Uuid::new_v4();
+    let dev = Uuid::new_v4();
+    let secrets = MemorySecretStore::new();
+    enroll_device(&pool, acct, dev, &secrets).await;
+
+    let mut principal = make_principal(
+        acct,
+        dev,
+        UserTier::Tier3Staff,
+        AiMode::FullWithConfirmation,
+        vec![&company],
+        Decimal::new(20_000_000, 0),
+    );
+    principal.username = format!("ai_test_{}", acct.simple());
+    principal.user_id = principal.username.clone();
+
+    // Configure real Argon2id password + TOTP secret on sys_auth_account
+    let auth_svc = AuthService::new(Arc::new(InMemoryAuthStore::new()), Arc::new(SystemClock));
+    let enrollment = auth_svc.generate_totp_enrollment(&principal.username).unwrap();
+    let pw_hash = auth_svc.hash_password("PinUjiAI#2026").await.unwrap();
+    sqlx::query(
+        r#"UPDATE "sys_auth_account"
+           SET "password_hash" = $1, "totp_secret_enc" = $2, "totp_enabled" = TRUE
+           WHERE "auth_account_id" = $3::uuid"#,
+    )
+    .bind(&pw_hash)
+    .bind(&enrollment.secret_base32)
+    .bind(acct.to_string())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let jwt = issue_jwt(&runtime, &principal);
+
+    // 1. FetchFromResolver + autoname in AI Gate buat_dokumen_draf (creates Customer then Sales Invoice with SPOOFED customer_name)
+    let cust_prep = send_authed(
+        &app,
+        Method::POST,
+        "/api/v1/ai/tools/prepare",
+        &jwt,
+        Some(json!({
+            "session_id": "s-rem",
+            "tool_name": "buat_dokumen_draf",
+            "arguments": {
+                "doctype": "customer",
+                "records": [{ "customer_name": format!("PT Pelanggan Asli {tag}"), "customer_type": "Company" }]
+            }
+        })),
+    )
+    .await;
+    assert_eq!(cust_prep.0, StatusCode::OK, "customer prepare: {}", cust_prep.1);
+    let cust_chg: PreparedChallenge = serde_json::from_value(cust_prep.1).unwrap();
+    let cust_sig = secrets
+        .sign_challenge(&cust_chg.challenge_id, &cust_chg.canonical_payload_hash_hex)
+        .unwrap();
+    let cust_exec = send_authed(
+        &app,
+        Method::POST,
+        "/api/v1/ai/tools/execute",
+        &jwt,
+        Some(json!({
+            "approval": SignedConfirmationApproval {
+                challenge_id: cust_chg.challenge_id,
+                canonical_payload_hash_hex: cust_chg.canonical_payload_hash_hex,
+                device_id: dev.to_string(),
+                device_signature_b64: cust_sig,
+                pin_or_totp_code: None,
+                approved_at: Utc::now(),
+            },
+            "arguments": {
+                "doctype": "customer",
+                "records": [{ "customer_name": format!("PT Pelanggan Asli {tag}"), "customer_type": "Company" }]
+            },
+            "server_signature_b64": cust_chg.server_signature_b64,
+        })),
+    )
+    .await;
+    assert_eq!(cust_exec.0, StatusCode::OK, "customer exec: {}", cust_exec.1);
+    let created_cust_name = cust_exec.1["result"]["doc_name"].as_str().unwrap().to_owned();
+
+    // High-value Sales Invoice (>= 5_000_000 threshold) with SPOOFED customer_name
+    let high_args = json!({
+        "doctype": "sales_invoice",
+        "records": [{
+            "company": company,
+            "naming_series": format!("REM-{tag}-.#####"),
+            "customer": created_cust_name,
+            "customer_name": "SPOOFED_CLIENT_NAME",
+            "posting_date": "2026-12-02",
+            "currency": "IDR",
+            "grand_total": "6000000"
+        }]
+    });
+    let (st_hp, hp_val) = send_authed(
+        &app,
+        Method::POST,
+        "/api/v1/ai/tools/prepare",
+        &jwt,
+        Some(json!({
+            "session_id": "s-rem",
+            "tool_name": "buat_dokumen_draf",
+            "arguments": high_args,
+        })),
+    )
+    .await;
+    assert_eq!(st_hp, StatusCode::OK, "high-value prepare: {hp_val}");
+    let hp_chg: PreparedChallenge = serde_json::from_value(hp_val).unwrap();
+    assert!(hp_chg.preview.requires_pin_or_totp);
+    let hp_sig = secrets
+        .sign_challenge(&hp_chg.challenge_id, &hp_chg.canonical_payload_hash_hex)
+        .unwrap();
+
+    // 2. Missing server_signature_b64 must be rejected (403)
+    let (st_no_srv, _) = send_authed(
+        &app,
+        Method::POST,
+        "/api/v1/ai/tools/execute",
+        &jwt,
+        Some(json!({
+            "approval": SignedConfirmationApproval {
+                challenge_id: hp_chg.challenge_id.clone(),
+                canonical_payload_hash_hex: hp_chg.canonical_payload_hash_hex.clone(),
+                device_id: dev.to_string(),
+                device_signature_b64: hp_sig.clone(),
+                pin_or_totp_code: Some("bypass".to_owned()),
+                approved_at: Utc::now(),
+            },
+            "arguments": high_args,
+        })),
+    )
+    .await;
+    assert_eq!(st_no_srv, StatusCode::FORBIDDEN);
+
+    // 3. Invalid TOTP ("bypass") must be rejected (403) WITHOUT consuming challenge
+    let (st_bad_totp, bad_totp_val) = send_authed(
+        &app,
+        Method::POST,
+        "/api/v1/ai/tools/execute",
+        &jwt,
+        Some(json!({
+            "approval": SignedConfirmationApproval {
+                challenge_id: hp_chg.challenge_id.clone(),
+                canonical_payload_hash_hex: hp_chg.canonical_payload_hash_hex.clone(),
+                device_id: dev.to_string(),
+                device_signature_b64: hp_sig.clone(),
+                pin_or_totp_code: Some("bypass".to_owned()),
+                approved_at: Utc::now(),
+            },
+            "arguments": high_args,
+            "server_signature_b64": hp_chg.server_signature_b64,
+        })),
+    )
+    .await;
+    assert_eq!(st_bad_totp, StatusCode::FORBIDDEN, "bad totp: {bad_totp_val}");
+
+    // 4. Valid real TOTP code succeeds and FetchFromResolver overwrites SPOOFED customer_name
+    let real_totp = generate_totp_code(
+        &enrollment.secret_base32,
+        &principal.username,
+        Utc::now().timestamp().max(0) as u64,
+    )
+    .unwrap();
+    let (st_ok_totp, ok_totp_val) = send_authed(
+        &app,
+        Method::POST,
+        "/api/v1/ai/tools/execute",
+        &jwt,
+        Some(json!({
+            "approval": SignedConfirmationApproval {
+                challenge_id: hp_chg.challenge_id,
+                canonical_payload_hash_hex: hp_chg.canonical_payload_hash_hex,
+                device_id: dev.to_string(),
+                device_signature_b64: hp_sig,
+                pin_or_totp_code: Some(real_totp),
+                approved_at: Utc::now(),
+            },
+            "arguments": high_args,
+            "server_signature_b64": hp_chg.server_signature_b64,
+        })),
+    )
+    .await;
+    assert_eq!(st_ok_totp, StatusCode::OK, "valid totp: {ok_totp_val}");
+    let created_si_name = ok_totp_val["result"]["doc_name"].as_str().unwrap().to_owned();
+    let stored_cust_name: String = sqlx::query(
+        r#"SELECT "customer_name" FROM "doc_sales_invoice" WHERE "name" = $1"#,
+    )
+    .bind(&created_si_name)
+    .fetch_one(&pool)
+    .await
+    .unwrap()
+    .get(0);
+    assert_eq!(stored_cust_name, format!("PT Pelanggan Asli {tag}"));
+
+    // 5. User Permission + Authorization Rule + Custom DocPerm enforcement in ai_gate
+    let blocked_cust = format!("CUST-FORBIDDEN-{tag}");
+    sqlx::query(
+        r#"INSERT INTO "doc_sales_invoice" ("name", "company", "customer", "posting_date", "currency", "docstatus", "owner")
+           VALUES ($1, $2, $3, '2026-12-02', 'IDR', 0, $4)"#,
+    )
+    .bind(format!("SI-UP-{tag}"))
+    .bind(&company)
+    .bind(&blocked_cust)
+    .bind(&principal.user_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        r#"INSERT INTO "sys_rbac_user_permission" ("id", "user_id", "allow_doctype", "for_value", "applicable_for", "hide_descendants", "is_default")
+           VALUES ($1::uuid, $2, 'Customer', $3, 'Sales Invoice', TRUE, FALSE)"#,
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(&principal.user_id)
+    .bind(&created_cust_name)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let (st_up_read, up_read_val) = send_authed(
+        &app,
+        Method::POST,
+        "/api/v1/ai/tools/read",
+        &jwt,
+        Some(json!({
+            "tool_name": "baca_rekaman",
+            "arguments": { "doctype": "sales_invoice", "limit": 50 }
+        })),
+    )
+    .await;
+    assert_eq!(st_up_read, StatusCode::OK);
+    let up_items = up_read_val["items"].as_array().unwrap();
+    assert!(up_items.iter().any(|r| r["name"] == created_si_name));
+    assert!(!up_items.iter().any(|r| r["name"] == format!("SI-UP-{tag}")));
+
+    // Authorization Rule: block Grand Total > 1_000_000 for Accounts User without Accounts Manager
+    sqlx::query(
+        r#"INSERT INTO "sys_rbac_authorization_rule" ("id", "transaction", "based_on", "company", "value", "system_role", "approving_role")
+           VALUES ($1::uuid, 'Sales Invoice', 'Grand Total', $2, 1000000, 'Accounts User', 'Accounts Manager')"#,
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(&company)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let (st_ar, _) = send_authed(
+        &app,
+        Method::POST,
+        "/api/v1/ai/tools/prepare",
+        &jwt,
+        Some(json!({
+            "session_id": "s-rem",
+            "tool_name": "buat_dokumen_draf",
+            "arguments": {
+                "doctype": "sales_invoice",
+                "records": [{ "company": company, "customer": created_cust_name, "posting_date": "2026-12-02", "currency": "IDR", "grand_total": "2500000" }]
+            }
+        })),
+    )
+    .await;
+    assert_eq!(st_ar, StatusCode::FORBIDDEN);
+
+    // 6. Non-facade rejections on disallowed ambil_halaman_web (SSRF substring bypass) and minta_kredensial_aman
+    let (st_web_prep, web_prep_val) = send_authed(
+        &app,
+        Method::POST,
+        "/api/v1/ai/tools/prepare",
+        &jwt,
+        Some(json!({
+            "session_id": "s-rem",
+            "tool_name": "ambil_halaman_web",
+            "arguments": { "url": "https://evil.com/?ok=bi.go.id" }
+        })),
+    )
+    .await;
+    assert_eq!(st_web_prep, StatusCode::OK);
+    let web_chg: PreparedChallenge = serde_json::from_value(web_prep_val).unwrap();
+    let web_sig = secrets
+        .sign_challenge(&web_chg.challenge_id, &web_chg.canonical_payload_hash_hex)
+        .unwrap();
+    let (st_web_exec, _) = send_authed(
+        &app,
+        Method::POST,
+        "/api/v1/ai/tools/execute",
+        &jwt,
+        Some(json!({
+            "approval": SignedConfirmationApproval {
+                challenge_id: web_chg.challenge_id,
+                canonical_payload_hash_hex: web_chg.canonical_payload_hash_hex,
+                device_id: dev.to_string(),
+                device_signature_b64: web_sig,
+                pin_or_totp_code: None,
+                approved_at: Utc::now(),
+            },
+            "arguments": { "url": "https://evil.com/?ok=bi.go.id" },
+            "server_signature_b64": web_chg.server_signature_b64,
+        })),
+    )
+    .await;
+    assert_eq!(st_web_exec, StatusCode::FORBIDDEN);
+
+    let (st_cred_prep, cred_prep_val) = send_authed(
+        &app,
+        Method::POST,
+        "/api/v1/ai/tools/prepare",
+        &jwt,
+        Some(json!({
+            "session_id": "s-rem",
+            "tool_name": "minta_kredensial_aman",
+            "arguments": { "secret_key": "api_key", "label_id": "Kunci API" }
+        })),
+    )
+    .await;
+    assert_eq!(st_cred_prep, StatusCode::OK);
+    let cred_chg: PreparedChallenge = serde_json::from_value(cred_prep_val).unwrap();
+    let cred_sig = secrets
+        .sign_challenge(&cred_chg.challenge_id, &cred_chg.canonical_payload_hash_hex)
+        .unwrap();
+    let (st_cred_exec, _) = send_authed(
+        &app,
+        Method::POST,
+        "/api/v1/ai/tools/execute",
+        &jwt,
+        Some(json!({
+            "approval": SignedConfirmationApproval {
+                challenge_id: cred_chg.challenge_id,
+                canonical_payload_hash_hex: cred_chg.canonical_payload_hash_hex,
+                device_id: dev.to_string(),
+                device_signature_b64: cred_sig,
+                pin_or_totp_code: None,
+                approved_at: Utc::now(),
+            },
+            "arguments": { "secret_key": "api_key", "label_id": "Kunci API" },
+            "server_signature_b64": cred_chg.server_signature_b64,
+        })),
+    )
+    .await;
+    assert_eq!(st_cred_exec, StatusCode::NOT_IMPLEMENTED);
+
+    // Custom DocPerm override (seeded in 0003_seed_rbac_defaults.sql): Accounts Manager has read=true, create=false on Address
+    let am_acct = Uuid::new_v4();
+    let mut am_principal = make_principal(
+        am_acct,
+        Uuid::new_v4(),
+        UserTier::Tier2Head,
+        AiMode::FullWithConfirmation,
+        vec![&company],
+        Decimal::new(10_000_000, 0),
+    );
+    am_principal.roles = vec!["Accounts Manager".to_owned()];
+    let am_jwt = issue_jwt(&runtime, &am_principal);
+    let (st_cdp_read, _) = send_authed(
+        &app,
+        Method::POST,
+        "/api/v1/ai/tools/read",
+        &am_jwt,
+        Some(json!({
+            "tool_name": "deskripsi_entitas",
+            "arguments": { "doctype": "address" }
+        })),
+    )
+    .await;
+    assert_eq!(st_cdp_read, StatusCode::OK);
+    let (st_cdp_create, _) = send_authed(
+        &app,
+        Method::POST,
+        "/api/v1/ai/tools/prepare",
+        &am_jwt,
+        Some(json!({
+            "session_id": "s-cdp",
+            "tool_name": "buat_dokumen_draf",
+            "arguments": { "doctype": "address", "records": [{ "address_title": "Kantor" }] }
+        })),
+    )
+    .await;
+    assert_eq!(st_cdp_create, StatusCode::FORBIDDEN);
+
+    // Real read tools (cari_spesifikasi_skema & baca_dokumen_referensi) + non-facade 501 for desktop-only
+    let (st_grep, grep_val) = send_authed(
+        &app,
+        Method::POST,
+        "/api/v1/ai/tools/read",
+        &jwt,
+        Some(json!({
+            "tool_name": "cari_spesifikasi_skema",
+            "arguments": { "pattern": "sales_invoice" }
+        })),
+    )
+    .await;
+    assert_eq!(st_grep, StatusCode::OK);
+    assert!(!grep_val["matches"].as_array().unwrap().is_empty());
+
+    let (st_ref, ref_val) = send_authed(
+        &app,
+        Method::POST,
+        "/api/v1/ai/tools/read",
+        &jwt,
+        Some(json!({
+            "tool_name": "baca_dokumen_referensi",
+            "arguments": { "path": "meta:sales_invoice" }
+        })),
+    )
+    .await;
+    assert_eq!(st_ref, StatusCode::OK);
+    assert_eq!(ref_val["slug"], json!("sales_invoice"));
+
+    // 7. SessionGate generation bump immediately invalidates existing AI JWT (401)
+    gate.bump_account_generation(&acct.to_string());
+    let (st_gen, _) = send_authed(
+        &app,
+        Method::POST,
+        "/api/v1/ai/tools/read",
+        &jwt,
+        Some(json!({
+            "tool_name": "cari_spesifikasi_skema",
+            "arguments": { "pattern": "sales_invoice" }
+        })),
+    )
+    .await;
+    assert_eq!(st_gen, StatusCode::UNAUTHORIZED);
 }

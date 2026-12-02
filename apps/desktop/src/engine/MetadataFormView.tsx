@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { ArrowLeft, Maximize2, Save, Send, X } from "lucide-react";
+import { useOptionalAuth } from "../auth";
 import { apiClient } from "./apiClient";
 import { evaluateSafeExpr, type EvalContext } from "./safeExpr";
 import { EditableChildGrid } from "./EditableChildGrid";
@@ -15,6 +16,7 @@ interface MetadataFormViewProps {
   saving: boolean;
   error: string | null;
   maxWritablePermlevel?: number;
+  currentUser?: string;
   onClose: () => void;
   onExpandFullscreen?: () => void;
   onSave: (doc: Record<string, unknown>, submit: boolean) => Promise<void>;
@@ -33,12 +35,14 @@ export function MetadataFormView({
   saving,
   error,
   maxWritablePermlevel,
+  currentUser,
   onClose,
   onExpandFullscreen,
   onSave,
   onAskAi,
   onResolveFetch,
 }: MetadataFormViewProps) {
+  const auth = useOptionalAuth();
   const [formDoc, setFormDoc] = useState<Record<string, unknown>>(initialDoc);
   const [activeTabId, setActiveTabId] = useState<string>(
     schema.tabs[0]?.id ?? "tab_utama",
@@ -81,14 +85,19 @@ export function MetadataFormView({
   }, [mode, onClose]);
 
   const docstatus = Number(formDoc.docstatus ?? 0);
+  const resolvedCurrentUser =
+    currentUser ??
+    auth?.session.principal?.user_id ??
+    auth?.session.principal?.username ??
+    "";
   const evalCtx: EvalContext = useMemo(
     () => ({
       doc: formDoc,
       isLocal: isNew,
       docstatus,
-      currentUser: "admin@umkm.id",
+      currentUser: resolvedCurrentUser,
     }),
-    [formDoc, isNew, docstatus],
+    [formDoc, isNew, docstatus, resolvedCurrentUser],
   );
 
   const visibleTabs = useMemo(

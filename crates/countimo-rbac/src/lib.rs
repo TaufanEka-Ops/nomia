@@ -23,7 +23,7 @@ pub use auth_service::{
 pub use authorized_tx::AuthorizedTx;
 pub use error::RbacError;
 pub use policy_gate::{PolicyDecision, PolicyGate};
-pub use rls_compiler::{CompiledRlsPredicate, RlsCompiler, UserPermissionScope};
+pub use rls_compiler::{CompiledRlsPredicate, RlsClause, RlsCompiler, UserPermissionScope};
 pub use session_gate::{SessionGate, SessionStatus};
 pub use store::{
     AuditLogEntry, AuthAccountRecord, AuthStore, AuthorizationRuleRecord, BootstrapState, Clock,

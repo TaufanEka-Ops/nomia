@@ -32,6 +32,33 @@ interface ActiveFormState {
   mode: "modal" | "fullscreen";
 }
 
+export const AREA_WORKSPACES: Record<AreaNavId, string[]> = {
+  beranda: ["Home"],
+  penjualan: ["Selling", "CRM", "Invoicing"],
+  pembelian: ["Buying"],
+  persediaan: ["Stock"],
+  manufaktur: ["Manufacturing", "Quality"],
+  kas_bank: ["Payments"],
+  buku_besar: ["Accounting", "Financial Reports"],
+  aset_tetap: ["Assets"],
+  laporan_pajak: [
+    "Indonesia CoreTax",
+    "Indonesia Localisation",
+    "Taxes and Charges",
+  ],
+  modul_lain: [
+    "Projects",
+    "Support",
+    "Integrations",
+    "Flow",
+    "Automation",
+    "Email",
+    "Printing",
+    "Build",
+  ],
+  setelan: ["System", "Users", "ERPNext Settings"],
+};
+
 function ExperienceSettingsView() {
   const {
     theme,
@@ -266,6 +293,7 @@ export function CountimoShell() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [selectedWorkspaceName, setSelectedWorkspaceName] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== "undefined" ? window.innerWidth : 1440,
@@ -425,6 +453,7 @@ export function CountimoShell() {
 
   const handleSelectArea = (areaId: AreaNavId) => {
     setActiveAreaId(areaId);
+    setSelectedWorkspaceName(null);
     const area = NAV_AREAS.find((a) => a.id === areaId);
     const firstTab = area?.tabs[0];
     if (firstTab) {
@@ -436,6 +465,7 @@ export function CountimoShell() {
     setActiveTabId(tab.id);
     setActiveForm(null);
     setActiveChipKey(null);
+    setSelectedWorkspaceName(null);
     if (tab.targetType === "overview") {
       setViewKind("overview");
       setActiveDoctypeSlug(null);
@@ -570,21 +600,17 @@ export function CountimoShell() {
     : undefined;
   const activeWorkspace = useMemo(() => {
     if (viewKind !== "overview" || activeWorkspaces.length === 0) return undefined;
-    const areaWsMap: Partial<Record<AreaNavId, string>> = {
-      beranda: "Home",
-      penjualan: "Selling",
-      pembelian: "Buying",
-      persediaan: "Stock",
-      manufaktur: "Manufacturing",
-      kas_bank: "Payments",
-      buku_besar: "Accounting",
-      aset_tetap: "Assets",
-      laporan_pajak: "Indonesia CoreTax",
-      setelan: "System",
-    };
-    const targetName = areaWsMap[activeAreaId];
-    return activeWorkspaces.find((w) => w.name === targetName) ?? activeWorkspaces[0];
-  }, [viewKind, activeAreaId, activeWorkspaces]);
+    if (selectedWorkspaceName) {
+      const explicit = activeWorkspaces.find((w) => w.name === selectedWorkspaceName);
+      if (explicit) return explicit;
+    }
+    const candidates = AREA_WORKSPACES[activeAreaId] ?? [];
+    for (const candidate of candidates) {
+      const hit = activeWorkspaces.find((w) => w.name === candidate);
+      if (hit) return hit;
+    }
+    return activeWorkspaces[0];
+  }, [viewKind, activeAreaId, activeWorkspaces, selectedWorkspaceName]);
   const filteredCatalog = useMemo(() => {
     const q = catalogQuery.trim().toLowerCase();
     const list = q
@@ -939,12 +965,38 @@ export function CountimoShell() {
                 onAskAi={() => setAiOpen(true)}
               />
             ) : activeWorkspace ? (
-              <WorkspaceRenderer
-                workspace={activeWorkspace}
-                manifest={activeManifest}
-                onOpenDoctype={navigateToDoctype}
-                onAskAi={() => setAiOpen(true)}
-              />
+              <div className="flex flex-col h-full min-h-0 gap-3">
+                {activeWorkspaces.length > 1 && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 shrink-0">
+                    {activeWorkspaces.map((ws) => {
+                      const active = ws.name === activeWorkspace.name;
+                      return (
+                        <button
+                          key={ws.name}
+                          type="button"
+                          onClick={() => setSelectedWorkspaceName(ws.name)}
+                          className="px-3 py-1 rounded-full text-[11.5px] font-medium whitespace-nowrap cursor-pointer"
+                          style={{
+                            backgroundColor: active ? "var(--accent-emerald)" : "var(--bg-surface)",
+                            color: active ? "#FFFFFF" : "var(--text-secondary)",
+                            border: `1px solid ${active ? "var(--accent-emerald)" : "var(--border-default)"}`,
+                          }}
+                        >
+                          {ws.label_id}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <div className="flex-1 min-h-0">
+                  <WorkspaceRenderer
+                    workspace={activeWorkspace}
+                    manifest={activeManifest}
+                    onOpenDoctype={navigateToDoctype}
+                    onAskAi={() => setAiOpen(true)}
+                  />
+                </div>
+              </div>
             ) : (
               <OverviewWorkspace
                 areaLabel={currentArea.label}

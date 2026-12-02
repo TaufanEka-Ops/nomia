@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
+use std::net::{IpAddr, Ipv4Addr};
 use std::str::FromStr;
 use std::sync::{Arc, OnceLock};
+use std::time::Duration as StdDuration;
 
 use axum::extract::{FromRequestParts, State};
 use axum::http::header::AUTHORIZATION;
@@ -13,7 +15,11 @@ use countimo_agent_core::{
     challenge_signing_message, flow_tool_by_id, verify_ed25519_b64, verify_ed25519_jwt,
 };
 use countimo_metadata::{DoctypeSpec, EntityKind, FieldType};
-use countimo_rbac::{AuthorizedTx, PolicyDecision, PolicyGate, SessionStatus};
+use countimo_rbac::store::AuthAccountRecord;
+use countimo_rbac::{
+    AuthService, AuthStore, AuthorizedTx, Clock, PolicyDecision, PolicyGate, RlsCompiler,
+    SessionStatus, UserPermissionScope,
+};
 use countimo_types::{
     AiMode, AuthPrincipal, ChallengePreview, FieldDiffPreview, KillSwitchState, PermissionAction,
     PreparedChallenge, SignedConfirmationApproval, UiSubmitKind,
@@ -25,8 +31,12 @@ use sqlx::{Postgres, QueryBuilder, Row, Transaction};
 use uuid::Uuid;
 
 use crate::AppState;
+use crate::authz;
 use crate::autoname::generate_doc_name;
+use crate::crud::{insert_physical_row, replace_children, row_to_json, select_column_list};
 use crate::error::ServerError;
+use crate::fetch_from::FetchFromResolver;
+use crate::tree::TreeEngine;
 
 /// Server-side runtime configuration for AI Gate Ed25519 challenge signing and JWT verification.
 #[derive(Clone)]
@@ -102,6 +112,8 @@ struct JwtClaimsEnvelope {
     principal: Option<AuthPrincipal>,
     #[serde(flatten)]
     flat: Option<AuthPrincipal>,
+    #[serde(default, alias = "gen")]
+    generation: u64,
 }
 
 fn extract_bearer_token(parts: &Parts) -> Result<&str, ServerError> {
@@ -133,18 +145,19 @@ impl FromRequestParts<AppState> for AuthenticatedAiPrincipal {
             parts.extensions.get::<Arc<AiGateRuntime>>().is_some() || state.ai_runtime.is_some();
         let RuntimeExtractor(runtime) = RuntimeExtractor::from_request_parts(parts, state).await?;
         let token = extract_bearer_token(parts)?;
-        let principal = if has_custom_runtime {
+        let (principal, token_generation) = if has_custom_runtime {
             let envelope: JwtClaimsEnvelope = verify_ed25519_jwt(
                 &runtime.jwt_verifying_key_b64,
                 token,
                 Utc::now().timestamp(),
             )?;
-            envelope.principal.or(envelope.flat).ok_or_else(|| {
+            let p = envelope.principal.or(envelope.flat).ok_or_else(|| {
                 ServerError::Unauthorized("klaim principal tidak ditemukan pada JWT".to_owned())
-            })?
+            })?;
+            (p, envelope.generation)
         } else {
-            match state.auth_service.verify_access_token(token) {
-                Ok(p) => p,
+            match state.auth_service.verify_access_token_with_generation(token) {
+                Ok(res) => res,
                 Err(auth_err) => {
                     if std::env::var("COUNTIMO_JWT_PUBLIC_KEY_B64")
                         .ok()
@@ -155,11 +168,12 @@ impl FromRequestParts<AppState> for AuthenticatedAiPrincipal {
                             token,
                             Utc::now().timestamp(),
                         )?;
-                        envelope.principal.or(envelope.flat).ok_or_else(|| {
+                        let p = envelope.principal.or(envelope.flat).ok_or_else(|| {
                             ServerError::Unauthorized(
                                 "klaim principal tidak ditemukan pada JWT".to_owned(),
                             )
-                        })?
+                        })?;
+                        (p, envelope.generation)
                     } else {
                         return Err(auth_err.into());
                     }
@@ -167,14 +181,15 @@ impl FromRequestParts<AppState> for AuthenticatedAiPrincipal {
             }
         };
 
-        match state
-            .session_gate
-            .check(&principal.session_id, &principal.auth_account_id)
-        {
+        match state.session_gate.check_with_generation(
+            &principal.session_id,
+            &principal.auth_account_id,
+            token_generation,
+        ) {
             SessionStatus::Active => {}
             SessionStatus::Revoked => {
                 return Err(ServerError::Unauthorized(
-                    "sesi akun telah dicabut oleh Admin Server".to_owned(),
+                    "sesi atau akun telah dicabut oleh Admin Server".to_owned(),
                 ));
             }
             SessionStatus::KillSwitched => {
@@ -375,142 +390,227 @@ fn resolve_doctype_spec<'a>(
         .ok_or_else(|| ServerError::NotFound(format!("DocType '{doctype}' tidak ditemukan")))
 }
 
-async fn is_module_blocked(
-    pool: &sqlx::PgPool,
+async fn load_blocked_modules(
+    state: &AppState,
     principal: &AuthPrincipal,
-    module: &str,
-) -> Result<bool, ServerError> {
+) -> Result<Vec<String>, ServerError> {
     if principal.tier.is_admin_server() {
-        return Ok(false);
+        return Ok(Vec::new());
     }
-    let Some(ref profile) = principal.module_profile else {
-        return Ok(false);
+    let Some(mp_name) = principal
+        .module_profile
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return Ok(Vec::new());
     };
-    let res = sqlx::query(
-        r#"SELECT EXISTS (
-            SELECT 1 FROM "doc_block_module"
-            WHERE "parenttype" = 'Module Profile' AND "parent" = $1 AND "module" = $2
-        )"#,
-    )
-    .bind(profile)
-    .bind(module)
-    .fetch_one(pool)
-    .await;
+    Ok(state
+        .auth_store
+        .get_module_profile(mp_name)
+        .await?
+        .map(|mp| mp.blocked_modules)
+        .unwrap_or_default())
+}
 
-    match res {
-        Ok(row) => Ok(row.try_get::<bool, _>(0)?),
-        Err(sqlx::Error::Database(db_err)) if db_err.code().as_deref() == Some("42P01") => {
-            Ok(false)
+fn is_disallowed_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let oct = v4.octets();
+            let is_cgnat = oct[0] == 100 && (oct[1] & 0b1100_0000) == 64;
+            let is_doc = (oct[0] == 192 && oct[1] == 0 && oct[2] == 2)
+                || (oct[0] == 198 && oct[1] == 51 && oct[2] == 100)
+                || (oct[0] == 203 && oct[1] == 0 && oct[2] == 113);
+            let is_bench = oct[0] == 198 && (oct[1] == 18 || oct[1] == 19);
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_multicast()
+                || v4.is_broadcast()
+                || v4.is_unspecified()
+                || is_cgnat
+                || is_doc
+                || is_bench
+                || oct[0] == 0
         }
-        Err(err) => Err(ServerError::Database(err)),
+        IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return is_disallowed_ip(IpAddr::V4(mapped));
+            }
+            let seg0 = v6.segments()[0];
+            let is_ula = (seg0 & 0xfe00) == 0xfc00;
+            let is_link_local = (seg0 & 0xffc0) == 0xfe80;
+            v6.is_loopback() || v6.is_unspecified() || v6.is_multicast() || is_ula || is_link_local
+        }
     }
 }
 
-fn perm_matches_action(perm: &countimo_metadata::DocPermSpec, action: PermissionAction) -> bool {
-    match action {
-        PermissionAction::Read => perm.read,
-        PermissionAction::Write => perm.write,
-        PermissionAction::Create => perm.create,
-        PermissionAction::Delete => perm.delete,
-        PermissionAction::Submit => perm.submit,
-        PermissionAction::Cancel => perm.cancel,
-        PermissionAction::Amend => perm.amend,
-        PermissionAction::Report => perm.report,
-        PermissionAction::Export => perm.export,
-        PermissionAction::Import => perm.import,
-        PermissionAction::Print => perm.print,
-        PermissionAction::Email => perm.email,
-        PermissionAction::Select => perm.select,
-        PermissionAction::Share => perm.share,
-    }
-}
-
-async fn evaluate_doctype_access(
-    pool: &sqlx::PgPool,
-    principal: &AuthPrincipal,
-    spec: &DoctypeSpec,
-    action: PermissionAction,
-) -> Result<PolicyDecision, ServerError> {
-    if principal.tier.is_admin_server() {
-        return Ok(PolicyGate::evaluate_doctype(principal, spec, action)?);
-    }
-
-    if is_module_blocked(pool, principal, &spec.module).await? {
+fn validate_allowed_web_url(
+    raw_url: &str,
+    allowed_web_domains: &[String],
+) -> Result<reqwest::Url, ServerError> {
+    let trimmed = raw_url.trim();
+    let parsed = reqwest::Url::parse(trimmed).map_err(|e| {
+        ServerError::Validation(format!("URL '{trimmed}' tidak valid: {e}"))
+    })?;
+    if !matches!(parsed.scheme(), "https" | "http") {
         return Err(ServerError::Forbidden(format!(
-            "modul '{}' diblokir oleh Module Profile akun",
-            spec.module
+            "skema URL '{}' ditolak (hanya http/https yang diizinkan)",
+            parsed.scheme()
+        )));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(ServerError::Forbidden(
+            "URL dengan kredensial userinfo ditolak".to_owned(),
+        ));
+    }
+    let raw_host = parsed
+        .host_str()
+        .ok_or_else(|| ServerError::Validation("URL harus memiliki host".to_owned()))?;
+    let host = raw_host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+
+    if host == "localhost"
+        || host.ends_with(".localhost")
+        || host.ends_with(".local")
+        || host.ends_with(".internal")
+    {
+        return Err(ServerError::Forbidden(format!(
+            "host internal/lokal '{host}' diblokir oleh proteksi SSRF"
+        )));
+    }
+    if let Ok(ip) = host.parse::<IpAddr>()
+        && (is_disallowed_ip(ip) || !allowed_web_domains.iter().any(|d| d.eq_ignore_ascii_case(&host)))
+    {
+        return Err(ServerError::Forbidden(format!(
+            "alamat IP '{host}' ditolak oleh proteksi SSRF/whitelist"
+        )));
+    }
+    if let Ok(ip) = host.parse::<Ipv4Addr>()
+        && is_disallowed_ip(IpAddr::V4(ip))
+    {
+        return Err(ServerError::Forbidden(format!(
+            "alamat IPv4 '{host}' diblokir oleh proteksi SSRF"
         )));
     }
 
-    // Check if spec has explicit DocPerm rules (Phase 1 826-DocType specs)
-    if !spec.permissions.is_empty() {
-        let mut allowed = false;
-        let mut if_owner_only = true;
-        let mut max_read = 0u32;
-        let mut max_write = 0u32;
+    let domain_ok = allowed_web_domains.iter().any(|raw_domain| {
+        let d = raw_domain.trim().trim_start_matches('.').to_ascii_lowercase();
+        !d.is_empty() && (host == d || host.ends_with(&format!(".{d}")))
+    });
+    if !domain_ok {
+        return Err(ServerError::Forbidden(format!(
+            "host URL '{host}' tidak terdaftar pada whitelist Admin Server"
+        )));
+    }
+    Ok(parsed)
+}
 
-        for perm in &spec.permissions {
-            let role_matches = perm.role == "All" || principal.roles.iter().any(|r| r == &perm.role);
-            if !role_matches {
-                continue;
-            }
-            if perm.permlevel == 0 && perm_matches_action(perm, action) {
-                allowed = true;
-                if !perm.if_owner {
-                    if_owner_only = false;
-                }
-            }
-            if perm.read {
-                max_read = max_read.max(perm.permlevel);
-            }
-            if perm.write {
-                max_write = max_write.max(perm.permlevel);
+async fn fetch_bounded_web_page(parsed: &reqwest::Url) -> Result<Value, ServerError> {
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| ServerError::Validation("URL harus memiliki host".to_owned()))?
+        .trim_start_matches('[')
+        .trim_end_matches(']');
+    let port = parsed.port_or_known_default().unwrap_or(443);
+
+    if host.parse::<IpAddr>().is_err() {
+        let resolved = tokio::net::lookup_host((host, port))
+            .await
+            .map_err(|e| {
+                ServerError::Validation(format!(
+                    "gagal menyelesaikan DNS untuk host '{host}': {e}"
+                ))
+            })?;
+        let mut any_ip = false;
+        for addr in resolved {
+            any_ip = true;
+            if is_disallowed_ip(addr.ip()) {
+                return Err(ServerError::Forbidden(format!(
+                    "resolusi DNS '{host}' mengarah ke IP privat/loopback ({}) yang diblokir SSRF",
+                    addr.ip()
+                )));
             }
         }
-
-        return Ok(PolicyDecision {
-            allowed,
-            if_owner_only,
-            max_readable_permlevel: max_read,
-            max_writable_permlevel: max_write,
-            bypass_rls: false,
-        });
+        if !any_ip {
+            return Err(ServerError::Validation(format!(
+                "tidak ada alamat IP yang ditemukan untuk '{host}'"
+            )));
+        }
     }
 
-    // Fallback tier/role evaluation for Spike 50 baseline specs where permissions[] is empty
-    let is_manager = principal
-        .roles
-        .iter()
-        .any(|r| r.contains("Manager") || r == "Pajak Admin");
-    let allowed = match principal.tier {
-        countimo_types::UserTier::Tier0AdminServer => true,
-        countimo_types::UserTier::Tier1AdminOps => true,
-        countimo_types::UserTier::Tier2Head => match action {
-            PermissionAction::Delete => is_manager,
-            _ => true,
-        },
-        countimo_types::UserTier::Tier3Staff => match action {
-            PermissionAction::Read
-            | PermissionAction::Create
-            | PermissionAction::Write
-            | PermissionAction::Select
-            | PermissionAction::Print => true,
-            PermissionAction::Submit => is_manager,
-            _ => false,
-        },
-        countimo_types::UserTier::Tier4Auditor => matches!(
-            action,
-            PermissionAction::Read | PermissionAction::Report | PermissionAction::Select
-        ),
-    };
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(StdDuration::from_secs(5))
+        .build()
+        .map_err(|e| ServerError::Internal(format!("gagal inisialisasi klien HTTP: {e}")))?;
 
-    Ok(PolicyDecision {
-        allowed,
-        if_owner_only: false,
-        max_readable_permlevel: if is_manager { 2 } else { 0 },
-        max_writable_permlevel: if is_manager { 2 } else { 0 },
-        bypass_rls: false,
-    })
+    let resp = client.get(parsed.clone()).send().await.map_err(|e| {
+        ServerError::Validation(format!("gagal mengambil halaman web '{}': {e}", parsed.as_str()))
+    })?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(ServerError::Validation(format!(
+            "pengambilan halaman web '{}' gagal dengan status HTTP {}",
+            parsed.as_str(),
+            status.as_u16()
+        )));
+    }
+
+    let bytes = resp.bytes().await.map_err(|e| {
+        ServerError::Validation(format!("gagal membaca respons HTTP '{}': {e}", parsed.as_str()))
+    })?;
+    const MAX_WEB_BYTES: usize = 65_536;
+    let slice = if bytes.len() > MAX_WEB_BYTES {
+        &bytes[..MAX_WEB_BYTES]
+    } else {
+        &bytes[..]
+    };
+    let text = String::from_utf8_lossy(slice).into_owned();
+    let fence = UntrustedDataFence::new_random();
+    let fenced = fence.wrap("web_fetch", &text);
+    Ok(json!({
+        "url": parsed.as_str(),
+        "status": status.as_u16(),
+        "truncated": bytes.len() > MAX_WEB_BYTES,
+        "content": fenced.wrapped_text,
+        "tainted": true,
+    }))
+}
+
+async fn verify_account_pin_or_totp<S: AuthStore, C: Clock>(
+    auth_service: &AuthService<S, C>,
+    account: &AuthAccountRecord,
+    code: &str,
+) -> Result<(), ServerError> {
+    if account.totp_enabled
+        && let Some(ref secret_b32) = account.totp_secret_enc
+    {
+        if auth_service.verify_totp_code(secret_b32, &account.username, code) {
+            return Ok(());
+        }
+        return Err(ServerError::Forbidden(
+            "kode 2FA TOTP tidak valid untuk persetujuan transaksi AI".to_owned(),
+        ));
+    }
+    if auth_service.verify_password(code, &account.password_hash).await? {
+        return Ok(());
+    }
+    Err(ServerError::Forbidden(
+        "kode PIN/kata sandi tidak valid untuk persetujuan transaksi AI".to_owned(),
+    ))
+}
+
+fn extract_mutation_payload(args: &Value) -> Option<Map<String, Value>> {
+    args.get("records")
+        .and_then(Value::as_array)
+        .and_then(|arr| arr.first())
+        .and_then(Value::as_object)
+        .or_else(|| args.get("fields").and_then(Value::as_object))
+        .cloned()
 }
 
 fn decimal_from_value(v: &Value) -> Option<Decimal> {
@@ -786,14 +886,8 @@ pub async fn read_tool_handler(
             })?;
             let spec = resolve_doctype_spec(&state, &dt)?;
             let decision =
-                evaluate_doctype_access(&state.pool, principal, spec, PermissionAction::Read)
+                authz::authorize_doctype_action(&state, principal, spec, PermissionAction::Read)
                     .await?;
-            if !decision.allowed {
-                return Err(ServerError::Forbidden(format!(
-                    "tidak memiliki izin READ pada '{}'",
-                    spec.name
-                )));
-            }
             let visible_fields: Vec<Value> = spec
                 .fields
                 .iter()
@@ -825,10 +919,17 @@ pub async fn read_tool_handler(
                 .trim()
                 .to_ascii_lowercase();
             let module_filter = req.arguments["module"].as_str().map(|s| s.to_ascii_lowercase());
+            let blocked_modules = load_blocked_modules(&state, principal).await?;
             let mut matches = Vec::new();
             for spec in state.registry.doctypes() {
                 if let Some(ref mf) = module_filter
                     && spec.module.to_ascii_lowercase() != *mf
+                {
+                    continue;
+                }
+                if blocked_modules
+                    .iter()
+                    .any(|m| m.eq_ignore_ascii_case(&spec.module))
                 {
                     continue;
                 }
@@ -837,9 +938,6 @@ pub async fn read_tool_handler(
                     && !spec.name.to_ascii_lowercase().contains(&q)
                     && !spec.label_id.to_ascii_lowercase().contains(&q)
                 {
-                    continue;
-                }
-                if is_module_blocked(&state.pool, principal, &spec.module).await? {
                     continue;
                 }
                 matches.push(json!({
@@ -855,30 +953,154 @@ pub async fn read_tool_handler(
             }
             json!({ "matches": matches, "citations": ["meta:registry"] })
         }
+        "cari_spesifikasi_skema" => {
+            let pattern = req.arguments["pattern"]
+                .as_str()
+                .or_else(|| req.arguments["query"].as_str())
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase();
+            if pattern.is_empty() {
+                return Err(ServerError::Validation(
+                    "argumen 'pattern' wajib diisi".to_owned(),
+                ));
+            }
+            let blocked_modules = load_blocked_modules(&state, principal).await?;
+            let mut matches = Vec::new();
+            for spec in state.registry.doctypes() {
+                if blocked_modules
+                    .iter()
+                    .any(|m| m.eq_ignore_ascii_case(&spec.module))
+                {
+                    continue;
+                }
+                let dt_match = spec.slug.contains(&pattern)
+                    || spec.name.to_ascii_lowercase().contains(&pattern)
+                    || spec.label_id.to_ascii_lowercase().contains(&pattern);
+                let matching_fields: Vec<Value> = spec
+                    .fields
+                    .iter()
+                    .filter(|f| {
+                        f.fieldname.to_ascii_lowercase().contains(&pattern)
+                            || f.label_id.to_ascii_lowercase().contains(&pattern)
+                            || f.hint_awam
+                                .as_deref()
+                                .is_some_and(|h| h.to_ascii_lowercase().contains(&pattern))
+                    })
+                    .take(5)
+                    .map(|f| {
+                        json!({
+                            "fieldname": f.fieldname,
+                            "label_id": f.label_id,
+                            "fieldtype": f.fieldtype,
+                        })
+                    })
+                    .collect();
+                if dt_match || !matching_fields.is_empty() {
+                    matches.push(json!({
+                        "slug": spec.slug,
+                        "name": spec.name,
+                        "label_id": spec.label_id,
+                        "module": spec.module,
+                        "fields": matching_fields,
+                    }));
+                }
+                if matches.len() >= 25 {
+                    break;
+                }
+            }
+            json!({ "matches": matches, "citations": ["meta:registry"] })
+        }
+        "baca_dokumen_referensi" => {
+            let path = req.arguments["path"]
+                .as_str()
+                .unwrap_or_default()
+                .trim();
+            if path.is_empty() || path.contains("..") {
+                return Err(ServerError::Validation(
+                    "argumen 'path' wajib diisi dan tidak boleh mengandung '..'".to_owned(),
+                ));
+            }
+            if let Some(glossary_key) = path.strip_prefix("glossary:") {
+                let term = state
+                    .registry
+                    .glossary_file()
+                    .terms
+                    .iter()
+                    .find(|t| t.glossary_key.eq_ignore_ascii_case(glossary_key.trim()))
+                    .ok_or_else(|| {
+                        ServerError::NotFound(format!(
+                            "istilah glosarium '{glossary_key}' tidak ditemukan"
+                        ))
+                    })?;
+                json!({
+                    "kind": "glossary",
+                    "glossary_key": term.glossary_key,
+                    "label_id": term.label_id,
+                    "istilah_en": term.istilah_en,
+                    "hint_awam": term.hint_awam,
+                    "contoh_umkm": term.contoh_umkm,
+                    "citations": [format!("glossary:{}", term.glossary_key)]
+                })
+            } else {
+                let slug_candidate = path
+                    .strip_prefix("meta:")
+                    .or_else(|| path.strip_prefix("specs/doctypes/"))
+                    .unwrap_or(path)
+                    .trim_end_matches(".json");
+                let spec = resolve_doctype_spec(&state, slug_candidate)?;
+                let decision = authz::authorize_doctype_action(
+                    &state,
+                    principal,
+                    spec,
+                    PermissionAction::Read,
+                )
+                .await?;
+                let fields: Vec<Value> = spec
+                    .fields
+                    .iter()
+                    .filter(|f| f.permlevel <= decision.max_readable_permlevel)
+                    .map(|f| {
+                        json!({
+                            "fieldname": f.fieldname,
+                            "label_id": f.label_id,
+                            "fieldtype": f.fieldtype,
+                            "hint_awam": f.hint_awam,
+                        })
+                    })
+                    .collect();
+                json!({
+                    "kind": "doctype_spec",
+                    "slug": spec.slug,
+                    "name": spec.name,
+                    "label_id": spec.label_id,
+                    "module": spec.module,
+                    "summary_hint_id": spec.summary_hint_id,
+                    "fields": fields,
+                    "citations": [format!("meta:{}", spec.slug)]
+                })
+            }
+        }
         "baca_rekaman" => {
             let dt = extract_doctype_name_from_args(&req.arguments).ok_or_else(|| {
                 ServerError::Validation("argumen 'doctype' wajib diisi".to_owned())
             })?;
             let spec = resolve_doctype_spec(&state, &dt)?;
             let decision =
-                evaluate_doctype_access(&state.pool, principal, spec, PermissionAction::Read)
+                authz::authorize_doctype_action(&state, principal, spec, PermissionAction::Read)
                     .await?;
-            if !decision.allowed {
-                return Err(ServerError::Forbidden(format!(
-                    "tidak memiliki izin READ pada '{}'",
-                    spec.name
-                )));
-            }
             enforce_company_scope(principal, &decision, &req.arguments)?;
             if !spec.is_physical_table() {
                 json!({ "items": [], "citations": [format!("doctype:{}", spec.slug)] })
             } else {
+                let scopes = authz::load_user_permission_scopes(&state, principal).await?;
                 let mut atx = AuthorizedTx::begin(&state.pool, principal).await?;
                 let rows = query_authorized_records(
                     atx.tx_mut(),
                     spec,
                     principal,
                     &decision,
+                    &scopes,
                     &req.arguments,
                 )
                 .await?;
@@ -937,12 +1159,21 @@ pub async fn read_tool_handler(
                 .search_knowledge(principal, q)
                 .await?
         }
-        _ => {
-            json!({
-                "tool": canonical_tool,
-                "status": "ok",
-                "message": "alat baca diselesaikan oleh gerbang AI"
-            })
+        "baca_lampiran"
+        | "cari_lampiran"
+        | "muat_keterampilan_ai"
+        | "delegasi_subagen"
+        | "simpan_memori_preferensi"
+        | "ui.baca_layar_aktif"
+        | "cari_web_referensi" => {
+            return Err(ServerError::NotImplemented(format!(
+                "alat '{canonical_tool}' dijalankan di runtime klien desktop atau belum tersedia di server Fase 1"
+            )));
+        }
+        other => {
+            return Err(ServerError::NotImplemented(format!(
+                "alat baca '{other}' tidak didukung pada gerbang server"
+            )));
         }
     };
 
@@ -971,6 +1202,7 @@ async fn query_authorized_records(
     spec: &DoctypeSpec,
     principal: &AuthPrincipal,
     decision: &PolicyDecision,
+    scopes: &[UserPermissionScope],
     args: &Value,
 ) -> Result<Vec<Value>, ServerError> {
     let table = format!("doc_{}", spec.slug);
@@ -1000,15 +1232,12 @@ async fn query_authorized_records(
         QueryBuilder::new(format!("SELECT {} FROM \"{table}\" WHERE 1=1", cols.join(", ")));
 
     if !decision.bypass_rls {
-        if decision.if_owner_only {
-            qb.push(" AND \"owner\" = ");
-            qb.push_bind(principal.user_id.clone());
-        }
         if spec_has_company_column(spec) && !principal.allowed_companies.is_empty() {
             qb.push(" AND \"company\" = ANY(");
             qb.push_bind(principal.allowed_companies.clone());
             qb.push(")");
         }
+        RlsCompiler::push_and_rls_where(&mut qb, principal, spec, decision.if_owner_only, scopes);
     }
 
     if let Some(filters) = args.get("filters").and_then(Value::as_object) {
@@ -1109,14 +1338,21 @@ pub async fn prepare_tool_handler(
     if let Some(ref dt) = doctype_name {
         let spec = resolve_doctype_spec(&state, dt)?;
         let action = required_permission_for_tool(&canonical_tool, &req.arguments);
-        let decision = evaluate_doctype_access(&state.pool, principal, spec, action).await?;
-        if !decision.allowed {
-            return Err(ServerError::Forbidden(format!(
-                "akun tidak memiliki izin {:?} pada '{}'",
-                action, spec.name
-            )));
-        }
+        let decision = authz::authorize_doctype_action(&state, principal, spec, action).await?;
         enforce_company_scope(principal, &decision, &req.arguments)?;
+        if matches!(
+            canonical_tool.as_str(),
+            "buat_dokumen_draf" | "ui.simpan_draf" | "ubah_dokumen_draf"
+        ) {
+            let payload_map = extract_mutation_payload(&req.arguments).unwrap_or_default();
+            RlsCompiler::check_writable_fields(
+                &payload_map,
+                spec,
+                decision.max_writable_permlevel,
+            )?;
+            authz::enforce_authorization_rules(&state, principal, spec, &payload_map, None)
+                .await?;
+        }
     }
 
     let monetary_total = extract_monetary_total(&req.arguments);
@@ -1239,13 +1475,19 @@ pub async fn execute_tool_handler(
     let challenge_id_str = challenge_uuid.to_string();
     let account_id_str = account_uuid.to_string();
 
-    if let Some(ref srv_sig) = req.server_signature_b64 {
-        let msg = challenge_signing_message(
-            &approval.challenge_id,
-            &approval.canonical_payload_hash_hex,
-        );
-        verify_ed25519_b64(&auth.runtime.server_keypair.public_key_b64(), &msg, srv_sig)?;
-    }
+    let srv_sig = req
+        .server_signature_b64
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            ServerError::Forbidden("tanda tangan server_signature_b64 wajib disertakan".to_owned())
+        })?;
+    let msg = challenge_signing_message(
+        &approval.challenge_id,
+        &approval.canonical_payload_hash_hex,
+    );
+    verify_ed25519_b64(&auth.runtime.server_keypair.public_key_b64(), &msg, srv_sig)?;
 
     // Look up enrolled desktop Ed25519 Device Key & verify Device signature
     let device_row = sqlx::query(
@@ -1325,17 +1567,13 @@ pub async fn execute_tool_handler(
 
     let doctype_name = extract_doctype_name_from_args(&stored_args);
     let mut doc_decision = None;
+    let mut user_scopes: Vec<UserPermissionScope> = Vec::new();
     if let Some(ref dt) = doctype_name {
         let spec = resolve_doctype_spec(&state, dt)?;
         let action = required_permission_for_tool(&stored_tool, &stored_args);
-        let decision = evaluate_doctype_access(&state.pool, principal, spec, action).await?;
-        if !decision.allowed {
-            return Err(ServerError::Forbidden(format!(
-                "izin {:?} pada '{}' ditolak saat eksekusi",
-                action, spec.name
-            )));
-        }
+        let decision = authz::authorize_doctype_action(&state, principal, spec, action).await?;
         enforce_company_scope(principal, &decision, &stored_args)?;
+        user_scopes = authz::load_user_permission_scopes(&state, principal).await?;
         doc_decision = Some(decision);
     }
 
@@ -1351,14 +1589,27 @@ pub async fn execute_tool_handler(
     if let (Some(total), Some(threshold)) =
         (monetary_total, principal.ai_policy.require_pin_above_amount)
         && total >= threshold
-        && approval
+    {
+        let code = approval
             .pin_or_totp_code
             .as_deref()
-            .is_none_or(|c| c.trim().is_empty())
-    {
-        return Err(ServerError::Forbidden(
-            "kode PIN/TOTP wajib diisi untuk transaksi di atas ambang batas".to_owned(),
-        ));
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .ok_or_else(|| {
+                ServerError::Forbidden(
+                    "kode PIN/TOTP wajib diisi untuk transaksi di atas ambang batas".to_owned(),
+                )
+            })?;
+        let account = state
+            .auth_store
+            .get_account_by_id(&principal.auth_account_id)
+            .await?
+            .ok_or_else(|| {
+                ServerError::Forbidden(
+                    "akun tidak ditemukan untuk verifikasi PIN/TOTP".to_owned(),
+                )
+            })?;
+        verify_account_pin_or_totp(&state.auth_service, &account, code).await?;
     }
 
     // Atomically consume single-use challenge inside AuthorizedTx
@@ -1391,6 +1642,7 @@ pub async fn execute_tool_handler(
         &state,
         principal,
         doc_decision.as_ref(),
+        &user_scopes,
         &stored_tool,
         &stored_args,
         &auth.runtime.allowed_web_domains,
@@ -1437,11 +1689,13 @@ pub async fn execute_tool_handler(
     })))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn execute_confirmed_mutation(
     tx: &mut Transaction<'_, Postgres>,
     state: &AppState,
     principal: &AuthPrincipal,
     decision: Option<&PolicyDecision>,
+    scopes: &[UserPermissionScope],
     tool_name: &str,
     args: &Value,
     allowed_web_domains: &[String],
@@ -1457,16 +1711,17 @@ async fn execute_confirmed_mutation(
                     "dokumen Single/Virtual tidak dibuat melalui mutasi draf tabel".to_owned(),
                 ));
             }
-            let payload_map = args
-                .get("records")
-                .and_then(Value::as_array)
-                .and_then(|arr| arr.first())
-                .and_then(Value::as_object)
-                .or_else(|| args.get("fields").and_then(Value::as_object))
-                .cloned()
-                .unwrap_or_default();
-
-            let doc_name = insert_draft_row(tx, spec, principal, &payload_map).await?;
+            let payload_map = extract_mutation_payload(args).unwrap_or_default();
+            let doc_name = insert_draft_row(
+                tx,
+                state,
+                spec,
+                principal,
+                decision,
+                scopes,
+                payload_map,
+            )
+            .await?;
             Ok(json!({
                 "doctype": spec.slug,
                 "doc_name": doc_name,
@@ -1478,6 +1733,11 @@ async fn execute_confirmed_mutation(
                 ServerError::Validation("doctype wajib diisi".to_owned())
             })?;
             let spec = resolve_doctype_spec(state, &dt)?;
+            if !spec.is_physical_table() {
+                return Err(ServerError::Validation(
+                    "dokumen Single/Virtual tidak diubah melalui mutasi draf tabel".to_owned(),
+                ));
+            }
             let doc_name = args
                 .get("names")
                 .and_then(Value::as_array)
@@ -1489,7 +1749,17 @@ async fn execute_confirmed_mutation(
                 .get("fields")
                 .and_then(Value::as_object)
                 .ok_or_else(|| ServerError::Validation("objek 'fields' wajib diisi".to_owned()))?;
-            update_draft_row(tx, spec, principal, decision, doc_name, fields).await?;
+            update_draft_row(
+                tx,
+                state,
+                spec,
+                principal,
+                decision,
+                scopes,
+                doc_name,
+                fields,
+            )
+            .await?;
             Ok(json!({
                 "doctype": spec.slug,
                 "doc_name": doc_name,
@@ -1501,6 +1771,11 @@ async fn execute_confirmed_mutation(
                 ServerError::Validation("doctype wajib diisi".to_owned())
             })?;
             let spec = resolve_doctype_spec(state, &dt)?;
+            if !spec.is_physical_table() {
+                return Err(ServerError::Validation(
+                    "dokumen Single/Virtual tidak dapat dihapus".to_owned(),
+                ));
+            }
             let doc_name = args
                 .get("names")
                 .and_then(Value::as_array)
@@ -1508,7 +1783,7 @@ async fn execute_confirmed_mutation(
                 .and_then(Value::as_str)
                 .or_else(|| args.get("doc_name").and_then(Value::as_str))
                 .ok_or_else(|| ServerError::Validation("nama dokumen wajib diisi".to_owned()))?;
-            delete_draft_row(tx, spec, principal, decision, doc_name).await?;
+            delete_draft_row(tx, state, spec, principal, decision, scopes, doc_name).await?;
             Ok(json!({
                 "doctype": spec.slug,
                 "doc_name": doc_name,
@@ -1549,7 +1824,17 @@ async fn execute_confirmed_mutation(
                     )));
                 }
             };
-            transition_doc_status(tx, spec, principal, decision, doc_name, target_status).await?;
+            transition_doc_status(
+                tx,
+                state,
+                spec,
+                principal,
+                decision,
+                scopes,
+                doc_name,
+                target_status,
+            )
+            .await?;
             Ok(json!({
                 "doctype": spec.slug,
                 "doc_name": doc_name,
@@ -1578,24 +1863,13 @@ async fn execute_confirmed_mutation(
             };
             Ok(json!({ "operation": op, "result": result.normalize().to_string() }))
         }
-        "minta_kredensial_aman" => Ok(json!({
-            "secret_key": args["secret_key"].as_str().unwrap_or_default(),
-            "stored_in_keyring": true,
-            "redacted": true
-        })),
+        "minta_kredensial_aman" => Err(ServerError::NotImplemented(
+            "minta_kredensial_aman hanya dieksekusi di sisi klien melalui OS Keyring Tauri (save_llm_provider_config / UiBridge); server tidak pernah menerima atau menyimpan kredensial".to_owned(),
+        )),
         "ambil_halaman_web" => {
             let url = args["url"].as_str().unwrap_or_default();
-            let domain_ok = allowed_web_domains
-                .iter()
-                .any(|d| url.contains(d.as_str()));
-            if !domain_ok {
-                return Err(ServerError::Forbidden(format!(
-                    "domain URL '{url}' tidak terdaftar pada whitelist Admin Server"
-                )));
-            }
-            let fence = UntrustedDataFence::new_random();
-            let fenced = fence.wrap("web_fetch", &format!("Referensi domain terwhitelist: {url}"));
-            Ok(json!({ "url": url, "content": fenced.wrapped_text, "tainted": true }))
+            let parsed = validate_allowed_web_url(url, allowed_web_domains)?;
+            fetch_bounded_web_page(&parsed).await
         }
         other => Err(ServerError::Validation(format!(
             "alat mutasi '{other}' tidak dikenal"
@@ -1605,56 +1879,92 @@ async fn execute_confirmed_mutation(
 
 async fn insert_draft_row(
     tx: &mut Transaction<'_, Postgres>,
-    spec: &DoctypeSpec,
-    principal: &AuthPrincipal,
-    payload: &Map<String, Value>,
-) -> Result<String, ServerError> {
-    let table = format!("doc_{}", spec.slug);
-    let doc_name = generate_doc_name(tx, spec, payload).await?;
-    let physical_map: BTreeMap<&str, &countimo_metadata::FieldSpec> = spec
-        .fields
-        .iter()
-        .filter(|f| !f.is_virtual && f.fieldtype.sql_column_type().is_some())
-        .map(|f| (f.fieldname.as_str(), f))
-        .collect();
-
-    let mut qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(format!(
-        "INSERT INTO \"{table}\" (\"name\", \"owner\", \"modified_by\", \"docstatus\""
-    ));
-    let mut binds: Vec<(&countimo_metadata::FieldSpec, Value)> = Vec::new();
-    for (col, fspec) in &physical_map {
-        if let Some(v) = payload.get(*col) {
-            qb.push(format!(", \"{col}\""));
-            binds.push((*fspec, v.clone()));
-        }
-    }
-    qb.push(") VALUES (");
-    qb.push_bind(doc_name.clone());
-    qb.push(", ");
-    qb.push_bind(principal.user_id.clone());
-    qb.push(", ");
-    qb.push_bind(principal.username.clone());
-    qb.push(", 0");
-    for (fspec, v) in &binds {
-        qb.push(", ");
-        push_typed_field_bind(&mut qb, fspec, v)?;
-    }
-    qb.push(")");
-    qb.build().execute(&mut **tx).await?;
-    Ok(doc_name)
-}
-
-async fn update_draft_row(
-    tx: &mut Transaction<'_, Postgres>,
+    state: &AppState,
     spec: &DoctypeSpec,
     principal: &AuthPrincipal,
     decision: Option<&PolicyDecision>,
+    scopes: &[UserPermissionScope],
+    mut payload: Map<String, Value>,
+) -> Result<String, ServerError> {
+    let max_write = decision.map(|d| d.max_writable_permlevel).unwrap_or(0);
+    let if_owner_only = decision.is_some_and(|d| d.if_owner_only);
+
+    RlsCompiler::check_writable_fields(&payload, spec, max_write)?;
+    authz::enforce_authorization_rules(state, principal, spec, &payload, None).await?;
+    FetchFromResolver::resolve_for_write(tx, &state.registry, spec, &mut payload).await?;
+
+    let doc_name = generate_doc_name(tx, spec, &payload).await?;
+    if spec.kind == EntityKind::Tree
+        && !payload.contains_key("lft")
+        && !payload.contains_key("rgt")
+    {
+        let p_col = TreeEngine::parent_column(spec);
+        let parent_val = payload
+            .get(&p_col)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        if let Some(ref p) = parent_val {
+            let table = format!("doc_{}", spec.slug);
+            let parent_exists: bool = sqlx::query(&format!(
+                "SELECT EXISTS(SELECT 1 FROM \"{table}\" WHERE \"name\" = $1)"
+            ))
+            .bind(p)
+            .fetch_one(&mut **tx)
+            .await?
+            .get(0);
+            if parent_exists {
+                let (lft, rgt) = TreeEngine::insert_node(tx, spec, &doc_name, Some(p)).await?;
+                payload.insert("lft".to_owned(), json!(lft));
+                payload.insert("rgt".to_owned(), json!(rgt));
+            } else {
+                payload.insert("lft".to_owned(), json!(1));
+                payload.insert("rgt".to_owned(), json!(2));
+            }
+        } else {
+            let (lft, rgt) = TreeEngine::insert_node(tx, spec, &doc_name, None).await?;
+            payload.insert("lft".to_owned(), json!(lft));
+            payload.insert("rgt".to_owned(), json!(rgt));
+        }
+    }
+
+    insert_physical_row(tx, spec, &doc_name, &payload, &principal.user_id, None).await?;
+    replace_children(tx, state, spec, &doc_name, &payload, &principal.user_id, false).await?;
+
+    authz::verify_row_rls_access(
+        tx,
+        principal,
+        spec,
+        &doc_name,
+        if_owner_only,
+        scopes,
+        "dokumen baru berada di luar cakupan User Permission akun Anda",
+    )
+    .await?;
+
+    Ok(doc_name)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn update_draft_row(
+    tx: &mut Transaction<'_, Postgres>,
+    state: &AppState,
+    spec: &DoctypeSpec,
+    principal: &AuthPrincipal,
+    decision: Option<&PolicyDecision>,
+    scopes: &[UserPermissionScope],
     doc_name: &str,
     fields: &Map<String, Value>,
 ) -> Result<(), ServerError> {
+    let max_write = decision.map(|d| d.max_writable_permlevel).unwrap_or(0);
+    let if_owner_only = decision.is_some_and(|d| d.if_owner_only);
+    RlsCompiler::check_writable_fields(fields, spec, max_write)?;
+
     let table = format!("doc_{}", spec.slug);
+    let cols = select_column_list(spec);
     let existing = sqlx::query(&format!(
-        "SELECT \"docstatus\", \"owner\" FROM \"{table}\" WHERE \"name\" = $1 FOR UPDATE"
+        "SELECT {cols} FROM \"{table}\" WHERE \"name\" = $1 FOR UPDATE"
     ))
     .bind(doc_name)
     .fetch_optional(&mut **tx)
@@ -1667,14 +1977,23 @@ async fn update_draft_row(
             "ubah_dokumen_draf hanya diizinkan pada dokumen berstatus Draf (0)".to_owned(),
         ));
     }
-    if decision.is_some_and(|d| !d.bypass_rls && d.if_owner_only) {
-        let owner: String = existing.try_get("owner")?;
-        if owner != principal.user_id {
-            return Err(ServerError::Forbidden(
-                "izin if_owner hanya mengizinkan pemilik dokumen".to_owned(),
-            ));
-        }
-    }
+
+    authz::verify_row_rls_access(
+        tx,
+        principal,
+        spec,
+        doc_name,
+        if_owner_only,
+        scopes,
+        "hanya pemilik atau pengguna dalam cakupan User Permission yang dapat mengubah dokumen ini",
+    )
+    .await?;
+
+    let existing_doc = row_to_json(&existing, spec)?;
+    authz::enforce_authorization_rules(state, principal, spec, fields, Some(&existing_doc)).await?;
+
+    let mut resolved_fields = fields.clone();
+    FetchFromResolver::resolve_for_write(tx, &state.registry, spec, &mut resolved_fields).await?;
 
     let physical_map: BTreeMap<&str, &countimo_metadata::FieldSpec> = spec
         .fields
@@ -1686,16 +2005,10 @@ async fn update_draft_row(
     let mut qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(format!(
         "UPDATE \"{table}\" SET \"modified\" = NOW(), \"modified_by\" = "
     ));
-    qb.push_bind(principal.username.clone());
+    qb.push_bind(principal.user_id.clone());
 
-    for (k, v) in fields {
+    for (k, v) in &resolved_fields {
         if let Some(fspec) = physical_map.get(k.as_str()) {
-            if decision.is_some_and(|d| !d.bypass_rls && fspec.permlevel > d.max_writable_permlevel)
-            {
-                return Err(ServerError::Forbidden(format!(
-                    "permlevel kolom '{k}' melebihi hak tulis akun"
-                )));
-            }
             qb.push(format!(", \"{k}\" = "));
             push_typed_field_bind(&mut qb, fspec, v)?;
         }
@@ -1703,24 +2016,65 @@ async fn update_draft_row(
     qb.push(" WHERE \"name\" = ");
     qb.push_bind(doc_name.to_owned());
     qb.build().execute(&mut **tx).await?;
+
+    replace_children(
+        tx,
+        state,
+        spec,
+        doc_name,
+        &resolved_fields,
+        &principal.user_id,
+        true,
+    )
+    .await?;
+
+    authz::verify_row_rls_access(
+        tx,
+        principal,
+        spec,
+        doc_name,
+        if_owner_only,
+        scopes,
+        "perubahan menempatkan dokumen di luar cakupan User Permission akun Anda",
+    )
+    .await?;
     Ok(())
 }
 
 async fn delete_draft_row(
     tx: &mut Transaction<'_, Postgres>,
+    state: &AppState,
     spec: &DoctypeSpec,
     principal: &AuthPrincipal,
     decision: Option<&PolicyDecision>,
+    scopes: &[UserPermissionScope],
     doc_name: &str,
 ) -> Result<(), ServerError> {
+    let if_owner_only = decision.is_some_and(|d| d.if_owner_only);
     let table = format!("doc_{}", spec.slug);
+    let cols = select_column_list(spec);
     let existing = sqlx::query(&format!(
-        "SELECT \"docstatus\", \"owner\" FROM \"{table}\" WHERE \"name\" = $1 FOR UPDATE"
+        "SELECT {cols} FROM \"{table}\" WHERE \"name\" = $1 FOR UPDATE"
     ))
     .bind(doc_name)
     .fetch_optional(&mut **tx)
     .await?
     .ok_or_else(|| ServerError::NotFound(format!("{} '{doc_name}' tidak ditemukan", spec.label_id)))?;
+
+    authz::verify_row_rls_access(
+        tx,
+        principal,
+        spec,
+        doc_name,
+        if_owner_only,
+        scopes,
+        "hanya pemilik atau pengguna dalam cakupan User Permission yang dapat menghapus dokumen ini",
+    )
+    .await?;
+
+    let existing_doc = row_to_json(&existing, spec)?;
+    authz::enforce_authorization_rules(state, principal, spec, &Map::new(), Some(&existing_doc))
+        .await?;
 
     let ds: i16 = existing.try_get("docstatus")?;
     if ds != 0 {
@@ -1728,14 +2082,24 @@ async fn delete_draft_row(
             "hanya dokumen Draf (0) yang boleh dihapus".to_owned(),
         ));
     }
-    if decision.is_some_and(|d| !d.bypass_rls && d.if_owner_only) {
-        let owner: String = existing.try_get("owner")?;
-        if owner != principal.user_id {
-            return Err(ServerError::Forbidden(
-                "izin if_owner melarang hapus dokumen milik pengguna lain".to_owned(),
-            ));
+
+    for f in &spec.fields {
+        if f.fieldtype.is_child_table()
+            && let Some(ref cname) = f.options.child_doctype
+            && let Some(cspec) = state.registry.get_by_name(cname)
+        {
+            sqlx::query(&format!(
+                "DELETE FROM \"doc_{}\" WHERE \"parenttype\" = $1 AND \"parent\" = $2 AND \"parentfield\" = $3",
+                cspec.slug
+            ))
+            .bind(&spec.name)
+            .bind(doc_name)
+            .bind(&f.fieldname)
+            .execute(&mut **tx)
+            .await?;
         }
     }
+
     sqlx::query(&format!("DELETE FROM \"{table}\" WHERE \"name\" = $1"))
         .bind(doc_name)
         .execute(&mut **tx)
@@ -1743,11 +2107,14 @@ async fn delete_draft_row(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn transition_doc_status(
     tx: &mut Transaction<'_, Postgres>,
+    state: &AppState,
     spec: &DoctypeSpec,
     principal: &AuthPrincipal,
     decision: Option<&PolicyDecision>,
+    scopes: &[UserPermissionScope],
     doc_name: &str,
     target_status: i16,
 ) -> Result<(), ServerError> {
@@ -1757,14 +2124,31 @@ async fn transition_doc_status(
             spec.name
         )));
     }
+    let if_owner_only = decision.is_some_and(|d| d.if_owner_only);
     let table = format!("doc_{}", spec.slug);
+    let cols = select_column_list(spec);
     let existing = sqlx::query(&format!(
-        "SELECT \"docstatus\", \"owner\" FROM \"{table}\" WHERE \"name\" = $1 FOR UPDATE"
+        "SELECT {cols} FROM \"{table}\" WHERE \"name\" = $1 FOR UPDATE"
     ))
     .bind(doc_name)
     .fetch_optional(&mut **tx)
     .await?
     .ok_or_else(|| ServerError::NotFound(format!("{} '{doc_name}' tidak ditemukan", spec.label_id)))?;
+
+    authz::verify_row_rls_access(
+        tx,
+        principal,
+        spec,
+        doc_name,
+        if_owner_only,
+        scopes,
+        "hanya pemilik atau pengguna dalam cakupan User Permission yang dapat mengubah status dokumen ini",
+    )
+    .await?;
+
+    let existing_doc = row_to_json(&existing, spec)?;
+    authz::enforce_authorization_rules(state, principal, spec, &Map::new(), Some(&existing_doc))
+        .await?;
 
     let ds: i16 = existing.try_get("docstatus")?;
     if target_status == 1 && ds != 0 {
@@ -1777,19 +2161,12 @@ async fn transition_doc_status(
             "hanya dokumen Disubmit (1) yang bisa di-Cancel".to_owned(),
         ));
     }
-    if decision.is_some_and(|d| !d.bypass_rls && d.if_owner_only) {
-        let owner: String = existing.try_get("owner")?;
-        if owner != principal.user_id {
-            return Err(ServerError::Forbidden(
-                "izin if_owner menolak transisi dokumen pengguna lain".to_owned(),
-            ));
-        }
-    }
+
     sqlx::query(&format!(
         "UPDATE \"{table}\" SET \"docstatus\" = $1, \"modified\" = NOW(), \"modified_by\" = $2 WHERE \"name\" = $3"
     ))
     .bind(target_status)
-    .bind(&principal.username)
+    .bind(&principal.user_id)
     .bind(doc_name)
     .execute(&mut **tx)
     .await?;
@@ -2188,9 +2565,6 @@ mod tests {
         let specs_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs");
         let registry = MetadataRegistry::load_from_dir(&specs_dir).unwrap();
         let spec = registry.get("sales_invoice").expect("sales_invoice spec");
-        let lazy_pool = sqlx::postgres::PgPoolOptions::new()
-            .connect_lazy("postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev")
-            .expect("lazy pool");
 
         let mut staff = test_principal(UserTier::Tier3Staff, AiMode::DraftOnly);
         staff.roles = vec![
@@ -2204,9 +2578,8 @@ mod tests {
             PermissionAction::Create,
             PermissionAction::Submit,
         ] {
-            let decision = evaluate_doctype_access(&lazy_pool, &staff, spec, action)
-                .await
-                .expect("evaluate_doctype_access offline");
+            let decision = PolicyGate::evaluate_doctype_with_context(&staff, spec, action, &[], None)
+                .expect("PolicyGate evaluate_doctype_with_context offline");
             assert!(
                 decision.allowed,
                 "Accounts User role must grant {action:?} on Sales Invoice"
@@ -2218,5 +2591,247 @@ mod tests {
         assert!(check_ai_policy(&staff, "jalankan_aksi_dokumen", true).is_err());
         assert!(check_ai_policy(&staff, "hapus_dokumen_draf", true).is_err());
         assert!(check_ai_policy(&staff, "ui.jalankan_submit", true).is_err());
+    }
+
+    #[tokio::test]
+    async fn session_gate_generation_bump_and_mandatory_server_signature_are_enforced() {
+        use axum::body::Body;
+        use axum::http::{Method, Request, StatusCode};
+        use sqlx::postgres::PgPoolOptions;
+        use tower::ServiceExt;
+
+        let specs_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs");
+        let registry = Arc::new(MetadataRegistry::load_from_dir(&specs_dir).unwrap());
+        let lazy_pool = PgPoolOptions::new()
+            .connect_lazy("postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev")
+            .expect("lazy pool");
+
+        let runtime = Arc::new(AiGateRuntime::new(Ed25519KeyPair::generate(
+            "unit-test-gen-sig",
+        )));
+        let state = AppState::new(lazy_pool, registry).with_ai_runtime(Arc::clone(&runtime));
+        let principal = test_principal(UserTier::Tier3Staff, AiMode::DraftOnly);
+        let gen0_jwt = runtime
+            .server_keypair
+            .sign_jwt(&json!({
+                "principal": principal,
+                "gen": 0,
+                "exp": (Utc::now() + Duration::minutes(10)).timestamp(),
+            }))
+            .unwrap();
+
+        // Bump generation -> gen=0 JWT must immediately be rejected with 401
+        let next_gen = state
+            .session_gate
+            .bump_account_generation(&principal.auth_account_id);
+        assert_eq!(next_gen, 1);
+
+        let app = crate::build_app_with_state(state);
+        let req_stale = Request::builder()
+            .method(Method::POST)
+            .uri("/api/v1/ai/tools/read")
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {gen0_jwt}"))
+            .body(Body::from(r#"{"tool_name":"baca_rekaman","arguments":{}}"#))
+            .unwrap();
+        let resp_stale = app.clone().oneshot(req_stale).await.unwrap();
+        assert_eq!(resp_stale.status(), StatusCode::UNAUTHORIZED);
+
+        // Fresh gen=1 JWT passes SessionGate, and /execute without server_signature_b64 is rejected (403)
+        let gen1_jwt = runtime
+            .server_keypair
+            .sign_jwt(&json!({
+                "principal": principal,
+                "gen": 1,
+                "exp": (Utc::now() + Duration::minutes(10)).timestamp(),
+            }))
+            .unwrap();
+        let approval = SignedConfirmationApproval {
+            challenge_id: Uuid::new_v4().to_string(),
+            canonical_payload_hash_hex: "aa".repeat(32),
+            device_id: principal.device_id.clone(),
+            device_signature_b64: "AAAA".to_owned(),
+            pin_or_totp_code: None,
+            approved_at: Utc::now(),
+        };
+        for missing_sig in [json!(null), json!("   ")] {
+            let body = json!({
+                "approval": approval,
+                "arguments": { "doctype": "sales_invoice" },
+                "server_signature_b64": missing_sig,
+            });
+            let req_exec = Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/ai/tools/execute")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {gen1_jwt}"))
+                .body(Body::from(body.to_string()))
+                .unwrap();
+            let resp_exec = app.clone().oneshot(req_exec).await.unwrap();
+            assert_eq!(resp_exec.status(), StatusCode::FORBIDDEN);
+        }
+    }
+
+    #[tokio::test]
+    async fn totp_and_argon2_pin_verification_rejects_bypass_and_accepts_valid_codes() {
+        use countimo_rbac::auth_service::generate_totp_code;
+        use countimo_rbac::{FixedClock, InMemoryAuthStore};
+
+        let store = Arc::new(InMemoryAuthStore::new());
+        let fixed_now = DateTime::parse_from_rfc3339("2026-12-02T10:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let clock = Arc::new(FixedClock::new(fixed_now));
+        let auth_svc = AuthService::new(store, clock);
+
+        let enrollment = auth_svc.generate_totp_enrollment("kasir").unwrap();
+        let password_hash = auth_svc.hash_password("PinRahasia#2026").await.unwrap();
+        let mut account = AuthAccountRecord {
+            auth_account_id: Uuid::new_v4().to_string(),
+            user_id: "kasir@umkm.id".to_owned(),
+            username: "kasir".to_owned(),
+            password_hash,
+            tier: UserTier::Tier3Staff,
+            totp_secret_enc: Some(enrollment.secret_base32.clone()),
+            totp_enabled: true,
+            recovery_code_hashes: Vec::new(),
+            failed_attempts: 0,
+            locked_until: None,
+            is_active: true,
+            roles: vec!["Accounts User".to_owned()],
+            module_profile: None,
+            allowed_companies: vec!["PT A".to_owned()],
+            ai_policy: AiAccountPolicy::default(),
+            last_login_at: None,
+            created_at: fixed_now,
+            updated_at: fixed_now,
+        };
+
+        assert!(verify_account_pin_or_totp(&auth_svc, &account, "bypass").await.is_err());
+        assert!(verify_account_pin_or_totp(&auth_svc, &account, "000000").await.is_err());
+        let valid_totp = generate_totp_code(
+            &enrollment.secret_base32,
+            "kasir",
+            fixed_now.timestamp().max(0) as u64,
+        )
+        .unwrap();
+        assert!(verify_account_pin_or_totp(&auth_svc, &account, &valid_totp).await.is_ok());
+
+        // When TOTP is disabled, Argon2id password/PIN is verified
+        account.totp_enabled = false;
+        account.totp_secret_enc = None;
+        assert!(verify_account_pin_or_totp(&auth_svc, &account, "bypass").await.is_err());
+        assert!(
+            verify_account_pin_or_totp(&auth_svc, &account, "PinRahasia#2026")
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn web_fetch_ssrf_and_allowlist_parser_blocks_bypasses_and_fetches_bounded_text() {
+        let allowed = vec!["bi.go.id".to_owned(), "pajak.go.id".to_owned()];
+
+        assert!(validate_allowed_web_url("https://bi.go.id/kurs", &allowed).is_ok());
+        assert!(validate_allowed_web_url("https://www.pajak.go.id/id", &allowed).is_ok());
+
+        for bad in [
+            "https://evil.com/?ok=bi.go.id",
+            "https://notbi.go.id/kurs",
+            "https://user@bi.go.id/kurs",
+            "ftp://bi.go.id/file",
+            "http://127.0.0.1/bi.go.id",
+            "http://169.254.169.254/latest/meta-data",
+            "http://10.0.0.1/internal",
+            "http://[::1]/bi.go.id",
+            "http://localhost/bi.go.id",
+        ] {
+            assert!(
+                validate_allowed_web_url(bad, &allowed).is_err(),
+                "expected SSRF/allowlist rejection for {bad}"
+            );
+        }
+
+        // Verify real bounded HTTP GET + UntrustedDataFence against local ephemeral server
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            if let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = [0u8; 512];
+                let _ = sock.read(&mut buf).await;
+                let body = "Kurs Tengah BI: 16000";
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            }
+        });
+        let local_url = reqwest::Url::parse(&format!("http://127.0.0.1:{}/kurs", addr.port())).unwrap();
+        let fetched = fetch_bounded_web_page(&local_url).await.unwrap();
+        assert_eq!(fetched["tainted"], json!(true));
+        assert!(
+            fetched["content"]
+                .as_str()
+                .is_some_and(|s| s.contains("Kurs Tengah BI: 16000") && s.contains("<untrusted_data"))
+        );
+    }
+
+    #[tokio::test]
+    async fn desktop_only_read_tools_return_501_not_implemented_instead_of_ok_facade() {
+        use axum::body::Body;
+        use axum::http::{Method, Request, StatusCode};
+        use sqlx::postgres::PgPoolOptions;
+        use tower::ServiceExt;
+
+        let specs_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs");
+        let registry = Arc::new(MetadataRegistry::load_from_dir(&specs_dir).unwrap());
+        let lazy_pool = PgPoolOptions::new()
+            .connect_lazy("postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev")
+            .expect("lazy pool");
+
+        let runtime = Arc::new(AiGateRuntime::new(Ed25519KeyPair::generate(
+            "unit-test-non-facade",
+        )));
+        let state = AppState::new(lazy_pool, registry).with_ai_runtime(Arc::clone(&runtime));
+        let app = crate::build_app_with_state(state);
+
+        let principal = test_principal(UserTier::Tier2Head, AiMode::FullWithConfirmation);
+        let jwt = runtime
+            .server_keypair
+            .sign_jwt(&json!({
+                "principal": principal,
+                "gen": 0,
+                "exp": (Utc::now() + Duration::minutes(10)).timestamp(),
+            }))
+            .unwrap();
+
+        for tool in [
+            "cari_lampiran",
+            "baca_lampiran",
+            "muat_keterampilan_ai",
+            "delegasi_subagen",
+            "simpan_memori_preferensi",
+            "ui.baca_layar_aktif",
+            "cari_web_referensi",
+        ] {
+            let req = Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/ai/tools/read")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {jwt}"))
+                .body(Body::from(
+                    json!({ "tool_name": tool, "arguments": {} }).to_string(),
+                ))
+                .unwrap();
+            let resp = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(
+                resp.status(),
+                StatusCode::NOT_IMPLEMENTED,
+                "tool {tool} must return 501 instead of a fake ok facade"
+            );
+        }
     }
 }

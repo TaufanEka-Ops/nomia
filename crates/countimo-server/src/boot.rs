@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -6,17 +6,20 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use countimo_metadata::{
-    DocPermSpec, DoctypeSpec, EntityKind, FieldSpec, FieldType, MetadataRegistry, UiDoctypeSchema,
+    DoctypeSpec, EntityKind, FieldSpec, FieldType, UiDoctypeSchema,
     build_manifest_entries, build_ui_schema, compute_schema_etag, project_ui_schema_with_permlevel,
 };
-use countimo_rbac::{AuthorizedTx, RlsCompiler, UserPermissionScope};
+use countimo_rbac::{
+    AuthStore, AuthorizedTx, CustomDocPermRecord, ModuleProfileRecord, PolicyGate, RlsCompiler,
+};
 use countimo_types::{AuthPrincipal, DoctypeSlug, KillSwitchState, PermissionAction};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::{PgPool, Postgres, QueryBuilder, Row, Transaction};
+use sqlx::{Postgres, QueryBuilder, Row};
 
 use crate::AppState;
 use crate::auth_routes::ApiV1Principal;
+use crate::authz;
 use crate::error::ServerError;
 
 pub fn router() -> Router<AppState> {
@@ -95,276 +98,65 @@ impl VirtualDocProvider for LiveVirtualDocProvider {
     }
 }
 
-/// Effective RBAC permissions for a `DoctypeSpec` (Custom DocPerm overrides DocPerm when present).
-#[derive(Debug, Clone)]
-pub struct EffectivePermSummary {
-    pub allowed_read: bool,
-    pub allowed_write: bool,
-    pub allowed_create: bool,
-    pub allowed_delete: bool,
-    pub allowed_submit: bool,
-    pub if_owner_only: bool,
-    pub max_readable_permlevel: u32,
-    pub max_writable_permlevel: u32,
-}
-
-impl EffectivePermSummary {
-    pub fn allow_all() -> Self {
-        Self {
-            allowed_read: true,
-            allowed_write: true,
-            allowed_create: true,
-            allowed_delete: true,
-            allowed_submit: true,
-            if_owner_only: false,
-            max_readable_permlevel: u32::MAX,
-            max_writable_permlevel: u32::MAX,
-        }
-    }
-
-    pub fn can_perform(&self, action: PermissionAction) -> bool {
-        match action {
-            PermissionAction::Read | PermissionAction::Select => self.allowed_read,
-            PermissionAction::Write => self.allowed_write,
-            PermissionAction::Create => self.allowed_create,
-            PermissionAction::Delete => self.allowed_delete,
-            PermissionAction::Submit | PermissionAction::Cancel | PermissionAction::Amend => {
-                self.allowed_submit
-            }
-            _ => self.allowed_read,
-        }
-    }
-}
-
 pub struct BootService;
 
 impl BootService {
-    pub async fn load_blocked_modules(
-        pool: &PgPool,
-        principal: &AuthPrincipal,
-    ) -> Result<HashSet<String>, ServerError> {
-        if principal.tier.is_admin_server() {
-            return Ok(HashSet::new());
-        }
-        let Some(ref profile) = principal.module_profile else {
-            return Ok(HashSet::new());
-        };
-        let profile = profile.trim();
-        if profile.is_empty() {
-            return Ok(HashSet::new());
-        }
-        let rows = sqlx::query(
-            r#"SELECT "module" FROM "doc_block_module" WHERE "parenttype" = 'Module Profile' AND "parent" = $1"#,
-        )
-        .bind(profile)
-        .fetch_all(pool)
-        .await
-        .unwrap_or_default();
-
-        Ok(rows
-            .into_iter()
-            .filter_map(|r| r.try_get::<Option<String>, _>("module").ok().flatten())
-            .filter(|m| !m.trim().is_empty())
-            .collect())
-    }
-
-    pub async fn load_custom_docperms(
-        pool: &PgPool,
-        doctype_name: &str,
-    ) -> Vec<DocPermSpec> {
-        let rows = sqlx::query(
-            r#"SELECT "role", "permlevel", "if_owner", "read", "write", "create", "delete",
-                      "submit", "cancel", "amend", "report", "export", "import", "print",
-                      "email", "select", "share"
-               FROM "doc_custom_docperm"
-               WHERE "parent" = $1"#,
-        )
-        .bind(doctype_name)
-        .fetch_all(pool)
-        .await
-        .unwrap_or_default();
-
-        rows.into_iter()
-            .filter_map(|r| {
-                let role: Option<String> = r.try_get("role").ok().flatten();
-                let role = role?;
-                Some(DocPermSpec {
-                    role,
-                    permlevel: r.try_get::<i64, _>("permlevel").unwrap_or(0).max(0) as u32,
-                    if_owner: r.try_get::<bool, _>("if_owner").unwrap_or(false),
-                    read: r.try_get::<bool, _>("read").unwrap_or(false),
-                    write: r.try_get::<bool, _>("write").unwrap_or(false),
-                    create: r.try_get::<bool, _>("create").unwrap_or(false),
-                    delete: r.try_get::<bool, _>("delete").unwrap_or(false),
-                    submit: r.try_get::<bool, _>("submit").unwrap_or(false),
-                    cancel: r.try_get::<bool, _>("cancel").unwrap_or(false),
-                    amend: r.try_get::<bool, _>("amend").unwrap_or(false),
-                    report: r.try_get::<bool, _>("report").unwrap_or(false),
-                    export: r.try_get::<bool, _>("export").unwrap_or(false),
-                    import: r.try_get::<bool, _>("import").unwrap_or(false),
-                    print: r.try_get::<bool, _>("print").unwrap_or(false),
-                    email: r.try_get::<bool, _>("email").unwrap_or(false),
-                    select: r.try_get::<bool, _>("select").unwrap_or(false),
-                    share: r.try_get::<bool, _>("share").unwrap_or(false),
-                })
-            })
-            .collect()
-    }
-
-    pub fn evaluate_perms_for_spec(
-        principal: &AuthPrincipal,
-        spec: &DoctypeSpec,
-        custom_overrides: &[DocPermSpec],
-        blocked_modules: &HashSet<String>,
-    ) -> EffectivePermSummary {
-        if principal.tier.is_admin_server() {
-            return EffectivePermSummary::allow_all();
-        }
-        if blocked_modules.contains(&spec.module) {
-            return EffectivePermSummary {
-                allowed_read: false,
-                allowed_write: false,
-                allowed_create: false,
-                allowed_delete: false,
-                allowed_submit: false,
-                if_owner_only: true,
-                max_readable_permlevel: 0,
-                max_writable_permlevel: 0,
-            };
-        }
-
-        // Decision 2C: Custom DocPerm fully overrides DocPerm when >= 1 override exists for this DocType.
-        let rules = if !custom_overrides.is_empty() {
-            custom_overrides
-        } else {
-            &spec.permissions
-        };
-
-        let mut summary = EffectivePermSummary {
-            allowed_read: false,
-            allowed_write: false,
-            allowed_create: false,
-            allowed_delete: false,
-            allowed_submit: false,
-            if_owner_only: true,
-            max_readable_permlevel: 0,
-            max_writable_permlevel: 0,
-        };
-
-        let mut matched_lvl0 = false;
-        for perm in rules {
-            let holds_role = perm.role == "All" || principal.roles.iter().any(|r| r == &perm.role);
-            if !holds_role {
-                continue;
-            }
-            if perm.permlevel == 0 {
-                if perm.read || perm.select {
-                    summary.allowed_read = true;
-                    matched_lvl0 = true;
-                    if !perm.if_owner {
-                        summary.if_owner_only = false;
-                    }
-                }
-                if perm.write {
-                    summary.allowed_write = true;
-                }
-                if perm.create {
-                    summary.allowed_create = true;
-                }
-                if perm.delete {
-                    summary.allowed_delete = true;
-                }
-                if perm.submit {
-                    summary.allowed_submit = true;
-                }
-            } else {
-                if perm.read && perm.permlevel > summary.max_readable_permlevel {
-                    summary.max_readable_permlevel = perm.permlevel;
-                }
-                if perm.write && perm.permlevel > summary.max_writable_permlevel {
-                    summary.max_writable_permlevel = perm.permlevel;
-                }
-            }
-        }
-
-        if !matched_lvl0 {
-            summary.if_owner_only = false;
-        }
-        summary
-    }
-
-    pub async fn load_user_permission_scopes(
-        tx: &mut Transaction<'_, Postgres>,
-        principal: &AuthPrincipal,
-    ) -> Vec<UserPermissionScope> {
-        if principal.tier.is_admin_server() {
-            return Vec::new();
-        }
-        let rows = sqlx::query(
-            r#"SELECT "allow", "for_value", "applicable_for", "apply_to_all_doctypes", "hide_descendants"
-               FROM "doc_user_permission"
-               WHERE "user" = $1"#,
-        )
-        .bind(&principal.user_id)
-        .fetch_all(&mut **tx)
-        .await
-        .unwrap_or_default();
-
-        let mut grouped: std::collections::BTreeMap<(String, Option<String>, bool), Vec<String>> =
-            std::collections::BTreeMap::new();
-        for row in rows {
-            let allow: Option<String> = row.try_get("allow").ok().flatten();
-            let for_val: Option<String> = row.try_get("for_value").ok().flatten();
-            let apply_all: bool = row.try_get::<bool, _>("apply_to_all_doctypes").unwrap_or(true);
-            let applicable_for: Option<String> = if apply_all {
-                None
-            } else {
-                row.try_get("applicable_for").ok().flatten().filter(|s: &String| !s.is_empty())
-            };
-            let hide_desc: bool = row.try_get::<bool, _>("hide_descendants").unwrap_or(false);
-            if let (Some(a), Some(v)) = (allow, for_val) {
-                grouped
-                    .entry((a, applicable_for, hide_desc))
-                    .or_default()
-                    .push(v);
-            }
-        }
-
-        grouped
-            .into_iter()
-            .map(|((allow_doctype, applicable_for, hide_descendants), for_values)| {
-                UserPermissionScope {
-                    allow_doctype,
-                    for_values,
-                    applicable_for,
-                    hide_descendants,
-                }
-            })
-            .collect()
-    }
-
     pub async fn build_boot_payload(
-        pool: &PgPool,
-        registry: &MetadataRegistry,
+        state: &AppState,
         principal: &AuthPrincipal,
         kill_switch: KillSwitchState,
     ) -> Result<Value, ServerError> {
-        let blocked_modules = Self::load_blocked_modules(pool, principal).await?;
+        let (module_profile, custom_by_parent) = if principal.tier.is_admin_server() {
+            (None, HashMap::<String, Vec<CustomDocPermRecord>>::new())
+        } else {
+            let mp = match principal
+                .module_profile
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                Some(name) => state.auth_store.get_module_profile(name).await?,
+                None => None,
+            };
+            let all_custom = state.auth_store.list_custom_docperms(None).await?;
+            let mut grouped: HashMap<String, Vec<CustomDocPermRecord>> = HashMap::new();
+            for rec in all_custom {
+                grouped.entry(rec.parent.clone()).or_default().push(rec);
+            }
+            (mp, grouped)
+        };
+
+        let blocked_modules: HashSet<String> = module_profile
+            .as_ref()
+            .map(|mp| mp.blocked_modules.iter().cloned().collect())
+            .unwrap_or_default();
 
         let mut allowed_doctype_names: HashSet<String> = HashSet::new();
-        for spec in registry.doctypes() {
-            let custom = if principal.tier.is_admin_server() {
-                Vec::new()
-            } else {
-                Self::load_custom_docperms(pool, &spec.name).await
-            };
-            let perm = Self::evaluate_perms_for_spec(principal, spec, &custom, &blocked_modules);
-            if perm.allowed_read || spec.kind == EntityKind::ChildTable && !blocked_modules.contains(&spec.module) {
+        for spec in state.registry.doctypes() {
+            if principal.tier.is_admin_server() {
+                allowed_doctype_names.insert(spec.name.clone());
+                continue;
+            }
+            let custom_slice = custom_by_parent
+                .get(&spec.name)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            let perm = PolicyGate::evaluate_doctype_with_context(
+                principal,
+                spec,
+                PermissionAction::Read,
+                custom_slice,
+                module_profile.as_ref(),
+            )?;
+            let module_blocked = blocked_modules
+                .iter()
+                .any(|m| m.eq_ignore_ascii_case(&spec.module));
+            if perm.allowed || (spec.kind == EntityKind::ChildTable && !module_blocked) {
                 allowed_doctype_names.insert(spec.name.clone());
             }
         }
 
-        let manifest: Vec<_> = build_manifest_entries(registry)
+        let manifest: Vec<_> = build_manifest_entries(&state.registry)
             .into_iter()
             .filter(|m| allowed_doctype_names.contains(&m.name))
             .collect();
@@ -376,24 +168,26 @@ impl BootService {
         let mut allowed_modules: Vec<String> = allowed_modules_set.into_iter().collect();
         allowed_modules.sort();
 
-        let sidebars: Vec<_> = registry
+        let sidebars: Vec<_> = state
+            .registry
             .sidebars()
             .iter()
-            .filter(|sb| !blocked_modules.contains(&sb.module))
+            .filter(|sb| !blocked_modules.iter().any(|m| m.eq_ignore_ascii_case(&sb.module)))
             .cloned()
             .collect();
 
-        let workspaces: Vec<_> = registry
+        let workspaces: Vec<_> = state
+            .registry
             .workspaces()
             .iter()
-            .filter(|ws| !blocked_modules.contains(&ws.module))
+            .filter(|ws| !blocked_modules.iter().any(|m| m.eq_ignore_ascii_case(&ws.module)))
             .cloned()
             .collect();
 
         Ok(json!({
             "principal": principal,
             "manifest": manifest,
-            "glossary": registry.glossary_file().terms,
+            "glossary": state.registry.glossary_file().terms,
             "sidebars": sidebars,
             "workspaces": workspaces,
             "allowed_modules": allowed_modules,
@@ -402,19 +196,31 @@ impl BootService {
     }
 
     pub async fn build_merged_ui_schema(
-        pool: &PgPool,
-        registry: &MetadataRegistry,
+        state: &AppState,
         principal: &AuthPrincipal,
         spec: &DoctypeSpec,
     ) -> Result<(UiDoctypeSchema, String), ServerError> {
-        let blocked = Self::load_blocked_modules(pool, principal).await?;
-        let custom = if principal.tier.is_admin_server() {
-            Vec::new()
-        } else {
-            Self::load_custom_docperms(pool, &spec.name).await
+        let perm =
+            authz::evaluate_doctype_decision(state, principal, spec, PermissionAction::Read)
+                .await?;
+        let module_blocked = match principal
+            .module_profile
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(mp_name) if !principal.tier.is_admin_server() => state
+                .auth_store
+                .get_module_profile(mp_name)
+                .await?
+                .is_some_and(|mp: ModuleProfileRecord| {
+                    mp.blocked_modules
+                        .iter()
+                        .any(|m| m.eq_ignore_ascii_case(&spec.module))
+                }),
+            _ => false,
         };
-        let perm = Self::evaluate_perms_for_spec(principal, spec, &custom, &blocked);
-        if !perm.allowed_read && spec.kind != EntityKind::ChildTable {
+        if !perm.allowed && (spec.kind != EntityKind::ChildTable || module_blocked) {
             return Err(ServerError::Forbidden(format!(
                 "akses baca metadata '{}' ditolak untuk peran Anda",
                 spec.label_id
@@ -428,7 +234,7 @@ impl BootService {
             r#"SELECT "fieldname", "fieldtype", "label_id", "options" FROM "meta_custom_field" WHERE "dt" = $1 ORDER BY "created_at" ASC, "name" ASC"#,
         )
         .bind(&spec.name)
-        .fetch_all(pool)
+        .fetch_all(&state.pool)
         .await
         .unwrap_or_default();
 
@@ -484,7 +290,7 @@ impl BootService {
             r#"SELECT "field_name", "property", "value" FROM "meta_property_setter" WHERE "doc_type" = $1 ORDER BY "created_at" ASC, "name" ASC"#,
         )
         .bind(&spec.name)
-        .fetch_all(pool)
+        .fetch_all(&state.pool)
         .await
         .unwrap_or_default();
 
@@ -522,7 +328,7 @@ impl BootService {
             }
         }
 
-        let (mut ui_schema, _, _) = build_ui_schema(&merged, registry);
+        let (mut ui_schema, _, _) = build_ui_schema(&merged, &state.registry);
         project_ui_schema_with_permlevel(
             &mut ui_schema,
             perm.max_readable_permlevel,
@@ -537,13 +343,9 @@ async fn http_get_boot(
     State(state): State<AppState>,
     ApiV1Principal(principal): ApiV1Principal,
 ) -> Result<Json<Value>, ServerError> {
-    let payload = BootService::build_boot_payload(
-        &state.pool,
-        &state.registry,
-        &principal,
-        KillSwitchState::default(),
-    )
-    .await?;
+    let ks = state.auth_store.get_kill_switch().await?;
+    state.session_gate.set_kill_switch(ks.clone());
+    let payload = BootService::build_boot_payload(&state, &principal, ks).await?;
     Ok(Json(payload))
 }
 
@@ -560,7 +362,7 @@ async fn http_get_meta_doctype(
         .ok_or_else(|| ServerError::NotFound(format!("DocType '{slug_str}' tidak ditemukan")))?;
 
     let (ui_schema, etag) =
-        BootService::build_merged_ui_schema(&state.pool, &state.registry, &principal, spec).await?;
+        BootService::build_merged_ui_schema(&state, &principal, spec).await?;
 
     if let Some(inm) = headers
         .get(header::IF_NONE_MATCH)
@@ -600,14 +402,14 @@ async fn http_link_search(
         .get(slug.as_str())
         .ok_or_else(|| ServerError::NotFound(format!("DocType '{slug_str}' tidak ditemukan")))?;
 
-    let blocked = BootService::load_blocked_modules(&state.pool, &principal).await?;
-    let custom = if principal.tier.is_admin_server() {
-        Vec::new()
+    let read_perm =
+        authz::evaluate_doctype_decision(&state, &principal, spec, PermissionAction::Read).await?;
+    let perm = if read_perm.allowed {
+        read_perm
     } else {
-        BootService::load_custom_docperms(&state.pool, &spec.name).await
+        authz::evaluate_doctype_decision(&state, &principal, spec, PermissionAction::Select).await?
     };
-    let perm = BootService::evaluate_perms_for_spec(&principal, spec, &custom, &blocked);
-    if !perm.allowed_read {
+    if !perm.allowed {
         return Err(ServerError::Forbidden(format!(
             "akses pencarian tautan '{}' ditolak",
             spec.label_id
@@ -641,9 +443,8 @@ async fn http_link_search(
         })));
     }
 
+    let scopes = authz::load_user_permission_scopes(&state, &principal).await?;
     let mut auth_tx = AuthorizedTx::begin(&state.pool, &principal).await?;
-    let scopes = BootService::load_user_permission_scopes(auth_tx.tx_mut(), &principal).await;
-    let rls = RlsCompiler::compile_where(&principal, spec, perm.if_owner_only, &scopes);
 
     let table = format!("doc_{}", spec.slug);
     let title_col = spec.title_field.as_deref().filter(|t| {
@@ -667,11 +468,7 @@ async fn http_link_search(
     let mut qb: QueryBuilder<'_, Postgres> =
         QueryBuilder::new(format!("SELECT {select_cols} FROM \"{table}\" WHERE 1=1"));
 
-    if !rls.sql_where_fragment.trim().is_empty() {
-        qb.push(" AND (");
-        qb.push(&rls.sql_where_fragment);
-        qb.push(")");
-    }
+    RlsCompiler::push_and_rls_where(&mut qb, &principal, spec, perm.if_owner_only, &scopes);
 
     if let Some(ref pat) = q_pat {
         if let Some(tc) = title_col {
@@ -717,6 +514,7 @@ async fn http_link_search(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use countimo_metadata::{DocPermSpec, MetadataRegistry};
     use countimo_types::{AiAccountPolicy, UserTier};
     use std::path::Path;
 
@@ -742,32 +540,52 @@ mod tests {
         let si = reg.get("sales_invoice").expect("sales_invoice");
 
         let accounts_user = sample_principal(UserTier::Tier3Staff, vec!["Accounts User"]);
-        let blocked = HashSet::new();
-        let default_perm = BootService::evaluate_perms_for_spec(&accounts_user, si, &[], &blocked);
-        assert!(default_perm.allowed_read);
-
-        // Full override excluding Accounts User blocks read
-        let override_only_accounts_mgr = vec![DocPermSpec {
-            role: "Accounts Manager".to_owned(),
-            permlevel: 0,
-            read: true,
-            write: true,
-            ..Default::default()
-        }];
-        let overridden = BootService::evaluate_perms_for_spec(
+        let default_perm = PolicyGate::evaluate_doctype_with_context(
             &accounts_user,
             si,
+            PermissionAction::Read,
+            &[],
+            None,
+        )
+        .unwrap();
+        assert!(default_perm.allowed);
+
+        // Full override excluding Accounts User blocks read
+        let override_only_accounts_mgr = vec![CustomDocPermRecord {
+            id: "cdp_test".to_owned(),
+            parent: si.name.clone(),
+            perm: DocPermSpec {
+                role: "Accounts Manager".to_owned(),
+                permlevel: 0,
+                read: true,
+                write: true,
+                ..Default::default()
+            },
+        }];
+        let overridden = PolicyGate::evaluate_doctype_with_context(
+            &accounts_user,
+            si,
+            PermissionAction::Read,
             &override_only_accounts_mgr,
-            &blocked,
-        );
-        assert!(!overridden.allowed_read);
+            None,
+        )
+        .unwrap();
+        assert!(!overridden.allowed);
 
         // Module Profile blocking Accounts denies access even with role
-        let mut blocked_acc = HashSet::new();
-        blocked_acc.insert("Accounts".to_owned());
-        let mod_blocked =
-            BootService::evaluate_perms_for_spec(&accounts_user, si, &[], &blocked_acc);
-        assert!(!mod_blocked.allowed_read);
+        let mp = ModuleProfileRecord {
+            module_profile_name: "NoAccounts".to_owned(),
+            blocked_modules: vec!["Accounts".to_owned()],
+        };
+        let mod_blocked = PolicyGate::evaluate_doctype_with_context(
+            &accounts_user,
+            si,
+            PermissionAction::Read,
+            &[],
+            Some(&mp),
+        )
+        .unwrap();
+        assert!(!mod_blocked.allowed);
     }
 
     #[test]

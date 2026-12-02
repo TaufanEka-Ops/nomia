@@ -620,6 +620,7 @@ dependencies = [
  "countimo-rbac",
  "countimo-types",
  "http-body-util",
+ "reqwest",
  "rust_decimal",
  "serde",
  "serde_json",

@@ -483,7 +483,7 @@ async fn list_roles(
     Tier0Admin(_admin): Tier0Admin,
 ) -> Result<Json<Vec<Value>>, ServerError> {
     let rows = sqlx::query(
-        "SELECT role_name, desk_access, tier_category, default_tier, is_active_desktop, note_id FROM sys_rbac_role ORDER BY role_name ASC",
+        "SELECT \"role_name\", \"desk_access\", \"tier_category\", \"default_tier\", \"is_active_desktop\", \"note_id\" FROM \"sys_rbac_role\" ORDER BY \"role_name\" ASC",
     )
     .fetch_all(&state.pool)
     .await?;
@@ -508,7 +508,7 @@ async fn list_role_profiles(
     Tier0Admin(_admin): Tier0Admin,
 ) -> Result<Json<Vec<Value>>, ServerError> {
     let rows = sqlx::query(
-        "SELECT name, label_id, default_tier, focus_modules, roles FROM sys_rbac_role_profile ORDER BY name ASC",
+        "SELECT \"name\", \"label_id\", \"default_tier\", \"focus_modules\", \"roles\" FROM \"sys_rbac_role_profile\" ORDER BY \"name\" ASC",
     )
     .fetch_all(&state.pool)
     .await?;
@@ -532,7 +532,7 @@ async fn list_tier_presets(
     Tier0Admin(_admin): Tier0Admin,
 ) -> Result<Json<Vec<Value>>, ServerError> {
     let rows = sqlx::query(
-        "SELECT tier, tier_key, label_id, default_roles, default_ai_policy FROM sys_rbac_tier_preset ORDER BY tier ASC",
+        "SELECT \"tier\", \"tier_key\", \"label_id\", \"default_roles\", \"default_ai_policy\" FROM \"sys_rbac_tier_preset\" ORDER BY \"tier\" ASC",
     )
     .fetch_all(&state.pool)
     .await?;
@@ -674,7 +674,7 @@ async fn list_module_profiles(
     Tier0Admin(_admin): Tier0Admin,
 ) -> Result<Json<Vec<ModuleProfileRecord>>, ServerError> {
     let rows = sqlx::query(
-        "SELECT module_profile_name, blocked_modules FROM sys_rbac_module_profile ORDER BY module_profile_name ASC",
+        "SELECT \"module_profile_name\", \"blocked_modules\" FROM \"sys_rbac_module_profile\" ORDER BY \"module_profile_name\" ASC",
     )
     .fetch_all(&state.pool)
     .await?;
@@ -931,7 +931,7 @@ async fn create_backup(
     let artifact = state.backup_manager.create_backup(&db_url, &out_dir).await?;
 
     let _ = sqlx::query(
-        "INSERT INTO sys_backup_history (backup_id, file_path, sha256_hex, size_bytes, backend_kind, created_by) VALUES ($1::uuid, $2, $3, $4, $5, $6)",
+        "INSERT INTO \"sys_backup_history\" (\"backup_id\", \"file_path\", \"sha256_hex\", \"size_bytes\", \"backend_kind\", \"created_by\") VALUES ($1::uuid, $2, $3, $4, $5, $6)",
     )
     .bind(&artifact.backup_id)
     .bind(&artifact.file_path)
@@ -1006,7 +1006,7 @@ async fn network_status(
 ) -> Result<Json<Value>, ServerError> {
     let detection = state.network_wizard.detect_tunnels().await;
     let saved = sqlx::query(
-        "SELECT profile_id, mode, bind_host, bind_port, tunnel_provider, public_hostname, tls_enabled, config_json FROM sys_network_profile ORDER BY updated_at DESC LIMIT 1",
+        "SELECT \"profile_id\", \"mode\", \"bind_host\", \"bind_port\", \"tunnel_provider\", \"public_hostname\", \"tls_enabled\", \"config_json\" FROM \"sys_network_profile\" ORDER BY \"updated_at\" DESC LIMIT 1",
     )
     .fetch_optional(&state.pool)
     .await?
@@ -1039,12 +1039,12 @@ async fn save_network_profile(
     let mode_str = mode_json.as_str().unwrap_or("local_only");
 
     sqlx::query(
-        "INSERT INTO sys_network_profile (profile_id, mode, bind_host, bind_port, tunnel_provider, public_hostname, tls_enabled, config_json, updated_at)
+        "INSERT INTO \"sys_network_profile\" (\"profile_id\", \"mode\", \"bind_host\", \"bind_port\", \"tunnel_provider\", \"public_hostname\", \"tls_enabled\", \"config_json\", \"updated_at\")
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
-         ON CONFLICT (profile_id) DO UPDATE SET
-           mode = EXCLUDED.mode, bind_host = EXCLUDED.bind_host, bind_port = EXCLUDED.bind_port,
-           tunnel_provider = EXCLUDED.tunnel_provider, public_hostname = EXCLUDED.public_hostname,
-           tls_enabled = EXCLUDED.tls_enabled, config_json = EXCLUDED.config_json, updated_at = NOW()",
+         ON CONFLICT (\"profile_id\") DO UPDATE SET
+           \"mode\" = EXCLUDED.\"mode\", \"bind_host\" = EXCLUDED.\"bind_host\", \"bind_port\" = EXCLUDED.\"bind_port\",
+           \"tunnel_provider\" = EXCLUDED.\"tunnel_provider\", \"public_hostname\" = EXCLUDED.\"public_hostname\",
+           \"tls_enabled\" = EXCLUDED.\"tls_enabled\", \"config_json\" = EXCLUDED.\"config_json\", \"updated_at\" = NOW()",
     )
     .bind(&cfg.profile_id)
     .bind(mode_str)

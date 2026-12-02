@@ -8,9 +8,12 @@ use axum::http::{Method, Request, StatusCode};
 use chrono::Utc;
 use countimo_metadata::MetadataRegistry;
 use countimo_rbac::auth_service::{ed25519_sign_with_seed, generate_totp_code};
+use countimo_rbac::store::{AuthorizationRuleRecord, ModuleProfileRecord, StoredUserPermission};
 use countimo_rbac::{AuthorizedTx, AuthStore, PolicyGate, RlsCompiler, UserPermissionScope};
-use countimo_server::backup::{BackupManager, FakeBackupBackend};
-use countimo_types::{AuthPrincipal, PermissionAction, UserTier};
+use countimo_server::ServerError;
+use countimo_server::backup::BackupManager;
+use countimo_types::{AiAccountPolicy, AuthPrincipal, KillSwitchState, PermissionAction, UserTier};
+use rust_decimal::Decimal;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use sqlx::postgres::PgPoolOptions;
@@ -409,18 +412,466 @@ async fn s1a_3_tc_sec_02_hybrid_pg_rls_and_warehouse_tree_isolation() {
         .unwrap();
 }
 
+fn replace_db_name_in_url(db_url: &str, new_db: &str) -> String {
+    let (base, query) = match db_url.split_once('?') {
+        Some((b, q)) => (b, Some(q)),
+        None => (db_url, None),
+    };
+    let prefix = match base.rsplit_once('/') {
+        Some((p, _)) => p,
+        None => base,
+    };
+    match query {
+        Some(q) => format!("{prefix}/{new_db}?{q}"),
+        None => format!("{prefix}/{new_db}"),
+    }
+}
+
 #[tokio::test]
 async fn s1a_3_backup_manager_real_sha256_verification() {
+    let db_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
+        "postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev".to_owned()
+    });
+    let pool = PgPoolOptions::new()
+        .max_connections(3)
+        .connect(&db_url)
+        .await
+        .expect("connect to PostgreSQL 16 (pastikan countimo-pg16 menyala)");
+    countimo_server::run_migrations(&pool)
+        .await
+        .expect("sqlx migrate");
+
     let dir = std::env::temp_dir().join(format!("countimo_s1a3_{}", Uuid::new_v4()));
-    let mgr = BackupManager::new(Arc::new(FakeBackupBackend::new(
-        b"COUNTIMO-PG16-DUMP-SAMPLE".to_vec(),
-    )));
+    let mgr = BackupManager::auto_detect();
+    assert_ne!(mgr.backend_name(), "fake_offline");
+
     let artifact = mgr
-        .create_backup("postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev", &dir)
+        .create_backup(&db_url, &dir)
+        .await
+        .expect("real pg_dump create_backup");
+    assert!(artifact.size_bytes > 0, "dump file must be non-empty");
+    assert_eq!(artifact.sha256_hex.len(), 64);
+
+    let dump_path = Path::new(&artifact.file_path);
+    mgr.verify_checksum(dump_path, &artifact.sha256_hex)
+        .await
+        .expect("sha256 checksum matches real dump");
+
+    // Tamper detection MUST reject modified dump file before restore
+    let tampered_path = dir.join("tampered.dump");
+    tokio::fs::write(&tampered_path, b"TAMPERED-PGDMP-BYTES")
         .await
         .unwrap();
-    mgr.verify_checksum(Path::new(&artifact.file_path), &artifact.sha256_hex)
+    assert!(matches!(
+        mgr.verify_checksum(&tampered_path, &artifact.sha256_hex)
+            .await,
+        Err(ServerError::Validation(_))
+    ));
+    assert!(matches!(
+        mgr.restore_backup(&db_url, &tampered_path, &artifact.sha256_hex)
+            .await,
+        Err(ServerError::Validation(_))
+    ));
+
+    // Real pg_restore into an ephemeral scratch database + row verification
+    let scratch_db = format!(
+        "countimo_restore_test_{}",
+        &Uuid::new_v4().simple().to_string()[..8]
+    );
+    let scratch_url = replace_db_name_in_url(&db_url, &scratch_db);
+    sqlx::query(&format!("DROP DATABASE IF EXISTS \"{scratch_db}\" WITH (FORCE)"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(&format!("CREATE DATABASE \"{scratch_db}\" OWNER countimo"))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let restore_res = mgr
+        .restore_backup(&scratch_url, dump_path, &artifact.sha256_hex)
+        .await;
+    let verify_res: Result<(i64, i64, i64), String> = if let Err(e) = restore_res {
+        Err(format!("restore_backup failed: {e}"))
+    } else {
+        async {
+            let scratch_pool = PgPoolOptions::new()
+                .max_connections(2)
+                .connect(&scratch_url)
+                .await
+                .map_err(|e| format!("connect scratch db: {e}"))?;
+            let manifest_cnt: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM \"meta_doctype_manifest\"")
+                    .fetch_one(&scratch_pool)
+                    .await
+                    .map_err(|e| format!("query meta_doctype_manifest: {e}"))?;
+            let role_cnt: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM \"sys_rbac_role\"")
+                .fetch_one(&scratch_pool)
+                .await
+                .map_err(|e| format!("query sys_rbac_role: {e}"))?;
+            let cdp_cnt: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM \"sys_rbac_custom_docperm\"")
+                    .fetch_one(&scratch_pool)
+                    .await
+                    .map_err(|e| format!("query sys_rbac_custom_docperm: {e}"))?;
+            scratch_pool.close().await;
+            Ok((manifest_cnt, role_cnt, cdp_cnt))
+        }
+        .await
+    };
+
+    sqlx::query(&format!("DROP DATABASE IF EXISTS \"{scratch_db}\" WITH (FORCE)"))
+        .execute(&pool)
         .await
         .unwrap();
     let _ = tokio::fs::remove_dir_all(&dir).await;
+
+    let (manifest_cnt, role_cnt, cdp_cnt) = verify_res.expect("scratch restore verification");
+    assert_eq!(manifest_cnt, 826);
+    assert_eq!(role_cnt, 52);
+    assert!(cdp_cnt >= 9);
+}
+
+async fn send_json_with_principal(
+    app: &axum::Router,
+    method: Method,
+    uri: &str,
+    principal: AuthPrincipal,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("content-type", "application/json");
+    let mut req = match body {
+        Some(v) => builder.body(Body::from(v.to_string())).unwrap(),
+        None => builder.body(Body::empty()).unwrap(),
+    };
+    req.extensions_mut().insert(principal);
+    let resp = app.clone().oneshot(req).await.expect("router oneshot");
+    let status = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    let val = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+    };
+    (status, val)
+}
+
+#[tokio::test]
+async fn s1a_3_http_rbac_custom_docperm_user_perm_idor_auth_rule_and_boot_kill_switch() {
+    let (pool, state, app) = setup_pg16_app().await;
+    let tag = &Uuid::new_v4().simple().to_string()[..8];
+    let comp_a = format!("PT E2E RBAC {tag}");
+    let wh_parent = format!("Gudang Induk {tag}");
+    let wh_child = format!("Gudang Rak {tag}");
+    let wh_other = format!("Gudang Lain {tag}");
+    let se_allowed = format!("STE-OK-{tag}");
+    let se_forbidden = format!("STE-NO-{tag}");
+
+    let make_principal = |user_id: &str, tier: UserTier, roles: Vec<&str>, mp: Option<String>| {
+        AuthPrincipal {
+            auth_account_id: format!("acc-{user_id}"),
+            user_id: user_id.to_owned(),
+            username: user_id.to_owned(),
+            tier,
+            device_id: "dev-e2e".to_owned(),
+            session_id: format!("sess-{user_id}"),
+            roles: roles.into_iter().map(str::to_owned).collect(),
+            module_profile: mp,
+            allowed_companies: vec![comp_a.clone()],
+            ai_policy: AiAccountPolicy::default(),
+        }
+    };
+
+    // 1. Seeded Custom DocPerm on Address (`sys_rbac_custom_docperm`)
+    let stock_only = make_principal(&format!("staf_stock_{tag}"), UserTier::Tier3Staff, vec!["Stock User"], None);
+    let (st, _) = send_json_with_principal(&app, Method::GET, "/api/v1/docs/address", stock_only.clone(), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "Stock User must be blocked by Address Custom DocPerm");
+
+    let acc_mgr = make_principal(&format!("mgr_acc_{tag}"), UserTier::Tier2Head, vec!["Accounts Manager"], None);
+    let (st, _) = send_json_with_principal(&app, Method::GET, "/api/v1/docs/address", acc_mgr.clone(), None).await;
+    assert_eq!(st, StatusCode::OK, "Accounts Manager can read Address");
+    let (st, _) = send_json_with_principal(
+        &app,
+        Method::POST,
+        "/api/v1/docs/address",
+        acc_mgr.clone(),
+        Some(json!({
+            "address_title": "X",
+            "address_type": "Billing",
+            "address_line1": "Jl. Sudirman 1",
+            "city": "Jakarta",
+            "country": "Indonesia"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "Accounts Manager lacks Create in Address Custom DocPerm");
+
+    // `All` role has if_owner=true on Address: owner A creates & reads, owner B gets 403, Accounts Manager gets 403 on PUT
+    let all_a = make_principal(&format!("all_a_{tag}"), UserTier::Tier3Staff, vec!["All"], None);
+    let all_b = make_principal(&format!("all_b_{tag}"), UserTier::Tier3Staff, vec!["All"], None);
+    let (st, created_addr) = send_json_with_principal(
+        &app,
+        Method::POST,
+        "/api/v1/docs/address",
+        all_a.clone(),
+        Some(json!({
+            "address_title": format!("Kantor {tag}"),
+            "address_type": "Billing",
+            "address_line1": "Jl. Asia Afrika 10",
+            "city": "Bandung",
+            "country": "Indonesia"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "All creates own Address: {created_addr}");
+    let addr_name = created_addr["name"].as_str().unwrap().to_owned();
+    let (st, _) = send_json_with_principal(&app, Method::GET, &format!("/api/v1/docs/address/{addr_name}"), all_a, None).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _) = send_json_with_principal(&app, Method::GET, &format!("/api/v1/docs/address/{addr_name}"), all_b.clone(), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = send_json_with_principal(
+        &app,
+        Method::PUT,
+        &format!("/api/v1/docs/address/{addr_name}"),
+        all_b,
+        Some(json!({ "city": "Surabaya" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = send_json_with_principal(
+        &app,
+        Method::PUT,
+        &format!("/api/v1/docs/address/{addr_name}"),
+        acc_mgr.clone(),
+        Some(json!({ "city": "Surabaya" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "permlevel 1 write must not grant doc-level Write");
+
+    // 2. Module Profile (`sys_rbac_module_profile`) blocks Stock in /boot and /docs
+    let mp_name = format!("NoStock-{tag}");
+    state
+        .auth_store
+        .upsert_module_profile(ModuleProfileRecord {
+            module_profile_name: mp_name.clone(),
+            blocked_modules: vec!["Stock".to_owned()],
+        })
+        .await
+        .unwrap();
+    let blocked_stock = make_principal(
+        &format!("blocked_{tag}"),
+        UserTier::Tier3Staff,
+        vec!["Stock User"],
+        Some(mp_name.clone()),
+    );
+    let (st, boot_blocked) =
+        send_json_with_principal(&app, Method::GET, "/api/v1/boot", blocked_stock.clone(), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(
+        !boot_blocked["allowed_modules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "Stock")
+    );
+    let (st, _) =
+        send_json_with_principal(&app, Method::GET, "/api/v1/docs/stock_entry", blocked_stock, None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    // 3. User Permission (`sys_rbac_user_permission`) + RlsCompiler QueryBuilder + Single-Doc IDOR
+    sqlx::query(
+        "INSERT INTO \"doc_warehouse\" (\"name\", \"warehouse_name\", \"company\", \"is_group\", \"lft\", \"rgt\")
+         VALUES ($1, $1, $2, TRUE, 1, 4), ($3, $3, $2, FALSE, 2, 3), ($4, $4, $2, FALSE, 5, 6)",
+    )
+    .bind(&wh_parent)
+    .bind(&comp_a)
+    .bind(&wh_child)
+    .bind(&wh_other)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO \"doc_stock_entry\" (\"name\", \"stock_entry_type\", \"company\", \"to_warehouse\", \"owner\")
+         VALUES ($1, 'Material Receipt', $2, $3, 'system'), ($4, 'Material Receipt', $2, $5, 'system')",
+    )
+    .bind(&se_allowed)
+    .bind(&comp_a)
+    .bind(&wh_child)
+    .bind(&se_forbidden)
+    .bind(&wh_other)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let up_id = Uuid::new_v4().to_string();
+    state
+        .auth_store
+        .upsert_user_permission(StoredUserPermission {
+            id: up_id.clone(),
+            user_id: stock_only.user_id.clone(),
+            allow_doctype: "Warehouse".to_owned(),
+            for_value: wh_parent.clone(),
+            applicable_for: Some("Stock Entry".to_owned()),
+            hide_descendants: false,
+            is_default: false,
+        })
+        .await
+        .unwrap();
+
+    // List with q + limit + offset MUST bind RlsCompiler clauses cleanly without $N collision
+    let (st, list_res) = send_json_with_principal(
+        &app,
+        Method::GET,
+        &format!("/api/v1/docs/stock_entry?q={tag}&limit=10&offset=0"),
+        stock_only.clone(),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "list stock_entry: {list_res}");
+    assert_eq!(list_res["total"], 1);
+    assert_eq!(list_res["items"][0]["name"], se_allowed);
+
+    // Link search with q + limit
+    let (st, ls_res) = send_json_with_principal(
+        &app,
+        Method::GET,
+        &format!("/api/v1/docs/stock_entry/link-search?q={tag}&limit=10"),
+        stock_only.clone(),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "link-search: {ls_res}");
+    assert_eq!(ls_res["results"].as_array().unwrap().len(), 1);
+    assert_eq!(ls_res["results"][0]["value"], se_allowed);
+
+    // Single-doc horizontal IDOR MUST block GET, PUT, DELETE on se_forbidden (same company, different warehouse)
+    for method in [Method::GET, Method::DELETE] {
+        let (st, _) = send_json_with_principal(
+            &app,
+            method,
+            &format!("/api/v1/docs/stock_entry/{se_forbidden}"),
+            stock_only.clone(),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+    }
+    let (st, _) = send_json_with_principal(
+        &app,
+        Method::PUT,
+        &format!("/api/v1/docs/stock_entry/{se_forbidden}"),
+        stock_only.clone(),
+        Some(json!({ "remarks": "IDOR edit" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    let (st, _) = send_json_with_principal(
+        &app,
+        Method::POST,
+        "/api/v1/docs/stock_entry",
+        stock_only,
+        Some(json!({
+            "company": comp_a,
+            "naming_series": format!("SE-OUT-{tag}-.#####"),
+            "stock_entry_type": "Material Receipt",
+            "to_warehouse": wh_other
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "POST outside User Permission Warehouse must fail 403 and roll back");
+
+    // 4. Authorization Rule (`sys_rbac_authorization_rule`)
+    let rule_id = Uuid::new_v4().to_string();
+    state
+        .auth_store
+        .upsert_authorization_rule(AuthorizationRuleRecord {
+            id: rule_id.clone(),
+            transaction: "Sales Invoice".to_owned(),
+            based_on: "Grand Total".to_owned(),
+            company: Some(comp_a.clone()),
+            value: Decimal::from(5_000_000),
+            system_role: Some("Accounts User".to_owned()),
+            system_user: None,
+            approving_role: Some("Accounts Manager".to_owned()),
+            approving_user: None,
+        })
+        .await
+        .unwrap();
+
+    let acc_user = make_principal(&format!("acc_user_{tag}"), UserTier::Tier3Staff, vec!["Accounts User"], None);
+    let si_body = |gt: &str| {
+        json!({
+            "company": comp_a,
+            "naming_series": format!("AR-{tag}-.#####"),
+            "customer": format!("Pelanggan {tag}"),
+            "posting_date": "2026-12-02",
+            "currency": "IDR",
+            "conversion_rate": "1",
+            "selling_price_list": "Standar Jual",
+            "plc_conversion_rate": "1",
+            "debit_to": "1103 - Piutang Usaha",
+            "grand_total": gt
+        })
+    };
+    let (st, _) = send_json_with_principal(&app, Method::POST, "/api/v1/docs/sales_invoice", acc_user.clone(), Some(si_body("7500000"))).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "Accounts User exceeds Authorization Rule threshold");
+
+    let (st, created_si) = send_json_with_principal(&app, Method::POST, "/api/v1/docs/sales_invoice", acc_user.clone(), Some(si_body("1000000"))).await;
+    assert_eq!(st, StatusCode::CREATED, "below threshold allowed: {created_si}");
+    let si_name = created_si["name"].as_str().unwrap().to_owned();
+    let (st, _) = send_json_with_principal(
+        &app,
+        Method::PUT,
+        &format!("/api/v1/docs/sales_invoice/{si_name}"),
+        acc_user,
+        Some(json!({ "grand_total": "8000000" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "PUT above threshold blocked");
+
+    let (st, submitted_si) = send_json_with_principal(
+        &app,
+        Method::PUT,
+        &format!("/api/v1/docs/sales_invoice/{si_name}"),
+        acc_mgr.clone(),
+        Some(json!({ "grand_total": "8000000", "docstatus": 1 })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "Approving role Accounts Manager can submit above threshold: {submitted_si}");
+
+    // 5. Live KillSwitch in /api/v1/boot
+    state
+        .auth_store
+        .set_kill_switch(KillSwitchState {
+            global_disabled: true,
+            disabled_accounts: vec!["acc-kill-test".to_owned()],
+            reason: Some("e2e audit".to_owned()),
+            updated_at: Some(Utc::now()),
+            updated_by: Some("admin".to_owned()),
+        })
+        .await
+        .unwrap();
+    let (st, boot_ks) = send_json_with_principal(&app, Method::GET, "/api/v1/boot", acc_mgr, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(boot_ks["kill_switch"]["global_disabled"], true);
+    assert_eq!(boot_ks["kill_switch"]["disabled_accounts"][0], "acc-kill-test");
+    state
+        .auth_store
+        .set_kill_switch(KillSwitchState::default())
+        .await
+        .unwrap();
+
+    // Cleanup
+    sqlx::query("DELETE FROM \"sys_rbac_authorization_rule\" WHERE \"id\" = $1::uuid").bind(&rule_id).execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM \"sys_rbac_user_permission\" WHERE \"id\" = $1::uuid").bind(&up_id).execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM \"sys_rbac_module_profile\" WHERE \"module_profile_name\" = $1").bind(&mp_name).execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM \"doc_sales_invoice\" WHERE \"name\" = $1").bind(&si_name).execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM \"doc_stock_entry\" WHERE \"name\" IN ($1, $2)").bind(&se_allowed).bind(&se_forbidden).execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM \"doc_warehouse\" WHERE \"name\" IN ($1, $2, $3)").bind(&wh_parent).bind(&wh_child).bind(&wh_other).execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM \"doc_address\" WHERE \"name\" = $1").bind(&addr_name).execute(&pool).await.unwrap();
 }

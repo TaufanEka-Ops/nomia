@@ -119,7 +119,7 @@ impl PolicyGate {
             if (perm.write || perm.create) && perm.permlevel > max_writable_permlevel {
                 max_writable_permlevel = perm.permlevel;
             }
-            if perm_grants_action(perm, action) {
+            if perm.permlevel == 0 && perm_grants_action(perm, action) {
                 if perm.if_owner {
                     any_owner_grant = true;
                 } else {

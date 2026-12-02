@@ -8,6 +8,7 @@
 pub mod admin_routes;
 pub mod ai_gate;
 pub mod auth_routes;
+pub mod authz;
 pub mod autoname;
 pub mod backup;
 pub mod boot;
@@ -85,7 +86,7 @@ pub async fn run_migrations(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateE
     sqlx::migrate!("../../migrations").run(pool).await
 }
 
-/// Builds the Axum router with `/api/v0/*` Spike routes and modular `/api/v1/*` Phase 1 extension slots.
+/// Builds the Axum router with `/api/v0/health` + metadata inspection and authenticated `/api/v1/*` routes.
 pub fn build_app(pool: PgPool, registry: Arc<MetadataRegistry>) -> Router {
     let state = AppState::new(pool, registry);
     build_app_with_state(state)
@@ -115,16 +116,6 @@ pub fn build_app_with_state(state: AppState) -> Router {
         .route("/api/v0/meta/doctypes", get(crud::list_meta_doctypes))
         .route("/api/v0/meta/doctypes/{slug}", get(crud::get_meta_doctype))
         .route(
-            "/api/v0/docs/{slug}",
-            get(crud::list_docs).post(crud::create_doc),
-        )
-        .route(
-            "/api/v0/docs/{slug}/{name}",
-            get(crud::get_doc)
-                .put(crud::update_doc)
-                .delete(crud::delete_doc),
-        )
-        .route(
             "/api/v1/docs/{slug}",
             get(crud::v1_list_docs).post(crud::v1_create_doc),
         )
@@ -143,4 +134,83 @@ pub fn build_app_with_state(state: AppState) -> Router {
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use countimo_types::{AiAccountPolicy, AuthPrincipal, UserTier};
+    use sqlx::postgres::PgPoolOptions;
+    use std::path::Path;
+    use tower::ServiceExt;
+
+    fn lazy_app() -> Router {
+        let pool = PgPoolOptions::new()
+            .connect_lazy("postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev")
+            .expect("lazy pool");
+        let specs_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs");
+        let registry = Arc::new(MetadataRegistry::load_from_dir(&specs_dir).expect("load specs"));
+        build_app(pool, registry)
+    }
+
+    #[tokio::test]
+    async fn router_removes_v0_docs_backdoor_and_requires_auth_for_v1_docs_and_tier0_for_tree_rebuild() {
+        let app = lazy_app();
+
+        // /api/v0/docs/* Tier 0 backdoor must NOT exist
+        let resp_v0 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri("/api/v0/docs/sales_invoice")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp_v0.status(), StatusCode::NOT_FOUND);
+
+        // /api/v1/docs/* without auth must fail 401
+        let resp_v1_unauth = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri("/api/v1/docs/sales_invoice")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp_v1_unauth.status(), StatusCode::UNAUTHORIZED);
+
+        // /api/v1/trees/account/rebuild must return 403 for Tier 1 & Tier 4
+        for (tier, roles) in [
+            (UserTier::Tier1AdminOps, vec!["System Manager".to_owned()]),
+            (UserTier::Tier4Auditor, vec!["All".to_owned(), "Auditor".to_owned()]),
+        ] {
+            let mut req = Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/trees/account/rebuild")
+                .body(Body::empty())
+                .unwrap();
+            req.extensions_mut().insert(AuthPrincipal {
+                auth_account_id: "acc-test".to_owned(),
+                user_id: "u@umkm.id".to_owned(),
+                username: "u".to_owned(),
+                tier,
+                device_id: "dev-1".to_owned(),
+                session_id: "sess-1".to_owned(),
+                roles,
+                module_profile: None,
+                allowed_companies: vec!["PT Demo".to_owned()],
+                ai_policy: AiAccountPolicy::default(),
+            });
+            let resp = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+        }
+    }
 }

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AiConfirmationDialog } from "../ai/AiConfirmationDialog";
 import { LlmSettingsModal, type MaskedLlmProviderConfig } from "../ai/LlmSettingsModal";
@@ -170,10 +170,12 @@ describe("Sub-Milestone 1C — Zero-Trust AI UI & SemanticActionRegistry (S1C-3)
     const reactProps = (confirmBtn as unknown as Record<string, { onClick: (e: unknown) => void }>)[
       reactPropsKey!
     ];
-    reactProps.onClick({
-      isTrusted: true,
-      preventDefault: vi.fn(),
-      stopPropagation: vi.fn(),
+    await act(async () => {
+      reactProps.onClick({
+        isTrusted: true,
+        preventDefault: vi.fn(),
+        stopPropagation: vi.fn(),
+      });
     });
     await waitFor(() => {
       expect(onConfirm).toHaveBeenCalledWith("654321");

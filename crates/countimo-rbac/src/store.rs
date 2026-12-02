@@ -815,6 +815,43 @@ impl AuthStore for InMemoryAuthStore {
     }
 }
 
+pub const SQL_LIST_CUSTOM_DOCPERMS_BY_PARENT: &str =
+    "SELECT \"id\", \"parent\", \"role\", \"permlevel\", \"if_owner\", \"read\", \"write\", \"create\", \"delete\", \"submit\", \"cancel\", \"amend\", \"report\", \"export\", \"import\", \"print\", \"email\", \"select\", \"share\" FROM \"sys_rbac_custom_docperm\" WHERE \"parent\" = $1";
+pub const SQL_LIST_CUSTOM_DOCPERMS_ALL: &str =
+    "SELECT \"id\", \"parent\", \"role\", \"permlevel\", \"if_owner\", \"read\", \"write\", \"create\", \"delete\", \"submit\", \"cancel\", \"amend\", \"report\", \"export\", \"import\", \"print\", \"email\", \"select\", \"share\" FROM \"sys_rbac_custom_docperm\"";
+pub const SQL_UPSERT_CUSTOM_DOCPERM: &str =
+    "INSERT INTO \"sys_rbac_custom_docperm\" (\"id\", \"parent\", \"role\", \"permlevel\", \"if_owner\", \"read\", \"write\", \"create\", \"delete\", \"submit\", \"cancel\", \"amend\", \"report\", \"export\", \"import\", \"print\", \"email\", \"select\", \"share\")
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+     ON CONFLICT (\"id\") DO UPDATE SET
+       \"parent\" = EXCLUDED.\"parent\", \"role\" = EXCLUDED.\"role\", \"permlevel\" = EXCLUDED.\"permlevel\", \"if_owner\" = EXCLUDED.\"if_owner\",
+       \"read\" = EXCLUDED.\"read\", \"write\" = EXCLUDED.\"write\", \"create\" = EXCLUDED.\"create\", \"delete\" = EXCLUDED.\"delete\",
+       \"submit\" = EXCLUDED.\"submit\", \"cancel\" = EXCLUDED.\"cancel\", \"amend\" = EXCLUDED.\"amend\", \"report\" = EXCLUDED.\"report\",
+       \"export\" = EXCLUDED.\"export\", \"import\" = EXCLUDED.\"import\", \"print\" = EXCLUDED.\"print\", \"email\" = EXCLUDED.\"email\",
+       \"select\" = EXCLUDED.\"select\", \"share\" = EXCLUDED.\"share\"";
+pub const SQL_GET_MODULE_PROFILE: &str =
+    "SELECT \"module_profile_name\", \"blocked_modules\" FROM \"sys_rbac_module_profile\" WHERE \"module_profile_name\" = $1";
+pub const SQL_UPSERT_MODULE_PROFILE: &str =
+    "INSERT INTO \"sys_rbac_module_profile\" (\"module_profile_name\", \"blocked_modules\", \"updated_at\") VALUES ($1, $2, NOW()) ON CONFLICT (\"module_profile_name\") DO UPDATE SET \"blocked_modules\" = EXCLUDED.\"blocked_modules\", \"updated_at\" = NOW()";
+pub const SQL_LIST_USER_PERMISSIONS: &str =
+    "SELECT \"id\"::text AS \"id\", \"user_id\", \"allow_doctype\", \"for_value\", \"applicable_for\", \"hide_descendants\", \"is_default\" FROM \"sys_rbac_user_permission\" WHERE \"user_id\" = $1";
+pub const SQL_UPSERT_USER_PERMISSION: &str =
+    "INSERT INTO \"sys_rbac_user_permission\" (\"id\", \"user_id\", \"allow_doctype\", \"for_value\", \"applicable_for\", \"hide_descendants\", \"is_default\")
+     VALUES ($1::uuid, $2, $3, $4, $5, $6, $7)
+     ON CONFLICT (\"id\") DO UPDATE SET
+       \"user_id\" = EXCLUDED.\"user_id\", \"allow_doctype\" = EXCLUDED.\"allow_doctype\", \"for_value\" = EXCLUDED.\"for_value\",
+       \"applicable_for\" = EXCLUDED.\"applicable_for\", \"hide_descendants\" = EXCLUDED.\"hide_descendants\", \"is_default\" = EXCLUDED.\"is_default\"";
+pub const SQL_LIST_AUTHORIZATION_RULES_BY_DOCTYPE: &str =
+    "SELECT \"id\"::text AS \"id\", \"transaction\", \"based_on\", \"company\", \"value\", \"system_role\", \"system_user\", \"approving_role\", \"approving_user\" FROM \"sys_rbac_authorization_rule\" WHERE \"transaction\" = $1";
+pub const SQL_LIST_AUTHORIZATION_RULES_ALL: &str =
+    "SELECT \"id\"::text AS \"id\", \"transaction\", \"based_on\", \"company\", \"value\", \"system_role\", \"system_user\", \"approving_role\", \"approving_user\" FROM \"sys_rbac_authorization_rule\"";
+pub const SQL_UPSERT_AUTHORIZATION_RULE: &str =
+    "INSERT INTO \"sys_rbac_authorization_rule\" (\"id\", \"transaction\", \"based_on\", \"company\", \"value\", \"system_role\", \"system_user\", \"approving_role\", \"approving_user\")
+     VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9)
+     ON CONFLICT (\"id\") DO UPDATE SET
+       \"transaction\" = EXCLUDED.\"transaction\", \"based_on\" = EXCLUDED.\"based_on\", \"company\" = EXCLUDED.\"company\",
+       \"value\" = EXCLUDED.\"value\", \"system_role\" = EXCLUDED.\"system_role\", \"system_user\" = EXCLUDED.\"system_user\",
+       \"approving_role\" = EXCLUDED.\"approving_role\", \"approving_user\" = EXCLUDED.\"approving_user\"";
+
 /// PostgreSQL 16 `AuthStore` adapter backed by `PgPool` (`Sub-Milestone 1A`).
 #[derive(Debug, Clone)]
 pub struct PgAuthStore {
@@ -970,21 +1007,21 @@ fn map_session_row(row: &sqlx::postgres::PgRow) -> Result<DeviceSessionRecord, R
 
 const ACCOUNT_SELECT: &str = r#"
 SELECT
-    a.auth_account_id::text AS auth_account_id, a.user_id, a.username, a.password_hash, a.tier,
-    a.totp_secret_enc, a.totp_enabled, a.recovery_code_hashes, a.failed_attempts,
-    a.locked_until, a.is_active, a.roles, a.module_profile, a.allowed_companies,
-    a.last_login_at, a.created_at, a.updated_at,
-    p.ai_enabled, p.ai_mode, p.allowed_llm_providers, p.max_transaction_amount_ai,
-    p.blocked_tools, p.require_pin_above_amount
-FROM sys_auth_account a
-LEFT JOIN sys_ai_account_policy p ON p.auth_account_id = a.auth_account_id
+    a."auth_account_id"::text AS "auth_account_id", a."user_id", a."username", a."password_hash", a."tier",
+    a."totp_secret_enc", a."totp_enabled", a."recovery_code_hashes", a."failed_attempts",
+    a."locked_until", a."is_active", a."roles", a."module_profile", a."allowed_companies",
+    a."last_login_at", a."created_at", a."updated_at",
+    p."ai_enabled", p."ai_mode", p."allowed_llm_providers", p."max_transaction_amount_ai",
+    p."blocked_tools", p."require_pin_above_amount"
+FROM "sys_auth_account" a
+LEFT JOIN "sys_ai_account_policy" p ON p."auth_account_id" = a."auth_account_id"
 "#;
 
 impl AuthStore for PgAuthStore {
     fn count_tier0_accounts(&self) -> BoxFuture<'_, usize> {
         Box::pin(async move {
             let count: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM sys_auth_account WHERE tier = 0",
+                "SELECT COUNT(*) FROM \"sys_auth_account\" WHERE \"tier\" = 0",
             )
             .fetch_one(&self.pool)
             .await
@@ -1000,7 +1037,7 @@ impl AuthStore for PgAuthStore {
         let id = auth_account_id.to_owned();
         Box::pin(async move {
             let id = validate_uuid_str(&id, "auth_account_id")?;
-            let sql = format!("{ACCOUNT_SELECT} WHERE a.auth_account_id = $1::uuid");
+            let sql = format!("{ACCOUNT_SELECT} WHERE a.\"auth_account_id\" = $1::uuid");
             let row = sqlx::query(&sql)
                 .bind(id)
                 .fetch_optional(&self.pool)
@@ -1016,7 +1053,7 @@ impl AuthStore for PgAuthStore {
     fn get_kill_switch(&self) -> BoxFuture<'_, KillSwitchState> {
         Box::pin(async move {
             let row = sqlx::query(
-                "SELECT global_disabled, disabled_accounts, reason, updated_at, updated_by FROM sys_kill_switch WHERE id = 1",
+                "SELECT \"global_disabled\", \"disabled_accounts\", \"reason\", \"updated_at\", \"updated_by\" FROM \"sys_kill_switch\" WHERE \"id\" = 1",
             )
             .fetch_optional(&self.pool)
             .await
@@ -1042,7 +1079,7 @@ impl AuthStore for PgAuthStore {
         Box::pin(async move {
             let id = validate_uuid_str(&id, "auth_account_id")?;
             let rows = sqlx::query(
-                "SELECT session_id::text AS session_id, auth_account_id::text AS auth_account_id, device_id, device_name, public_key_ed25519_b64, fingerprint_sha256, is_server_device, revoked, revoked_at, last_ip, last_seen_at, created_at FROM sys_device_session WHERE auth_account_id = $1::uuid ORDER BY created_at DESC",
+                "SELECT \"session_id\"::text AS \"session_id\", \"auth_account_id\"::text AS \"auth_account_id\", \"device_id\", \"device_name\", \"public_key_ed25519_b64\", \"fingerprint_sha256\", \"is_server_device\", \"revoked\", \"revoked_at\", \"last_ip\", \"last_seen_at\", \"created_at\" FROM \"sys_device_session\" WHERE \"auth_account_id\" = $1::uuid ORDER BY \"created_at\" DESC",
             )
             .bind(id)
             .fetch_all(&self.pool)
@@ -1060,7 +1097,7 @@ impl AuthStore for PgAuthStore {
     fn get_bootstrap_state(&self) -> BoxFuture<'_, BootstrapState> {
         Box::pin(async move {
             let row = sqlx::query(
-                "SELECT is_locked, setup_token_hash_hex, bootstrapped_account_id::text AS bootstrapped_account_id FROM sys_bootstrap_lock WHERE id = 1",
+                "SELECT \"is_locked\", \"setup_token_hash_hex\", \"bootstrapped_account_id\"::text AS \"bootstrapped_account_id\" FROM \"sys_bootstrap_lock\" WHERE \"id\" = 1",
             )
             .fetch_optional(&self.pool)
             .await
@@ -1082,7 +1119,7 @@ impl AuthStore for PgAuthStore {
     fn set_setup_token_hash(&self, setup_token_hash_hex: String) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             sqlx::query(
-                "INSERT INTO sys_bootstrap_lock (id, is_locked, setup_token_hash_hex) VALUES (1, FALSE, $1) ON CONFLICT (id) DO UPDATE SET setup_token_hash_hex = EXCLUDED.setup_token_hash_hex WHERE sys_bootstrap_lock.is_locked = FALSE",
+                "INSERT INTO \"sys_bootstrap_lock\" (\"id\", \"is_locked\", \"setup_token_hash_hex\") VALUES (1, FALSE, $1) ON CONFLICT (\"id\") DO UPDATE SET \"setup_token_hash_hex\" = EXCLUDED.\"setup_token_hash_hex\" WHERE \"sys_bootstrap_lock\".\"is_locked\" = FALSE",
             )
             .bind(setup_token_hash_hex)
             .execute(&self.pool)
@@ -1106,7 +1143,7 @@ impl AuthStore for PgAuthStore {
                 .map_err(|e| RbacError::Storage(e.to_string()))?;
 
             let locked: Option<bool> = sqlx::query_scalar(
-                "SELECT is_locked FROM sys_bootstrap_lock WHERE id = 1 FOR UPDATE",
+                "SELECT \"is_locked\" FROM \"sys_bootstrap_lock\" WHERE \"id\" = 1 FOR UPDATE",
             )
             .fetch_optional(&mut *tx)
             .await
@@ -1118,7 +1155,7 @@ impl AuthStore for PgAuthStore {
                 ));
             }
             let tier0_count: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM sys_auth_account WHERE tier = 0",
+                "SELECT COUNT(*) FROM \"sys_auth_account\" WHERE \"tier\" = 0",
             )
             .fetch_one(&mut *tx)
             .await
@@ -1133,7 +1170,7 @@ impl AuthStore for PgAuthStore {
             let sess_id = validate_uuid_str(&device.session_id, "session_id")?;
 
             sqlx::query(
-                "INSERT INTO sys_auth_account (auth_account_id, user_id, username, password_hash, tier, totp_secret_enc, totp_enabled, recovery_code_hashes, failed_attempts, locked_until, is_active, roles, module_profile, allowed_companies, last_login_at, created_at, updated_at) VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+                "INSERT INTO \"sys_auth_account\" (\"auth_account_id\", \"user_id\", \"username\", \"password_hash\", \"tier\", \"totp_secret_enc\", \"totp_enabled\", \"recovery_code_hashes\", \"failed_attempts\", \"locked_until\", \"is_active\", \"roles\", \"module_profile\", \"allowed_companies\", \"last_login_at\", \"created_at\", \"updated_at\") VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
             )
             .bind(acc_id)
             .bind(&account.user_id)
@@ -1159,7 +1196,7 @@ impl AuthStore for PgAuthStore {
             let ai_mode_json = serde_json::to_value(account.ai_policy.ai_mode).unwrap_or_else(|_| Value::String("full_with_confirmation".into()));
             let ai_mode_str = ai_mode_json.as_str().unwrap_or("full_with_confirmation");
             sqlx::query(
-                "INSERT INTO sys_ai_account_policy (auth_account_id, ai_enabled, ai_mode, allowed_llm_providers, max_transaction_amount_ai, blocked_tools, require_pin_above_amount, updated_at) VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8)",
+                "INSERT INTO \"sys_ai_account_policy\" (\"auth_account_id\", \"ai_enabled\", \"ai_mode\", \"allowed_llm_providers\", \"max_transaction_amount_ai\", \"blocked_tools\", \"require_pin_above_amount\", \"updated_at\") VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8)",
             )
             .bind(acc_id)
             .bind(account.ai_policy.ai_enabled)
@@ -1174,7 +1211,7 @@ impl AuthStore for PgAuthStore {
             .map_err(|e| RbacError::Storage(e.to_string()))?;
 
             sqlx::query(
-                "INSERT INTO sys_device_session (session_id, auth_account_id, device_id, device_name, public_key_ed25519_b64, fingerprint_sha256, is_server_device, revoked, revoked_at, last_ip, last_seen_at, created_at) VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                "INSERT INTO \"sys_device_session\" (\"session_id\", \"auth_account_id\", \"device_id\", \"device_name\", \"public_key_ed25519_b64\", \"fingerprint_sha256\", \"is_server_device\", \"revoked\", \"revoked_at\", \"last_ip\", \"last_seen_at\", \"created_at\") VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
             )
             .bind(sess_id)
             .bind(acc_id)
@@ -1193,7 +1230,7 @@ impl AuthStore for PgAuthStore {
             .map_err(|e| RbacError::Storage(e.to_string()))?;
 
             sqlx::query(
-                "INSERT INTO sys_bootstrap_lock (id, is_locked, setup_token_hash_hex, bootstrapped_account_id, locked_at) VALUES (1, TRUE, NULL, $1::uuid, $2) ON CONFLICT (id) DO UPDATE SET is_locked = TRUE, setup_token_hash_hex = NULL, bootstrapped_account_id = EXCLUDED.bootstrapped_account_id, locked_at = EXCLUDED.locked_at",
+                "INSERT INTO \"sys_bootstrap_lock\" (\"id\", \"is_locked\", \"setup_token_hash_hex\", \"bootstrapped_account_id\", \"locked_at\") VALUES (1, TRUE, NULL, $1::uuid, $2) ON CONFLICT (\"id\") DO UPDATE SET \"is_locked\" = TRUE, \"setup_token_hash_hex\" = NULL, \"bootstrapped_account_id\" = EXCLUDED.\"bootstrapped_account_id\", \"locked_at\" = EXCLUDED.\"locked_at\"",
             )
             .bind(acc_id)
             .bind(locked_at)
@@ -1211,7 +1248,7 @@ impl AuthStore for PgAuthStore {
     fn get_account_by_username(&self, username: &str) -> BoxFuture<'_, Option<AuthAccountRecord>> {
         let uname = username.to_owned();
         Box::pin(async move {
-            let sql = format!("{ACCOUNT_SELECT} WHERE a.username = $1");
+            let sql = format!("{ACCOUNT_SELECT} WHERE a.\"username\" = $1");
             let row = sqlx::query(&sql)
                 .bind(uname)
                 .fetch_optional(&self.pool)
@@ -1225,7 +1262,7 @@ impl AuthStore for PgAuthStore {
         let id = auth_account_id.to_owned();
         Box::pin(async move {
             let id = validate_uuid_str(&id, "auth_account_id")?;
-            let sql = format!("{ACCOUNT_SELECT} WHERE a.auth_account_id = $1::uuid");
+            let sql = format!("{ACCOUNT_SELECT} WHERE a.\"auth_account_id\" = $1::uuid");
             let row = sqlx::query(&sql)
                 .bind(id)
                 .fetch_optional(&self.pool)
@@ -1237,7 +1274,7 @@ impl AuthStore for PgAuthStore {
 
     fn list_accounts(&self) -> BoxFuture<'_, Vec<AuthAccountRecord>> {
         Box::pin(async move {
-            let sql = format!("{ACCOUNT_SELECT} ORDER BY a.tier ASC, a.created_at ASC");
+            let sql = format!("{ACCOUNT_SELECT} ORDER BY a.\"tier\" ASC, a.\"created_at\" ASC");
             let rows = sqlx::query(&sql)
                 .fetch_all(&self.pool)
                 .await
@@ -1251,7 +1288,7 @@ impl AuthStore for PgAuthStore {
             let acc_id = validate_uuid_str(&account.auth_account_id, "auth_account_id")?;
             let mut tx = self.pool.begin().await.map_err(|e| RbacError::Storage(e.to_string()))?;
             sqlx::query(
-                "INSERT INTO sys_auth_account (auth_account_id, user_id, username, password_hash, tier, totp_secret_enc, totp_enabled, recovery_code_hashes, failed_attempts, locked_until, is_active, roles, module_profile, allowed_companies, last_login_at, created_at, updated_at) VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+                "INSERT INTO \"sys_auth_account\" (\"auth_account_id\", \"user_id\", \"username\", \"password_hash\", \"tier\", \"totp_secret_enc\", \"totp_enabled\", \"recovery_code_hashes\", \"failed_attempts\", \"locked_until\", \"is_active\", \"roles\", \"module_profile\", \"allowed_companies\", \"last_login_at\", \"created_at\", \"updated_at\") VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
             )
             .bind(acc_id)
             .bind(&account.user_id)
@@ -1284,7 +1321,7 @@ impl AuthStore for PgAuthStore {
             let ai_mode_json = serde_json::to_value(account.ai_policy.ai_mode).unwrap_or_else(|_| Value::String("disabled".into()));
             let ai_mode_str = ai_mode_json.as_str().unwrap_or("disabled");
             sqlx::query(
-                "INSERT INTO sys_ai_account_policy (auth_account_id, ai_enabled, ai_mode, allowed_llm_providers, max_transaction_amount_ai, blocked_tools, require_pin_above_amount, updated_at) VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8)",
+                "INSERT INTO \"sys_ai_account_policy\" (\"auth_account_id\", \"ai_enabled\", \"ai_mode\", \"allowed_llm_providers\", \"max_transaction_amount_ai\", \"blocked_tools\", \"require_pin_above_amount\", \"updated_at\") VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8)",
             )
             .bind(acc_id)
             .bind(account.ai_policy.ai_enabled)
@@ -1307,7 +1344,7 @@ impl AuthStore for PgAuthStore {
         Box::pin(async move {
             let acc_id = validate_uuid_str(&account.auth_account_id, "auth_account_id")?;
             sqlx::query(
-                "UPDATE sys_auth_account SET password_hash = $2, tier = $3, totp_secret_enc = $4, totp_enabled = $5, recovery_code_hashes = $6, is_active = $7, roles = $8, module_profile = $9, allowed_companies = $10, updated_at = $11 WHERE auth_account_id = $1::uuid",
+                "UPDATE \"sys_auth_account\" SET \"password_hash\" = $2, \"tier\" = $3, \"totp_secret_enc\" = $4, \"totp_enabled\" = $5, \"recovery_code_hashes\" = $6, \"is_active\" = $7, \"roles\" = $8, \"module_profile\" = $9, \"allowed_companies\" = $10, \"updated_at\" = $11 WHERE \"auth_account_id\" = $1::uuid",
             )
             .bind(acc_id)
             .bind(&account.password_hash)
@@ -1337,7 +1374,7 @@ impl AuthStore for PgAuthStore {
         Box::pin(async move {
             let id = validate_uuid_str(&id, "auth_account_id")?;
             sqlx::query(
-                "UPDATE sys_auth_account SET failed_attempts = $2, locked_until = $3 WHERE auth_account_id = $1::uuid",
+                "UPDATE \"sys_auth_account\" SET \"failed_attempts\" = $2, \"locked_until\" = $3 WHERE \"auth_account_id\" = $1::uuid",
             )
             .bind(id)
             .bind(failed_attempts as i32)
@@ -1360,7 +1397,7 @@ impl AuthStore for PgAuthStore {
             let id = validate_uuid_str(&id, "auth_account_id")?;
             if let Some(hashes) = consumed_recovery_hashes {
                 sqlx::query(
-                    "UPDATE sys_auth_account SET failed_attempts = 0, locked_until = NULL, last_login_at = $2, updated_at = $2, recovery_code_hashes = $3 WHERE auth_account_id = $1::uuid",
+                    "UPDATE \"sys_auth_account\" SET \"failed_attempts\" = 0, \"locked_until\" = NULL, \"last_login_at\" = $2, \"updated_at\" = $2, \"recovery_code_hashes\" = $3 WHERE \"auth_account_id\" = $1::uuid",
                 )
                 .bind(id)
                 .bind(now)
@@ -1370,7 +1407,7 @@ impl AuthStore for PgAuthStore {
                 .map_err(|e| RbacError::Storage(e.to_string()))?;
             } else {
                 sqlx::query(
-                    "UPDATE sys_auth_account SET failed_attempts = 0, locked_until = NULL, last_login_at = $2, updated_at = $2 WHERE auth_account_id = $1::uuid",
+                    "UPDATE \"sys_auth_account\" SET \"failed_attempts\" = 0, \"locked_until\" = NULL, \"last_login_at\" = $2, \"updated_at\" = $2 WHERE \"auth_account_id\" = $1::uuid",
                 )
                 .bind(id)
                 .bind(now)
@@ -1387,18 +1424,18 @@ impl AuthStore for PgAuthStore {
             let acc_id = validate_uuid_str(&session.auth_account_id, "auth_account_id")?;
             let sess_id = validate_uuid_str(&session.session_id, "session_id")?;
             let row = sqlx::query(
-                "INSERT INTO sys_device_session (session_id, auth_account_id, device_id, device_name, public_key_ed25519_b64, fingerprint_sha256, is_server_device, revoked, revoked_at, last_ip, last_seen_at, created_at)
+                "INSERT INTO \"sys_device_session\" (\"session_id\", \"auth_account_id\", \"device_id\", \"device_name\", \"public_key_ed25519_b64\", \"fingerprint_sha256\", \"is_server_device\", \"revoked\", \"revoked_at\", \"last_ip\", \"last_seen_at\", \"created_at\")
                  VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-                 ON CONFLICT (auth_account_id, device_id) DO UPDATE SET
-                   device_name = EXCLUDED.device_name,
-                   public_key_ed25519_b64 = EXCLUDED.public_key_ed25519_b64,
-                   fingerprint_sha256 = EXCLUDED.fingerprint_sha256,
-                   is_server_device = EXCLUDED.is_server_device,
-                   revoked = FALSE,
-                   revoked_at = NULL,
-                   last_ip = COALESCE(EXCLUDED.last_ip, sys_device_session.last_ip),
-                   last_seen_at = COALESCE(EXCLUDED.last_seen_at, sys_device_session.last_seen_at)
-                 RETURNING session_id::text AS session_id, auth_account_id::text AS auth_account_id, device_id, device_name, public_key_ed25519_b64, fingerprint_sha256, is_server_device, revoked, revoked_at, last_ip, last_seen_at, created_at",
+                 ON CONFLICT (\"auth_account_id\", \"device_id\") DO UPDATE SET
+                   \"device_name\" = EXCLUDED.\"device_name\",
+                   \"public_key_ed25519_b64\" = EXCLUDED.\"public_key_ed25519_b64\",
+                   \"fingerprint_sha256\" = EXCLUDED.\"fingerprint_sha256\",
+                   \"is_server_device\" = EXCLUDED.\"is_server_device\",
+                   \"revoked\" = FALSE,
+                   \"revoked_at\" = NULL,
+                   \"last_ip\" = COALESCE(EXCLUDED.\"last_ip\", \"sys_device_session\".\"last_ip\"),
+                   \"last_seen_at\" = COALESCE(EXCLUDED.\"last_seen_at\", \"sys_device_session\".\"last_seen_at\")
+                 RETURNING \"session_id\"::text AS \"session_id\", \"auth_account_id\"::text AS \"auth_account_id\", \"device_id\", \"device_name\", \"public_key_ed25519_b64\", \"fingerprint_sha256\", \"is_server_device\", \"revoked\", \"revoked_at\", \"last_ip\", \"last_seen_at\", \"created_at\"",
             )
             .bind(sess_id)
             .bind(acc_id)
@@ -1429,7 +1466,7 @@ impl AuthStore for PgAuthStore {
         Box::pin(async move {
             let acc_id = validate_uuid_str(&acc_id, "auth_account_id")?;
             let row = sqlx::query(
-                "SELECT session_id::text AS session_id, auth_account_id::text AS auth_account_id, device_id, device_name, public_key_ed25519_b64, fingerprint_sha256, is_server_device, revoked, revoked_at, last_ip, last_seen_at, created_at FROM sys_device_session WHERE auth_account_id = $1::uuid AND device_id = $2",
+                "SELECT \"session_id\"::text AS \"session_id\", \"auth_account_id\"::text AS \"auth_account_id\", \"device_id\", \"device_name\", \"public_key_ed25519_b64\", \"fingerprint_sha256\", \"is_server_device\", \"revoked\", \"revoked_at\", \"last_ip\", \"last_seen_at\", \"created_at\" FROM \"sys_device_session\" WHERE \"auth_account_id\" = $1::uuid AND \"device_id\" = $2",
             )
             .bind(acc_id)
             .bind(dev_id)
@@ -1445,7 +1482,7 @@ impl AuthStore for PgAuthStore {
         Box::pin(async move {
             let sid = validate_uuid_str(&sid, "session_id")?;
             let row = sqlx::query(
-                "SELECT session_id::text AS session_id, auth_account_id::text AS auth_account_id, device_id, device_name, public_key_ed25519_b64, fingerprint_sha256, is_server_device, revoked, revoked_at, last_ip, last_seen_at, created_at FROM sys_device_session WHERE session_id = $1::uuid",
+                "SELECT \"session_id\"::text AS \"session_id\", \"auth_account_id\"::text AS \"auth_account_id\", \"device_id\", \"device_name\", \"public_key_ed25519_b64\", \"fingerprint_sha256\", \"is_server_device\", \"revoked\", \"revoked_at\", \"last_ip\", \"last_seen_at\", \"created_at\" FROM \"sys_device_session\" WHERE \"session_id\" = $1::uuid",
             )
             .bind(sid)
             .fetch_optional(&self.pool)
@@ -1464,13 +1501,13 @@ impl AuthStore for PgAuthStore {
         Box::pin(async move {
             let sid = validate_uuid_str(&sid, "session_id")?;
             let mut tx = self.pool.begin().await.map_err(|e| RbacError::Storage(e.to_string()))?;
-            sqlx::query("UPDATE sys_device_session SET revoked = TRUE, revoked_at = $2 WHERE session_id = $1::uuid")
+            sqlx::query("UPDATE \"sys_device_session\" SET \"revoked\" = TRUE, \"revoked_at\" = $2 WHERE \"session_id\" = $1::uuid")
                 .bind(sid)
                 .bind(revoked_at)
                 .execute(&mut *tx)
                 .await
                 .map_err(|e| RbacError::Storage(e.to_string()))?;
-            sqlx::query("UPDATE sys_refresh_token SET revoked_at = COALESCE(revoked_at, $2) WHERE session_id = $1::uuid")
+            sqlx::query("UPDATE \"sys_refresh_token\" SET \"revoked_at\" = COALESCE(\"revoked_at\", $2) WHERE \"session_id\" = $1::uuid")
                 .bind(sid)
                 .bind(revoked_at)
                 .execute(&mut *tx)
@@ -1490,13 +1527,13 @@ impl AuthStore for PgAuthStore {
         Box::pin(async move {
             let acc_id = validate_uuid_str(&acc_id, "auth_account_id")?;
             let mut tx = self.pool.begin().await.map_err(|e| RbacError::Storage(e.to_string()))?;
-            sqlx::query("UPDATE sys_device_session SET revoked = TRUE, revoked_at = $2 WHERE auth_account_id = $1::uuid")
+            sqlx::query("UPDATE \"sys_device_session\" SET \"revoked\" = TRUE, \"revoked_at\" = $2 WHERE \"auth_account_id\" = $1::uuid")
                 .bind(acc_id)
                 .bind(revoked_at)
                 .execute(&mut *tx)
                 .await
                 .map_err(|e| RbacError::Storage(e.to_string()))?;
-            sqlx::query("UPDATE sys_refresh_token SET revoked_at = COALESCE(revoked_at, $2) WHERE auth_account_id = $1::uuid")
+            sqlx::query("UPDATE \"sys_refresh_token\" SET \"revoked_at\" = COALESCE(\"revoked_at\", $2) WHERE \"auth_account_id\" = $1::uuid")
                 .bind(acc_id)
                 .bind(revoked_at)
                 .execute(&mut *tx)
@@ -1519,7 +1556,7 @@ impl AuthStore for PgAuthStore {
                 .map(|s| validate_uuid_str(s, "replaced_by"))
                 .transpose()?;
             sqlx::query(
-                "INSERT INTO sys_refresh_token (token_id, family_id, session_id, auth_account_id, token_hash_hex, expires_at, revoked_at, replaced_by, created_at) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8::uuid, $9)",
+                "INSERT INTO \"sys_refresh_token\" (\"token_id\", \"family_id\", \"session_id\", \"auth_account_id\", \"token_hash_hex\", \"expires_at\", \"revoked_at\", \"replaced_by\", \"created_at\") VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8::uuid, $9)",
             )
             .bind(tid)
             .bind(fid)
@@ -1544,7 +1581,7 @@ impl AuthStore for PgAuthStore {
         let hash = token_hash_hex.to_owned();
         Box::pin(async move {
             let row = sqlx::query(
-                "SELECT token_id::text AS token_id, family_id::text AS family_id, session_id::text AS session_id, auth_account_id::text AS auth_account_id, token_hash_hex, expires_at, revoked_at, replaced_by::text AS replaced_by, created_at FROM sys_refresh_token WHERE token_hash_hex = $1",
+                "SELECT \"token_id\"::text AS \"token_id\", \"family_id\"::text AS \"family_id\", \"session_id\"::text AS \"session_id\", \"auth_account_id\"::text AS \"auth_account_id\", \"token_hash_hex\", \"expires_at\", \"revoked_at\", \"replaced_by\"::text AS \"replaced_by\", \"created_at\" FROM \"sys_refresh_token\" WHERE \"token_hash_hex\" = $1",
             )
             .bind(hash)
             .fetch_optional(&self.pool)
@@ -1582,7 +1619,7 @@ impl AuthStore for PgAuthStore {
             let aid = validate_uuid_str(&new_token.auth_account_id, "auth_account_id")?;
             let mut tx = self.pool.begin().await.map_err(|e| RbacError::Storage(e.to_string()))?;
 
-            sqlx::query("UPDATE sys_refresh_token SET revoked_at = $2, replaced_by = $3::uuid WHERE token_id = $1::uuid")
+            sqlx::query("UPDATE \"sys_refresh_token\" SET \"revoked_at\" = $2, \"replaced_by\" = $3::uuid WHERE \"token_id\" = $1::uuid")
                 .bind(old_id)
                 .bind(revoked_at)
                 .bind(new_id)
@@ -1591,7 +1628,7 @@ impl AuthStore for PgAuthStore {
                 .map_err(|e| RbacError::Storage(e.to_string()))?;
 
             sqlx::query(
-                "INSERT INTO sys_refresh_token (token_id, family_id, session_id, auth_account_id, token_hash_hex, expires_at, revoked_at, replaced_by, created_at) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, NULL, NULL, $7)",
+                "INSERT INTO \"sys_refresh_token\" (\"token_id\", \"family_id\", \"session_id\", \"auth_account_id\", \"token_hash_hex\", \"expires_at\", \"revoked_at\", \"replaced_by\", \"created_at\") VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, NULL, NULL, $7)",
             )
             .bind(new_id)
             .bind(fid)
@@ -1617,7 +1654,7 @@ impl AuthStore for PgAuthStore {
         let fid = family_id.to_owned();
         Box::pin(async move {
             let fid = validate_uuid_str(&fid, "family_id")?;
-            sqlx::query("UPDATE sys_refresh_token SET revoked_at = COALESCE(revoked_at, $2) WHERE family_id = $1::uuid")
+            sqlx::query("UPDATE \"sys_refresh_token\" SET \"revoked_at\" = COALESCE(\"revoked_at\", $2) WHERE \"family_id\" = $1::uuid")
                 .bind(fid)
                 .bind(revoked_at)
                 .execute(&self.pool)
@@ -1639,16 +1676,16 @@ impl AuthStore for PgAuthStore {
             let ai_mode_json = serde_json::to_value(policy.ai_mode).unwrap_or_else(|_| Value::String("disabled".into()));
             let ai_mode_str = ai_mode_json.as_str().unwrap_or("disabled");
             sqlx::query(
-                "INSERT INTO sys_ai_account_policy (auth_account_id, ai_enabled, ai_mode, allowed_llm_providers, max_transaction_amount_ai, blocked_tools, require_pin_above_amount, updated_at)
+                "INSERT INTO \"sys_ai_account_policy\" (\"auth_account_id\", \"ai_enabled\", \"ai_mode\", \"allowed_llm_providers\", \"max_transaction_amount_ai\", \"blocked_tools\", \"require_pin_above_amount\", \"updated_at\")
                  VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8)
-                 ON CONFLICT (auth_account_id) DO UPDATE SET
-                   ai_enabled = EXCLUDED.ai_enabled,
-                   ai_mode = EXCLUDED.ai_mode,
-                   allowed_llm_providers = EXCLUDED.allowed_llm_providers,
-                   max_transaction_amount_ai = EXCLUDED.max_transaction_amount_ai,
-                   blocked_tools = EXCLUDED.blocked_tools,
-                   require_pin_above_amount = EXCLUDED.require_pin_above_amount,
-                   updated_at = EXCLUDED.updated_at",
+                 ON CONFLICT (\"auth_account_id\") DO UPDATE SET
+                   \"ai_enabled\" = EXCLUDED.\"ai_enabled\",
+                   \"ai_mode\" = EXCLUDED.\"ai_mode\",
+                   \"allowed_llm_providers\" = EXCLUDED.\"allowed_llm_providers\",
+                   \"max_transaction_amount_ai\" = EXCLUDED.\"max_transaction_amount_ai\",
+                   \"blocked_tools\" = EXCLUDED.\"blocked_tools\",
+                   \"require_pin_above_amount\" = EXCLUDED.\"require_pin_above_amount\",
+                   \"updated_at\" = EXCLUDED.\"updated_at\"",
             )
             .bind(id)
             .bind(policy.ai_enabled)
@@ -1668,14 +1705,14 @@ impl AuthStore for PgAuthStore {
     fn set_kill_switch(&self, state: KillSwitchState) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             sqlx::query(
-                "INSERT INTO sys_kill_switch (id, global_disabled, disabled_accounts, reason, updated_at, updated_by)
+                "INSERT INTO \"sys_kill_switch\" (\"id\", \"global_disabled\", \"disabled_accounts\", \"reason\", \"updated_at\", \"updated_by\")
                  VALUES (1, $1, $2, $3, COALESCE($4, NOW()), $5)
-                 ON CONFLICT (id) DO UPDATE SET
-                   global_disabled = EXCLUDED.global_disabled,
-                   disabled_accounts = EXCLUDED.disabled_accounts,
-                   reason = EXCLUDED.reason,
-                   updated_at = EXCLUDED.updated_at,
-                   updated_by = EXCLUDED.updated_by",
+                 ON CONFLICT (\"id\") DO UPDATE SET
+                   \"global_disabled\" = EXCLUDED.\"global_disabled\",
+                   \"disabled_accounts\" = EXCLUDED.\"disabled_accounts\",
+                   \"reason\" = EXCLUDED.\"reason\",
+                   \"updated_at\" = EXCLUDED.\"updated_at\",
+                   \"updated_by\" = EXCLUDED.\"updated_by\"",
             )
             .bind(state.global_disabled)
             .bind(serde_json::to_value(&state.disabled_accounts).unwrap_or_default())
@@ -1697,7 +1734,7 @@ impl AuthStore for PgAuthStore {
                 .as_deref()
                 .filter(|s| Uuid::parse_str(s).is_ok());
             sqlx::query(
-                "INSERT INTO security_audit_log (audit_id, event_time, event_type, actor_account_id, actor_username, actor_tier, target_doctype, target_name, remote_addr, success, reason, metadata) VALUES ($1::uuid, $2, $3, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12)",
+                "INSERT INTO \"security_audit_log\" (\"audit_id\", \"event_time\", \"event_type\", \"actor_account_id\", \"actor_username\", \"actor_tier\", \"target_doctype\", \"target_name\", \"remote_addr\", \"success\", \"reason\", \"metadata\") VALUES ($1::uuid, $2, $3, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12)",
             )
             .bind(aid)
             .bind(entry.event_time)
@@ -1721,7 +1758,7 @@ impl AuthStore for PgAuthStore {
     fn list_audit_logs(&self, limit: usize) -> BoxFuture<'_, Vec<AuditLogEntry>> {
         Box::pin(async move {
             let rows = sqlx::query(
-                "SELECT audit_id::text AS audit_id, event_time, event_type, actor_account_id::text AS actor_account_id, actor_username, actor_tier, target_doctype, target_name, remote_addr, success, reason, metadata FROM security_audit_log ORDER BY event_time DESC LIMIT $1",
+                "SELECT \"audit_id\"::text AS \"audit_id\", \"event_time\", \"event_type\", \"actor_account_id\"::text AS \"actor_account_id\", \"actor_username\", \"actor_tier\", \"target_doctype\", \"target_name\", \"remote_addr\", \"success\", \"reason\", \"metadata\" FROM \"security_audit_log\" ORDER BY \"event_time\" DESC LIMIT $1",
             )
             .bind(limit.min(500) as i64)
             .fetch_all(&self.pool)
@@ -1757,19 +1794,15 @@ impl AuthStore for PgAuthStore {
         let dt = doctype.map(str::to_owned);
         Box::pin(async move {
             let rows = match dt {
-                Some(ref d) => sqlx::query(
-                    "SELECT id, parent, role, permlevel, if_owner, read, write, create, delete, submit, cancel, amend, report, export, import, print, email, select, share FROM sys_rbac_custom_docperm WHERE parent = $1",
-                )
-                .bind(d)
-                .fetch_all(&self.pool)
-                .await
-                .map_err(|e| RbacError::Storage(e.to_string()))?,
-                None => sqlx::query(
-                    "SELECT id, parent, role, permlevel, if_owner, read, write, create, delete, submit, cancel, amend, report, export, import, print, email, select, share FROM sys_rbac_custom_docperm",
-                )
-                .fetch_all(&self.pool)
-                .await
-                .map_err(|e| RbacError::Storage(e.to_string()))?,
+                Some(ref d) => sqlx::query(SQL_LIST_CUSTOM_DOCPERMS_BY_PARENT)
+                    .bind(d)
+                    .fetch_all(&self.pool)
+                    .await
+                    .map_err(|e| RbacError::Storage(e.to_string()))?,
+                None => sqlx::query(SQL_LIST_CUSTOM_DOCPERMS_ALL)
+                    .fetch_all(&self.pool)
+                    .await
+                    .map_err(|e| RbacError::Storage(e.to_string()))?,
             };
             let mut out = Vec::with_capacity(rows.len());
             for r in rows {
@@ -1803,17 +1836,8 @@ impl AuthStore for PgAuthStore {
 
     fn upsert_custom_docperm(&self, rec: CustomDocPermRecord) -> BoxFuture<'_, ()> {
         Box::pin(async move {
-            sqlx::query(
-                "INSERT INTO sys_rbac_custom_docperm (id, parent, role, permlevel, if_owner, read, write, create, delete, submit, cancel, amend, report, export, import, print, email, select, share)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
-                 ON CONFLICT (id) DO UPDATE SET
-                   parent = EXCLUDED.parent, role = EXCLUDED.role, permlevel = EXCLUDED.permlevel, if_owner = EXCLUDED.if_owner,
-                   read = EXCLUDED.read, write = EXCLUDED.write, create = EXCLUDED.create, delete = EXCLUDED.delete,
-                   submit = EXCLUDED.submit, cancel = EXCLUDED.cancel, amend = EXCLUDED.amend, report = EXCLUDED.report,
-                   export = EXCLUDED.export, import = EXCLUDED.import, print = EXCLUDED.print, email = EXCLUDED.email,
-                   select = EXCLUDED.select, share = EXCLUDED.share",
-            )
-            .bind(&rec.id)
+            sqlx::query(SQL_UPSERT_CUSTOM_DOCPERM)
+                .bind(&rec.id)
             .bind(&rec.parent)
             .bind(&rec.perm.role)
             .bind(rec.perm.permlevel as i32)
@@ -1842,13 +1866,11 @@ impl AuthStore for PgAuthStore {
     fn get_module_profile(&self, name: &str) -> BoxFuture<'_, Option<ModuleProfileRecord>> {
         let n = name.to_owned();
         Box::pin(async move {
-            let row = sqlx::query(
-                "SELECT module_profile_name, blocked_modules FROM sys_rbac_module_profile WHERE module_profile_name = $1",
-            )
-            .bind(n)
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(|e| RbacError::Storage(e.to_string()))?;
+            let row = sqlx::query(SQL_GET_MODULE_PROFILE)
+                .bind(n)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|e| RbacError::Storage(e.to_string()))?;
             match row {
                 Some(r) => {
                     let blocked_val: Value = r.try_get("blocked_modules").unwrap_or_else(|_| Value::Array(vec![]));
@@ -1864,14 +1886,12 @@ impl AuthStore for PgAuthStore {
 
     fn upsert_module_profile(&self, profile: ModuleProfileRecord) -> BoxFuture<'_, ()> {
         Box::pin(async move {
-            sqlx::query(
-                "INSERT INTO sys_rbac_module_profile (module_profile_name, blocked_modules, updated_at) VALUES ($1, $2, NOW()) ON CONFLICT (module_profile_name) DO UPDATE SET blocked_modules = EXCLUDED.blocked_modules, updated_at = NOW()",
-            )
-            .bind(&profile.module_profile_name)
-            .bind(serde_json::to_value(&profile.blocked_modules).unwrap_or_default())
-            .execute(&self.pool)
-            .await
-            .map_err(|e| RbacError::Storage(e.to_string()))?;
+            sqlx::query(SQL_UPSERT_MODULE_PROFILE)
+                .bind(&profile.module_profile_name)
+                .bind(serde_json::to_value(&profile.blocked_modules).unwrap_or_default())
+                .execute(&self.pool)
+                .await
+                .map_err(|e| RbacError::Storage(e.to_string()))?;
             Ok(())
         })
     }
@@ -1879,13 +1899,11 @@ impl AuthStore for PgAuthStore {
     fn list_user_permissions(&self, user_id: &str) -> BoxFuture<'_, Vec<StoredUserPermission>> {
         let uid = user_id.to_owned();
         Box::pin(async move {
-            let rows = sqlx::query(
-                "SELECT id::text AS id, user_id, allow_doctype, for_value, applicable_for, hide_descendants, is_default FROM sys_rbac_user_permission WHERE user_id = $1",
-            )
-            .bind(uid)
-            .fetch_all(&self.pool)
-            .await
-            .map_err(|e| RbacError::Storage(e.to_string()))?;
+            let rows = sqlx::query(SQL_LIST_USER_PERMISSIONS)
+                .bind(uid)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|e| RbacError::Storage(e.to_string()))?;
             let mut out = Vec::with_capacity(rows.len());
             for r in rows {
                 out.push(StoredUserPermission {
@@ -1905,23 +1923,17 @@ impl AuthStore for PgAuthStore {
     fn upsert_user_permission(&self, perm: StoredUserPermission) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             let id = validate_uuid_str(&perm.id, "user_permission_id")?;
-            sqlx::query(
-                "INSERT INTO sys_rbac_user_permission (id, user_id, allow_doctype, for_value, applicable_for, hide_descendants, is_default)
-                 VALUES ($1::uuid, $2, $3, $4, $5, $6, $7)
-                 ON CONFLICT (id) DO UPDATE SET
-                   user_id = EXCLUDED.user_id, allow_doctype = EXCLUDED.allow_doctype, for_value = EXCLUDED.for_value,
-                   applicable_for = EXCLUDED.applicable_for, hide_descendants = EXCLUDED.hide_descendants, is_default = EXCLUDED.is_default",
-            )
-            .bind(id)
-            .bind(&perm.user_id)
-            .bind(&perm.allow_doctype)
-            .bind(&perm.for_value)
-            .bind(&perm.applicable_for)
-            .bind(perm.hide_descendants)
-            .bind(perm.is_default)
-            .execute(&self.pool)
-            .await
-            .map_err(|e| RbacError::Storage(e.to_string()))?;
+            sqlx::query(SQL_UPSERT_USER_PERMISSION)
+                .bind(id)
+                .bind(&perm.user_id)
+                .bind(&perm.allow_doctype)
+                .bind(&perm.for_value)
+                .bind(&perm.applicable_for)
+                .bind(perm.hide_descendants)
+                .bind(perm.is_default)
+                .execute(&self.pool)
+                .await
+                .map_err(|e| RbacError::Storage(e.to_string()))?;
             Ok(())
         })
     }
@@ -1930,19 +1942,15 @@ impl AuthStore for PgAuthStore {
         let dt = doctype.map(str::to_owned);
         Box::pin(async move {
             let rows = match dt {
-                Some(ref d) => sqlx::query(
-                    "SELECT id::text AS id, transaction, based_on, company, value, system_role, system_user, approving_role, approving_user FROM sys_rbac_authorization_rule WHERE transaction = $1",
-                )
-                .bind(d)
-                .fetch_all(&self.pool)
-                .await
-                .map_err(|e| RbacError::Storage(e.to_string()))?,
-                None => sqlx::query(
-                    "SELECT id::text AS id, transaction, based_on, company, value, system_role, system_user, approving_role, approving_user FROM sys_rbac_authorization_rule",
-                )
-                .fetch_all(&self.pool)
-                .await
-                .map_err(|e| RbacError::Storage(e.to_string()))?,
+                Some(ref d) => sqlx::query(SQL_LIST_AUTHORIZATION_RULES_BY_DOCTYPE)
+                    .bind(d)
+                    .fetch_all(&self.pool)
+                    .await
+                    .map_err(|e| RbacError::Storage(e.to_string()))?,
+                None => sqlx::query(SQL_LIST_AUTHORIZATION_RULES_ALL)
+                    .fetch_all(&self.pool)
+                    .await
+                    .map_err(|e| RbacError::Storage(e.to_string()))?,
             };
             let mut out = Vec::with_capacity(rows.len());
             for r in rows {
@@ -1965,15 +1973,8 @@ impl AuthStore for PgAuthStore {
     fn upsert_authorization_rule(&self, rule: AuthorizationRuleRecord) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             let id = validate_uuid_str(&rule.id, "authorization_rule_id")?;
-            sqlx::query(
-                "INSERT INTO sys_rbac_authorization_rule (id, transaction, based_on, company, value, system_role, system_user, approving_role, approving_user)
-                 VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9)
-                 ON CONFLICT (id) DO UPDATE SET
-                   transaction = EXCLUDED.transaction, based_on = EXCLUDED.based_on, company = EXCLUDED.company,
-                   value = EXCLUDED.value, system_role = EXCLUDED.system_role, system_user = EXCLUDED.system_user,
-                   approving_role = EXCLUDED.approving_role, approving_user = EXCLUDED.approving_user",
-            )
-            .bind(id)
+            sqlx::query(SQL_UPSERT_AUTHORIZATION_RULE)
+                .bind(id)
             .bind(&rule.transaction)
             .bind(&rule.based_on)
             .bind(&rule.company)

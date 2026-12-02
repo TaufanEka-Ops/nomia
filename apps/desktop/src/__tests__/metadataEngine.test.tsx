@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AuthProvider } from "../auth";
 import { MetadataFormView } from "../components/MetadataFormView";
 import { MetadataListView } from "../engine/MetadataListView";
 import {
@@ -89,6 +90,13 @@ describe("Metadata UI Engine & Lazy LRU Loader (S1B-3)", () => {
     registerSchemaFixture(siSchema);
     registerSchemaFixture(siItemSchema);
     registerSchemaFixture(flowSchema);
+    const taxesStub: UiDoctypeSchema = {
+      ...siItemSchema,
+      slug: "sales_taxes_and_charges",
+      name: "Sales Taxes and Charges",
+      label_id: "Pajak Penjualan",
+    };
+    registerSchemaFixture(taxesStub);
 
     const resolveFetchMock = vi.fn(async (_dt: string, doc: Record<string, unknown>) => ({
       ...doc,
@@ -154,6 +162,114 @@ describe("Metadata UI Engine & Lazy LRU Loader (S1B-3)", () => {
       </ThemeProvider>,
     );
     expect(screen.getByRole("button", { name: /Simpan Pengaturan/i })).toBeInTheDocument();
+    await act(async () => {
+      await Promise.resolve();
+    });
+  });
+
+  it("reads currentUser from AuthProvider instead of hardcoding admin@umkm.id in MetadataFormView", () => {
+    const userGatedSchema: UiDoctypeSchema = {
+      ...accountSchema,
+      slug: "user_gated_test",
+      tabs: [
+        {
+          id: "t1",
+          label_id: "Utama",
+          depends_on: null,
+          hidden: false,
+          sections: [
+            {
+              id: "s1",
+              label_id: "Utama",
+              glossary_key: null,
+              depends_on: null,
+              hidden: false,
+              columns: [
+                {
+                  id: "c1",
+                  fields: [
+                    {
+                      fieldname: "secret_owner_field",
+                      fieldtype: "Data",
+                      widget: "text",
+                      label_id: "Kolom Pemilik",
+                      glossary_key: null,
+                      hint_awam: null,
+                      show_inline_helper: false,
+                      options: {},
+                      child_status: null,
+                      child_schema_slug: null,
+                      default_value: null,
+                      reqd: false,
+                      unique: false,
+                      read_only: false,
+                      hidden: false,
+                      allow_on_submit: false,
+                      is_virtual: false,
+                      is_custom_overlay: false,
+                      fetch_from: null,
+                      depends_on: {
+                        op: "eq",
+                        left: { kind: "session_user" },
+                        right: { kind: "lit", value: "staf.gudang@umkm.id" },
+                      },
+                      mandatory_depends_on: null,
+                      read_only_depends_on: null,
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const { container } = render(
+      <ThemeProvider>
+        <AuthProvider
+          initialStatus={{
+            status: "authenticated",
+            principal: {
+              auth_account_id: "acc-gudang",
+              user_id: "staf.gudang@umkm.id",
+              username: "staf_gudang",
+              tier: "tier3_staff",
+              device_id: "dev-1",
+              session_id: "sess-1",
+              roles: ["Stock User"],
+              module_profile: null,
+              allowed_companies: ["PT A"],
+              ai_policy: {
+                ai_enabled: true,
+                ai_mode: "draft_only",
+                allowed_llm_providers: ["ollama"],
+                max_transaction_amount_ai: "1000000",
+                blocked_tools: [],
+              },
+            },
+            access_token: "tok",
+            expires_at: "2099-01-01T00:00:00Z",
+          }}
+        >
+          <MetadataFormView
+            schema={userGatedSchema}
+            initialDoc={{}}
+            isNew={true}
+            mode="fullscreen"
+            saving={false}
+            error={null}
+            onClose={vi.fn()}
+            onSave={vi.fn(async () => {})}
+            onAskAi={vi.fn()}
+          />
+        </AuthProvider>
+      </ThemeProvider>,
+    );
+
+    expect(
+      container.querySelector('[data-countimo-field="secret_owner_field"]'),
+    ).toBeInTheDocument();
   });
 
   it("renders TermHint tooltip and hides Right Insight Card when AI panel opens below 1360px (TC-UI-02/03)", () => {

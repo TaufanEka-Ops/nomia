@@ -2,6 +2,7 @@ use countimo_metadata::{DoctypeSpec, FieldType};
 use countimo_types::AuthPrincipal;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use sqlx::{Postgres, QueryBuilder};
 
 use crate::RbacError;
 
@@ -17,6 +18,18 @@ pub struct UserPermissionScope {
 pub struct CompiledRlsPredicate {
     pub sql_where_fragment: String,
     pub bind_values: Vec<String>,
+}
+
+/// Structured RLS filter clause compiled by [`RlsCompiler`] and bound safely via [`QueryBuilder`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RlsClause {
+    OwnerEquals(String),
+    AlwaysFalse,
+    ScopeColumnIn {
+        columns: Vec<String>,
+        tree_slug: Option<String>,
+        values: Vec<String>,
+    },
 }
 
 const TREE_DOCTYPES: &[(&str, &str)] = &[
@@ -91,35 +104,21 @@ fn target_columns_for_scope(spec: &DoctypeSpec, allow_doctype: &str) -> Vec<Stri
 pub struct RlsCompiler;
 
 impl RlsCompiler {
-    pub fn compile_where(
+    /// Compiles structured RLS clauses (`if_owner_only` + applicable `UserPermissionScope`s).
+    /// Decision 2A: Tier 0 bypasses all `User Permission` and `if_owner` filters.
+    pub fn compile_clauses(
         principal: &AuthPrincipal,
         spec: &DoctypeSpec,
         if_owner_only: bool,
         scopes: &[UserPermissionScope],
-    ) -> CompiledRlsPredicate {
-        Self::compile_where_with_offset(principal, spec, if_owner_only, scopes, 1)
-    }
-
-    pub fn compile_where_with_offset(
-        principal: &AuthPrincipal,
-        spec: &DoctypeSpec,
-        if_owner_only: bool,
-        scopes: &[UserPermissionScope],
-        start_param_index: usize,
-    ) -> CompiledRlsPredicate {
-        // Decision 2A: Tier 0 bypasses all User Permission & if_owner filters.
+    ) -> Vec<RlsClause> {
         if principal.tier.is_admin_server() {
-            return CompiledRlsPredicate::default();
+            return Vec::new();
         }
 
-        let mut clauses: Vec<String> = Vec::new();
-        let mut bind_values: Vec<String> = Vec::new();
-        let mut param_idx = start_param_index.max(1);
-
+        let mut clauses = Vec::new();
         if if_owner_only {
-            clauses.push(format!("\"owner\" = ${param_idx}"));
-            bind_values.push(principal.user_id.clone());
-            param_idx += 1;
+            clauses.push(RlsClause::OwnerEquals(principal.user_id.clone()));
         }
 
         for scope in scopes {
@@ -136,44 +135,176 @@ impl RlsCompiler {
             }
 
             if scope.for_values.is_empty() {
-                clauses.push("1 = 0".to_owned());
+                clauses.push(RlsClause::AlwaysFalse);
                 continue;
             }
 
             let tree_slug = if !scope.hide_descendants {
-                tree_slug_for(&scope.allow_doctype)
+                tree_slug_for(&scope.allow_doctype).map(str::to_owned)
             } else {
                 None
             };
 
-            let mut placeholders = Vec::with_capacity(scope.for_values.len());
-            for val in &scope.for_values {
-                placeholders.push(format!("${param_idx}"));
-                bind_values.push(val.clone());
-                param_idx += 1;
-            }
-            let in_list = placeholders.join(", ");
+            clauses.push(RlsClause::ScopeColumnIn {
+                columns: target_cols,
+                tree_slug,
+                values: scope.for_values.clone(),
+            });
+        }
 
-            let mut col_exprs = Vec::with_capacity(target_cols.len());
-            for col in target_cols {
-                if let Some(slug) = tree_slug {
-                    col_exprs.push(format!(
-                        "\"{col}\" IN (SELECT t.\"name\" FROM \"doc_{slug}\" t INNER JOIN \"doc_{slug}\" p ON t.\"lft\" >= p.\"lft\" AND t.\"rgt\" <= p.\"rgt\" WHERE p.\"name\" IN ({in_list}))"
-                    ));
-                } else {
-                    col_exprs.push(format!("\"{col}\" IN ({in_list})"));
+        clauses
+    }
+
+    /// Appends compiled `clauses` directly to `qb` using `QueryBuilder::push_bind`, ensuring
+    /// `$1..$N` placeholders never collide with subsequent `ILIKE` / `LIMIT` / `OFFSET` binds.
+    /// Returns `true` when at least one clause was appended.
+    pub fn push_where_clauses<'a>(
+        qb: &mut QueryBuilder<'a, Postgres>,
+        clauses: &[RlsClause],
+    ) -> bool {
+        if clauses.is_empty() {
+            return false;
+        }
+        for (clause_idx, clause) in clauses.iter().enumerate() {
+            if clause_idx > 0 {
+                qb.push(" AND ");
+            }
+            match clause {
+                RlsClause::OwnerEquals(user_id) => {
+                    qb.push("\"owner\" = ");
+                    qb.push_bind(user_id.clone());
+                }
+                RlsClause::AlwaysFalse => {
+                    qb.push("1 = 0");
+                }
+                RlsClause::ScopeColumnIn {
+                    columns,
+                    tree_slug,
+                    values,
+                } => {
+                    if columns.len() > 1 {
+                        qb.push("(");
+                    }
+                    for (col_idx, col) in columns.iter().enumerate() {
+                        if col_idx > 0 {
+                            qb.push(" OR ");
+                        }
+                        if let Some(slug) = tree_slug {
+                            qb.push(format!(
+                                "\"{col}\" IN (SELECT t.\"name\" FROM \"doc_{slug}\" t INNER JOIN \"doc_{slug}\" p ON t.\"lft\" >= p.\"lft\" AND t.\"rgt\" <= p.\"rgt\" WHERE p.\"name\" IN ("
+                            ));
+                        } else {
+                            qb.push(format!("\"{col}\" IN ("));
+                        }
+                        for (val_idx, val) in values.iter().enumerate() {
+                            if val_idx > 0 {
+                                qb.push(", ");
+                            }
+                            qb.push_bind(val.clone());
+                        }
+                        if tree_slug.is_some() {
+                            qb.push("))");
+                        } else {
+                            qb.push(")");
+                        }
+                    }
+                    if columns.len() > 1 {
+                        qb.push(")");
+                    }
                 }
             }
+        }
+        true
+    }
 
-            if col_exprs.len() == 1 {
-                clauses.push(col_exprs.into_iter().next().unwrap());
-            } else {
-                clauses.push(format!("({})", col_exprs.join(" OR ")));
+    /// Compiles and appends `" AND (<rls>)"` directly onto a `QueryBuilder`.
+    pub fn push_and_rls_where<'a>(
+        qb: &mut QueryBuilder<'a, Postgres>,
+        principal: &AuthPrincipal,
+        spec: &DoctypeSpec,
+        if_owner_only: bool,
+        scopes: &[UserPermissionScope],
+    ) -> bool {
+        let clauses = Self::compile_clauses(principal, spec, if_owner_only, scopes);
+        if clauses.is_empty() {
+            return false;
+        }
+        qb.push(" AND (");
+        Self::push_where_clauses(qb, &clauses);
+        qb.push(")");
+        true
+    }
+
+    pub fn compile_where(
+        principal: &AuthPrincipal,
+        spec: &DoctypeSpec,
+        if_owner_only: bool,
+        scopes: &[UserPermissionScope],
+    ) -> CompiledRlsPredicate {
+        Self::compile_where_with_offset(principal, spec, if_owner_only, scopes, 1)
+    }
+
+    pub fn compile_where_with_offset(
+        principal: &AuthPrincipal,
+        spec: &DoctypeSpec,
+        if_owner_only: bool,
+        scopes: &[UserPermissionScope],
+        start_param_index: usize,
+    ) -> CompiledRlsPredicate {
+        let rls_clauses = Self::compile_clauses(principal, spec, if_owner_only, scopes);
+        if rls_clauses.is_empty() {
+            return CompiledRlsPredicate::default();
+        }
+
+        let mut sql_clauses: Vec<String> = Vec::with_capacity(rls_clauses.len());
+        let mut bind_values: Vec<String> = Vec::new();
+        let mut param_idx = start_param_index.max(1);
+
+        for clause in rls_clauses {
+            match clause {
+                RlsClause::OwnerEquals(user_id) => {
+                    sql_clauses.push(format!("\"owner\" = ${param_idx}"));
+                    bind_values.push(user_id);
+                    param_idx += 1;
+                }
+                RlsClause::AlwaysFalse => {
+                    sql_clauses.push("1 = 0".to_owned());
+                }
+                RlsClause::ScopeColumnIn {
+                    columns,
+                    tree_slug,
+                    values,
+                } => {
+                    let mut placeholders = Vec::with_capacity(values.len());
+                    for val in values {
+                        placeholders.push(format!("${param_idx}"));
+                        bind_values.push(val);
+                        param_idx += 1;
+                    }
+                    let in_list = placeholders.join(", ");
+
+                    let mut col_exprs = Vec::with_capacity(columns.len());
+                    for col in columns {
+                        if let Some(ref slug) = tree_slug {
+                            col_exprs.push(format!(
+                                "\"{col}\" IN (SELECT t.\"name\" FROM \"doc_{slug}\" t INNER JOIN \"doc_{slug}\" p ON t.\"lft\" >= p.\"lft\" AND t.\"rgt\" <= p.\"rgt\" WHERE p.\"name\" IN ({in_list}))"
+                            ));
+                        } else {
+                            col_exprs.push(format!("\"{col}\" IN ({in_list})"));
+                        }
+                    }
+
+                    if col_exprs.len() == 1 {
+                        sql_clauses.push(col_exprs.into_iter().next().unwrap());
+                    } else {
+                        sql_clauses.push(format!("({})", col_exprs.join(" OR ")));
+                    }
+                }
             }
         }
 
         CompiledRlsPredicate {
-            sql_where_fragment: clauses.join(" AND "),
+            sql_where_fragment: sql_clauses.join(" AND "),
             bind_values,
         }
     }
@@ -212,5 +343,170 @@ impl RlsCompiler {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use countimo_metadata::{AutonameMode, AutonameRule, AreaNav, EntityKind, FieldOptions, FieldSpec};
+    use countimo_types::{AiAccountPolicy, UserTier};
+
+    fn test_spec() -> DoctypeSpec {
+        DoctypeSpec {
+            slug: "stock_entry".to_owned(),
+            name: "Stock Entry".to_owned(),
+            label_id: "Mutasi Stok".to_owned(),
+            module: "Stock".to_owned(),
+            area_nav: AreaNav::Persediaan,
+            kind: EntityKind::Submittable,
+            autoname: AutonameRule {
+                mode: AutonameMode::NamingSeries,
+                pattern: None,
+                field: None,
+                series_options: vec![],
+            },
+            tree_parent_field: None,
+            title_field: None,
+            search_fields: vec![],
+            summary_hint_id: String::new(),
+            glossary_key: None,
+            is_virtual_doctype: false,
+            permissions: vec![],
+            fields: vec![
+                FieldSpec {
+                    fieldname: "company".to_owned(),
+                    fieldtype: FieldType::Link,
+                    label_id: "Perusahaan".to_owned(),
+                    glossary_key: None,
+                    hint_awam: None,
+                    show_inline_helper: false,
+                    options: FieldOptions {
+                        link_target: Some("Company".to_owned()),
+                        ..Default::default()
+                    },
+                    default_value: None,
+                    reqd: true,
+                    unique: false,
+                    read_only: false,
+                    hidden: false,
+                    allow_on_submit: false,
+                    in_list_view: false,
+                    in_standard_filter: false,
+                    is_virtual: false,
+                    is_custom_overlay: false,
+                    permlevel: 0,
+                    fetch_from: None,
+                    depends_on: None,
+                    mandatory_depends_on: None,
+                    read_only_depends_on: None,
+                },
+                FieldSpec {
+                    fieldname: "from_warehouse".to_owned(),
+                    fieldtype: FieldType::Link,
+                    label_id: "Gudang Asal".to_owned(),
+                    glossary_key: None,
+                    hint_awam: None,
+                    show_inline_helper: false,
+                    options: FieldOptions {
+                        link_target: Some("Warehouse".to_owned()),
+                        ..Default::default()
+                    },
+                    default_value: None,
+                    reqd: false,
+                    unique: false,
+                    read_only: false,
+                    hidden: false,
+                    allow_on_submit: false,
+                    in_list_view: false,
+                    in_standard_filter: false,
+                    is_virtual: false,
+                    is_custom_overlay: false,
+                    permlevel: 0,
+                    fetch_from: None,
+                    depends_on: None,
+                    mandatory_depends_on: None,
+                    read_only_depends_on: None,
+                },
+                FieldSpec {
+                    fieldname: "to_warehouse".to_owned(),
+                    fieldtype: FieldType::Link,
+                    label_id: "Gudang Tujuan".to_owned(),
+                    glossary_key: None,
+                    hint_awam: None,
+                    show_inline_helper: false,
+                    options: FieldOptions {
+                        link_target: Some("Warehouse".to_owned()),
+                        ..Default::default()
+                    },
+                    default_value: None,
+                    reqd: false,
+                    unique: false,
+                    read_only: false,
+                    hidden: false,
+                    allow_on_submit: false,
+                    in_list_view: false,
+                    in_standard_filter: false,
+                    is_virtual: false,
+                    is_custom_overlay: false,
+                    permlevel: 0,
+                    fetch_from: None,
+                    depends_on: None,
+                    mandatory_depends_on: None,
+                    read_only_depends_on: None,
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn query_builder_binds_multi_clause_rls_plus_search_limit_offset_without_placeholder_collision() {
+        let principal = AuthPrincipal {
+            auth_account_id: "acc-1".to_owned(),
+            user_id: "staf@umkm.id".to_owned(),
+            username: "staf".to_owned(),
+            tier: UserTier::Tier3Staff,
+            device_id: "dev-1".to_owned(),
+            session_id: "sess-1".to_owned(),
+            roles: vec!["Stock User".to_owned()],
+            module_profile: None,
+            allowed_companies: vec!["PT Demo".to_owned()],
+            ai_policy: AiAccountPolicy::default(),
+        };
+        let spec = test_spec();
+        let scopes = vec![
+            UserPermissionScope {
+                allow_doctype: "Warehouse".to_owned(),
+                for_values: vec!["Gudang Pusat".to_owned(), "Gudang Timur".to_owned()],
+                applicable_for: Some("Stock Entry".to_owned()),
+                hide_descendants: false,
+            },
+            UserPermissionScope {
+                allow_doctype: "Company".to_owned(),
+                for_values: vec!["PT Demo".to_owned()],
+                applicable_for: None,
+                hide_descendants: true,
+            },
+        ];
+
+        let mut qb: QueryBuilder<'_, Postgres> =
+            QueryBuilder::new("SELECT \"name\" FROM \"doc_stock_entry\" WHERE 1=1");
+        let appended = RlsCompiler::push_and_rls_where(&mut qb, &principal, &spec, true, &scopes);
+        assert!(appended);
+        qb.push(" AND \"name\" ILIKE ");
+        qb.push_bind("%STE%".to_owned());
+        qb.push(" LIMIT ");
+        qb.push_bind(25i64);
+        qb.push(" OFFSET ");
+        qb.push_bind(50i64);
+
+        let sql = qb.sql();
+        // owner=$1, Warehouse ($2,$3) on from_warehouse AND ($4,$5) on to_warehouse, Company ($6), ILIKE $7, LIMIT $8, OFFSET $9
+        assert!(sql.contains("\"owner\" = $1"), "sql: {sql}");
+        assert!(sql.contains("WHERE p.\"name\" IN ($2, $3)"), "sql: {sql}");
+        assert!(sql.contains("WHERE p.\"name\" IN ($4, $5)"), "sql: {sql}");
+        assert!(sql.contains("\"company\" IN ($6)"), "sql: {sql}");
+        assert!(sql.contains("\"name\" ILIKE $7"), "sql: {sql}");
+        assert!(sql.contains("LIMIT $8 OFFSET $9"), "sql: {sql}");
     }
 }

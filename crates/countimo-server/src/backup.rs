@@ -24,7 +24,7 @@ pub struct BackupArtifact {
     pub created_at: String,
 }
 
-/// Persistence/CLI seam for PostgreSQL dump & restore (`HostPgCliBackend`, `ContainerPgCliBackend`, `FakeBackupBackend`).
+/// Persistence/CLI seam for PostgreSQL dump & restore (`HostPgCliBackend`, `ContainerPgCliBackend`).
 pub trait BackupBackend: Send + Sync {
     fn backend_name(&self) -> &'static str;
 
@@ -41,11 +41,153 @@ pub trait BackupBackend: Send + Sync {
     ) -> BackupFuture<'a, ()>;
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedPgUrl {
+    pub user: Option<String>,
+    pub password: Option<String>,
+    pub host: Option<String>,
+    pub port: Option<u16>,
+    pub db_name: Option<String>,
+}
+
+fn percent_decode(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (
+                (bytes[i + 1] as char).to_digit(16),
+                (bytes[i + 2] as char).to_digit(16),
+            )
+        {
+            out.push(((hi << 4) | lo) as u8);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Parses a `postgres://` or `postgresql://` connection URL without external URL dependencies.
+pub fn parse_postgres_url(database_url: &str) -> Result<ParsedPgUrl, ServerError> {
+    let trimmed = database_url.trim();
+    let rest = trimmed
+        .strip_prefix("postgres://")
+        .or_else(|| trimmed.strip_prefix("postgresql://"))
+        .ok_or_else(|| {
+            ServerError::Validation(
+                "URL basis data harus menggunakan skema postgres:// atau postgresql://".to_owned(),
+            )
+        })?;
+
+    let without_query = rest.split('?').next().unwrap_or(rest);
+    let (authority, raw_db) = match without_query.split_once('/') {
+        Some((auth, path)) => (auth, path),
+        None => (without_query, ""),
+    };
+
+    let db_name = {
+        let decoded = percent_decode(raw_db.trim_matches('/'));
+        if decoded.is_empty() {
+            None
+        } else {
+            Some(decoded)
+        }
+    };
+
+    let (userinfo, hostport) = match authority.rsplit_once('@') {
+        Some((ui, hp)) => (Some(ui), hp),
+        None => (None, authority),
+    };
+
+    let (user, password) = match userinfo {
+        Some(ui) => match ui.split_once(':') {
+            Some((u, p)) => (
+                Some(percent_decode(u)).filter(|s| !s.is_empty()),
+                Some(percent_decode(p)).filter(|s| !s.is_empty()),
+            ),
+            None => (Some(percent_decode(ui)).filter(|s| !s.is_empty()), None),
+        },
+        None => (None, None),
+    };
+
+    let (host, port) = if hostport.starts_with('[') {
+        if let Some(end_bracket) = hostport.find(']') {
+            let h = &hostport[1..end_bracket];
+            let after = &hostport[end_bracket + 1..];
+            let p = after
+                .strip_prefix(':')
+                .and_then(|s| s.parse::<u16>().ok());
+            (Some(h.to_owned()).filter(|s| !s.is_empty()), p)
+        } else {
+            return Err(ServerError::Validation(
+                "format host IPv6 pada DATABASE_URL tidak valid".to_owned(),
+            ));
+        }
+    } else if let Some((h, p_str)) = hostport.rsplit_once(':')
+        && !p_str.is_empty()
+    {
+        let p = p_str.parse::<u16>().map_err(|_| {
+            ServerError::Validation(format!("port PostgreSQL tidak valid pada URL: {p_str}"))
+        })?;
+        (Some(h.to_owned()).filter(|s| !s.is_empty()), Some(p))
+    } else {
+        (Some(hostport.to_owned()).filter(|s| !s.is_empty()), None)
+    };
+
+    Ok(ParsedPgUrl {
+        user,
+        password,
+        host,
+        port,
+        db_name,
+    })
+}
+
 /// Adapter 1: Native host `pg_dump` / `pg_restore` CLI binaries.
 #[derive(Debug, Clone)]
 pub struct HostPgCliBackend {
     pub pg_dump_bin: String,
     pub pg_restore_bin: String,
+}
+
+impl HostPgCliBackend {
+    pub fn build_dump_args(
+        &self,
+        database_url: &str,
+        out_path: &Path,
+    ) -> Result<Vec<String>, ServerError> {
+        let _ = parse_postgres_url(database_url)?;
+        Ok(vec![
+            "--format=custom".to_owned(),
+            "--no-owner".to_owned(),
+            "--no-privileges".to_owned(),
+            "--file".to_owned(),
+            out_path.display().to_string(),
+            database_url.to_owned(),
+        ])
+    }
+
+    pub fn build_restore_args(
+        &self,
+        database_url: &str,
+        dump_path: &Path,
+    ) -> Result<Vec<String>, ServerError> {
+        let _ = parse_postgres_url(database_url)?;
+        Ok(vec![
+            "--clean".to_owned(),
+            "--if-exists".to_owned(),
+            "--no-owner".to_owned(),
+            "--no-privileges".to_owned(),
+            "--dbname".to_owned(),
+            database_url.to_owned(),
+            dump_path.display().to_string(),
+        ])
+    }
 }
 
 impl Default for HostPgCliBackend {
@@ -70,13 +212,9 @@ impl BackupBackend for HostPgCliBackend {
         out_path: &'a Path,
     ) -> BackupFuture<'a, ()> {
         Box::pin(async move {
+            let args = self.build_dump_args(database_url, out_path)?;
             let output = Command::new(&self.pg_dump_bin)
-                .arg("--format=custom")
-                .arg("--no-owner")
-                .arg("--no-privileges")
-                .arg("--file")
-                .arg(out_path)
-                .arg(database_url)
+                .args(&args)
                 .output()
                 .await
                 .map_err(|e| ServerError::Internal(format!("gagal menjalankan pg_dump: {e}")))?;
@@ -98,14 +236,9 @@ impl BackupBackend for HostPgCliBackend {
         dump_path: &'a Path,
     ) -> BackupFuture<'a, ()> {
         Box::pin(async move {
+            let args = self.build_restore_args(database_url, dump_path)?;
             let output = Command::new(&self.pg_restore_bin)
-                .arg("--clean")
-                .arg("--if-exists")
-                .arg("--no-owner")
-                .arg("--no-privileges")
-                .arg("--dbname")
-                .arg(database_url)
-                .arg(dump_path)
+                .args(&args)
                 .output()
                 .await
                 .map_err(|e| {
@@ -133,6 +266,78 @@ pub struct ContainerPgCliBackend {
     pub db_name: String,
 }
 
+fn is_local_container_host(host: Option<&str>) -> bool {
+    matches!(
+        host,
+        None | Some("") | Some("127.0.0.1") | Some("localhost") | Some("::1")
+    )
+}
+
+impl ContainerPgCliBackend {
+    pub fn build_dump_args(&self, database_url: &str) -> Result<Vec<String>, ServerError> {
+        let parsed = parse_postgres_url(database_url)?;
+        let user = parsed.user.unwrap_or_else(|| self.db_user.clone());
+        let db = parsed.db_name.unwrap_or_else(|| self.db_name.clone());
+
+        let mut args = vec!["exec".to_owned()];
+        if let Some(pw) = parsed.password {
+            args.push("-e".to_owned());
+            args.push(format!("PGPASSWORD={pw}"));
+        }
+        args.push(self.container_name.clone());
+        args.extend([
+            "pg_dump".to_owned(),
+            "--format=custom".to_owned(),
+            "--no-owner".to_owned(),
+            "--no-privileges".to_owned(),
+        ]);
+        if !is_local_container_host(parsed.host.as_deref()) {
+            if let Some(h) = parsed.host {
+                args.push("-h".to_owned());
+                args.push(h);
+            }
+            if let Some(p) = parsed.port {
+                args.push("-p".to_owned());
+                args.push(p.to_string());
+            }
+        }
+        args.extend(["-U".to_owned(), user, "-d".to_owned(), db]);
+        Ok(args)
+    }
+
+    pub fn build_restore_args(&self, database_url: &str) -> Result<Vec<String>, ServerError> {
+        let parsed = parse_postgres_url(database_url)?;
+        let user = parsed.user.unwrap_or_else(|| self.db_user.clone());
+        let db = parsed.db_name.unwrap_or_else(|| self.db_name.clone());
+
+        let mut args = vec!["exec".to_owned(), "-i".to_owned()];
+        if let Some(pw) = parsed.password {
+            args.push("-e".to_owned());
+            args.push(format!("PGPASSWORD={pw}"));
+        }
+        args.push(self.container_name.clone());
+        args.extend([
+            "pg_restore".to_owned(),
+            "--clean".to_owned(),
+            "--if-exists".to_owned(),
+            "--no-owner".to_owned(),
+            "--no-privileges".to_owned(),
+        ]);
+        if !is_local_container_host(parsed.host.as_deref()) {
+            if let Some(h) = parsed.host {
+                args.push("-h".to_owned());
+                args.push(h);
+            }
+            if let Some(p) = parsed.port {
+                args.push("-p".to_owned());
+                args.push(p.to_string());
+            }
+        }
+        args.extend(["-U".to_owned(), user, "-d".to_owned(), db]);
+        Ok(args)
+    }
+}
+
 impl Default for ContainerPgCliBackend {
     fn default() -> Self {
         Self {
@@ -155,23 +360,13 @@ impl BackupBackend for ContainerPgCliBackend {
 
     fn dump_database<'a>(
         &'a self,
-        _database_url: &'a str,
+        database_url: &'a str,
         out_path: &'a Path,
     ) -> BackupFuture<'a, ()> {
         Box::pin(async move {
+            let args = self.build_dump_args(database_url)?;
             let output = Command::new(&self.container_engine)
-                .args([
-                    "exec",
-                    &self.container_name,
-                    "pg_dump",
-                    "--format=custom",
-                    "--no-owner",
-                    "--no-privileges",
-                    "-U",
-                    &self.db_user,
-                    "-d",
-                    &self.db_name,
-                ])
+                .args(&args)
                 .output()
                 .await
                 .map_err(|e| {
@@ -198,29 +393,17 @@ impl BackupBackend for ContainerPgCliBackend {
 
     fn restore_database<'a>(
         &'a self,
-        _database_url: &'a str,
+        database_url: &'a str,
         dump_path: &'a Path,
     ) -> BackupFuture<'a, ()> {
         Box::pin(async move {
+            let args = self.build_restore_args(database_url)?;
             let bytes = tokio::fs::read(dump_path)
                 .await
                 .map_err(|e| ServerError::Internal(format!("gagal membaca berkas backup: {e}")))?;
 
             let mut child = Command::new(&self.container_engine)
-                .args([
-                    "exec",
-                    "-i",
-                    &self.container_name,
-                    "pg_restore",
-                    "--clean",
-                    "--if-exists",
-                    "--no-owner",
-                    "--no-privileges",
-                    "-U",
-                    &self.db_user,
-                    "-d",
-                    &self.db_name,
-                ])
+                .args(&args)
                 .stdin(std::process::Stdio::piped())
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped())
@@ -255,18 +438,21 @@ impl BackupBackend for ContainerPgCliBackend {
     }
 }
 
-/// Adapter 3: Offline test adapter recording dumps/restores deterministically.
+/// Adapter 3: Offline test-only adapter recording dumps/restores deterministically.
+#[cfg(test)]
 #[derive(Debug, Default, Clone)]
 pub struct FakeBackupBackend {
     pub payload: Vec<u8>,
 }
 
+#[cfg(test)]
 impl FakeBackupBackend {
     pub fn new(payload: Vec<u8>) -> Self {
         Self { payload }
     }
 }
 
+#[cfg(test)]
 impl BackupBackend for FakeBackupBackend {
     fn backend_name(&self) -> &'static str {
         "fake_offline"
@@ -458,5 +644,150 @@ mod tests {
         assert!(matches!(err, ServerError::Validation(_)));
 
         let _ = tokio::fs::remove_dir_all(&dir).await;
+    }
+
+    #[test]
+    fn parse_postgres_url_handles_full_encoded_and_minimal_urls() {
+        let full = parse_postgres_url(
+            "postgres://ops_user:p%40ss%23word@127.0.0.1:5433/countimo_scratch?sslmode=disable",
+        )
+        .expect("parse full url");
+        assert_eq!(full.user.as_deref(), Some("ops_user"));
+        assert_eq!(full.password.as_deref(), Some("p@ss#word"));
+        assert_eq!(full.host.as_deref(), Some("127.0.0.1"));
+        assert_eq!(full.port, Some(5433));
+        assert_eq!(full.db_name.as_deref(), Some("countimo_scratch"));
+
+        let ipv6 = parse_postgres_url("postgresql://admin@[::1]:5434/prod_db").expect("parse ipv6");
+        assert_eq!(ipv6.user.as_deref(), Some("admin"));
+        assert_eq!(ipv6.password, None);
+        assert_eq!(ipv6.host.as_deref(), Some("::1"));
+        assert_eq!(ipv6.port, Some(5434));
+        assert_eq!(ipv6.db_name.as_deref(), Some("prod_db"));
+
+        let minimal = parse_postgres_url("postgres://localhost/").expect("parse minimal");
+        assert_eq!(minimal.user, None);
+        assert_eq!(minimal.password, None);
+        assert_eq!(minimal.host.as_deref(), Some("localhost"));
+        assert_eq!(minimal.port, None);
+        assert_eq!(minimal.db_name, None);
+
+        assert!(matches!(
+            parse_postgres_url("mysql://localhost/db"),
+            Err(ServerError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn container_and_host_backends_build_cli_args_from_database_url() {
+        let container = ContainerPgCliBackend {
+            container_engine: "podman".to_owned(),
+            container_name: "countimo-pg16".to_owned(),
+            db_user: "fallback_user".to_owned(),
+            db_name: "fallback_db".to_owned(),
+        };
+
+        let dump_args = container
+            .build_dump_args("postgres://custom_user:s3cr3t@127.0.0.1:5433/scratch_db")
+            .expect("dump args");
+        assert_eq!(
+            dump_args,
+            vec![
+                "exec",
+                "-e",
+                "PGPASSWORD=s3cr3t",
+                "countimo-pg16",
+                "pg_dump",
+                "--format=custom",
+                "--no-owner",
+                "--no-privileges",
+                "-U",
+                "custom_user",
+                "-d",
+                "scratch_db",
+            ]
+        );
+
+        let restore_remote = container
+            .build_restore_args("postgres://admin@db.internal:6432/restore_target")
+            .expect("restore remote args");
+        assert_eq!(
+            restore_remote,
+            vec![
+                "exec",
+                "-i",
+                "countimo-pg16",
+                "pg_restore",
+                "--clean",
+                "--if-exists",
+                "--no-owner",
+                "--no-privileges",
+                "-h",
+                "db.internal",
+                "-p",
+                "6432",
+                "-U",
+                "admin",
+                "-d",
+                "restore_target",
+            ]
+        );
+
+        let fallback_args = container
+            .build_dump_args("postgres://localhost")
+            .expect("fallback args");
+        assert_eq!(
+            fallback_args,
+            vec![
+                "exec",
+                "countimo-pg16",
+                "pg_dump",
+                "--format=custom",
+                "--no-owner",
+                "--no-privileges",
+                "-U",
+                "fallback_user",
+                "-d",
+                "fallback_db",
+            ]
+        );
+
+        let host = HostPgCliBackend::default();
+        let host_dump = host
+            .build_dump_args(
+                "postgres://countimo:pw@127.0.0.1:5433/countimo_dev",
+                Path::new("/tmp/a.dump"),
+            )
+            .expect("host dump");
+        assert_eq!(
+            host_dump,
+            vec![
+                "--format=custom",
+                "--no-owner",
+                "--no-privileges",
+                "--file",
+                "/tmp/a.dump",
+                "postgres://countimo:pw@127.0.0.1:5433/countimo_dev",
+            ]
+        );
+
+        let host_restore = host
+            .build_restore_args(
+                "postgres://countimo:pw@127.0.0.1:5433/scratch_db",
+                Path::new("/tmp/a.dump"),
+            )
+            .expect("host restore");
+        assert_eq!(
+            host_restore,
+            vec![
+                "--clean",
+                "--if-exists",
+                "--no-owner",
+                "--no-privileges",
+                "--dbname",
+                "postgres://countimo:pw@127.0.0.1:5433/scratch_db",
+                "/tmp/a.dump",
+            ]
+        );
     }
 }

@@ -5,6 +5,8 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use countimo_metadata::MetadataRegistry;
+use countimo_rbac::AuthStore;
+use countimo_rbac::store::StoredUserPermission;
 use countimo_types::{AiAccountPolicy, AuthPrincipal, UserTier};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -434,6 +436,177 @@ async fn s1b2_fetch_from_is_server_authoritative_and_resolves_intra_doc() {
 
     sqlx::query("DELETE FROM \"doc_customer\" WHERE \"name\" = $1")
         .bind(&created_cust_name)
+        .execute(&pool)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn s1b2_tree_routes_enforce_rbac_and_user_permission_rls() {
+    let (pool, registry, app) = setup_app().await;
+    let state = countimo_server::AppState::new(pool.clone(), registry);
+    let tag = &Uuid::new_v4().simple().to_string()[..8];
+    let comp = format!("PT TreeRBAC {tag}");
+    let wh_root = format!("WH-Root-{tag}");
+    let wh_child = format!("WH-Child-{tag}");
+    let wh_other = format!("WH-Other-{tag}");
+
+    sqlx::query(
+        "INSERT INTO \"doc_warehouse\" (\"name\", \"warehouse_name\", \"company\", \"parent_warehouse\", \"is_group\", \"lft\", \"rgt\")
+         VALUES ($1, $1, $2, NULL, TRUE, 1, 4), ($3, $3, $2, $1, FALSE, 2, 3), ($4, $4, $2, NULL, FALSE, 5, 6)",
+    )
+    .bind(&wh_root)
+    .bind(&comp)
+    .bind(&wh_child)
+    .bind(&wh_other)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let auditor = AuthPrincipal {
+        auth_account_id: format!("acc-aud-{tag}"),
+        user_id: format!("aud_{tag}"),
+        username: format!("aud_{tag}"),
+        tier: UserTier::Tier4Auditor,
+        device_id: "dev-aud".to_owned(),
+        session_id: format!("sess-aud-{tag}"),
+        roles: vec!["All".to_owned(), "Auditor".to_owned()],
+        module_profile: None,
+        allowed_companies: vec![comp.clone()],
+        ai_policy: AiAccountPolicy::default(),
+    };
+
+    // Tier 4 Auditor CAN read /trees/account, MUST get 403 on /nodes, /move, /rebuild
+    let (st_get, _, _) = send_req(&app, Method::GET, "/api/v1/trees/account", None, Some(auditor.clone()), &[]).await;
+    assert_eq!(st_get, StatusCode::OK);
+
+    let (st_ins, _, _) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/trees/account/nodes",
+        Some(json!({ "name": format!("Forbidden-{tag}"), "account_name": "X", "company": comp, "root_type": "Asset" })),
+        Some(auditor.clone()),
+        &[],
+    )
+    .await;
+    assert_eq!(st_ins, StatusCode::FORBIDDEN);
+
+    let (st_move, _, _) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/trees/warehouse/move",
+        Some(json!({ "name": wh_child, "new_parent": wh_other })),
+        Some(auditor.clone()),
+        &[],
+    )
+    .await;
+    assert_eq!(st_move, StatusCode::FORBIDDEN);
+
+    let (st_reb_t4, _, _) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/trees/account/rebuild",
+        None,
+        Some(auditor),
+        &[],
+    )
+    .await;
+    assert_eq!(st_reb_t4, StatusCode::FORBIDDEN);
+
+    // Tier 1 Admin Ops cannot run unscoped global rebuild (Tier 0 required)
+    let tier1 = AuthPrincipal {
+        auth_account_id: format!("acc-t1-{tag}"),
+        user_id: format!("ops_{tag}"),
+        username: format!("ops_{tag}"),
+        tier: UserTier::Tier1AdminOps,
+        device_id: "dev-t1".to_owned(),
+        session_id: format!("sess-t1-{tag}"),
+        roles: vec!["System Manager".to_owned()],
+        module_profile: None,
+        allowed_companies: vec![comp.clone()],
+        ai_policy: AiAccountPolicy::default(),
+    };
+    let (st_reb_t1, _, _) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/trees/account/rebuild",
+        None,
+        Some(tier1),
+        &[],
+    )
+    .await;
+    assert_eq!(st_reb_t1, StatusCode::FORBIDDEN);
+
+    // Tier 0 CAN rebuild
+    let (st_reb_t0, _, _) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/trees/account/rebuild",
+        None,
+        Some(tier0_principal()),
+        &[],
+    )
+    .await;
+    assert_eq!(st_reb_t0, StatusCode::OK);
+
+    // User Permission subtree scoping on /trees/warehouse + /trees/warehouse/move
+    let stock_mgr = AuthPrincipal {
+        auth_account_id: format!("acc-sm-{tag}"),
+        user_id: format!("sm_{tag}"),
+        username: format!("sm_{tag}"),
+        tier: UserTier::Tier2Head,
+        device_id: "dev-sm".to_owned(),
+        session_id: format!("sess-sm-{tag}"),
+        roles: vec!["Stock Manager".to_owned()],
+        module_profile: None,
+        allowed_companies: vec![comp.clone()],
+        ai_policy: AiAccountPolicy::default(),
+    };
+    let up_id = Uuid::new_v4().to_string();
+    state
+        .auth_store
+        .upsert_user_permission(StoredUserPermission {
+            id: up_id.clone(),
+            user_id: stock_mgr.user_id.clone(),
+            allow_doctype: "Warehouse".to_owned(),
+            for_value: wh_root.clone(),
+            applicable_for: None,
+            hide_descendants: false,
+            is_default: false,
+        })
+        .await
+        .unwrap();
+
+    let (st_tree, _, tree_json) = send_req(&app, Method::GET, "/api/v1/trees/warehouse", None, Some(stock_mgr.clone()), &[]).await;
+    assert_eq!(st_tree, StatusCode::OK);
+    let node_names: Vec<&str> = tree_json["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|n| n["name"].as_str())
+        .collect();
+    assert!(node_names.contains(&wh_root.as_str()));
+    assert!(node_names.contains(&wh_child.as_str()));
+    assert!(!node_names.contains(&wh_other.as_str()));
+
+    let (st_move_out, _, _) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/trees/warehouse/move",
+        Some(json!({ "name": wh_other, "new_parent": wh_root })),
+        Some(stock_mgr),
+        &[],
+    )
+    .await;
+    assert_eq!(st_move_out, StatusCode::FORBIDDEN);
+
+    sqlx::query("DELETE FROM \"sys_rbac_user_permission\" WHERE \"id\" = $1::uuid")
+        .bind(&up_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM \"doc_warehouse\" WHERE \"company\" = $1")
+        .bind(&comp)
         .execute(&pool)
         .await
         .unwrap();

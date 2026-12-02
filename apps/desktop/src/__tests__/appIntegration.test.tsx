@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { App } from "../App";
+import workspacesSpec from "../../../../specs/navigation/workspaces.json";
+import { AREA_WORKSPACES, App } from "../App";
 import { apiClient, clearApiSession, configureApiSession } from "../engine/apiClient";
 import salesInvoiceFixture from "./fixtures/sales_invoice.json";
 
@@ -151,5 +152,15 @@ describe("Phase 1 Integrated Desktop Shell (Auth + Boot + Admin + AI)", () => {
     await waitFor(() =>
       expect(screen.getByRole("tab", { name: /Kebijakan AI & Kill-Switch/i })).toBeInTheDocument(),
     );
+  });
+
+  it("AREA_WORKSPACES maps all 26 active workspaces across all 11 navigation areas", () => {
+    const mapped = Object.values(AREA_WORKSPACES).flat();
+    const specNames = workspacesSpec.workspaces.map((w) => w.name);
+    expect(specNames).toHaveLength(26);
+    expect(mapped).toHaveLength(26);
+    for (const name of specNames) {
+      expect(mapped).toContain(name);
+    }
   });
 });

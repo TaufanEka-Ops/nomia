@@ -692,6 +692,17 @@ async fn s1a_2_policy_gate_custom_docperm_override_module_profile_and_rls_compil
     assert_eq!(dec_mgr.max_readable_permlevel, 1);
     assert_eq!(dec_mgr.max_writable_permlevel, 1);
 
+    // permlevel 1 write does NOT grant doc-level Write when permlevel 0 has write=false
+    let dec_mgr_write = PolicyGate::evaluate_doctype_with_context(
+        &acc_mgr,
+        &address_spec,
+        PermissionAction::Write,
+        &custom_perms,
+        None,
+    )
+    .unwrap();
+    assert!(!dec_mgr_write.allowed);
+
     // permlevel redaction & write-blocking
     let mut doc = Map::new();
     doc.insert("company".into(), json!("PT Demo"));

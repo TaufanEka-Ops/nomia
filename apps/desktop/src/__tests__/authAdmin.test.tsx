@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminServerConsole } from "../admin-server/AdminServerConsole";
-import { AuthProvider, BootstrapWizard, LoginView } from "../auth";
+import { AuthProvider, BootstrapWizard, LoginView, createDeviceKeyBridge } from "../auth";
 import { apiClient, clearApiSession } from "../engine/apiClient";
 import { ThemeProvider } from "../theme/ThemeProvider";
 
@@ -105,12 +105,21 @@ describe("Sub-Milestone 1A Auth, Device Key, & Admin Server Console (S1A-4)", ()
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
-    const docs = await apiClient.listDocs("sales_invoice");
+    let docs!: Awaited<ReturnType<typeof apiClient.listDocs>>;
+    await act(async () => {
+      docs = await apiClient.listDocs("sales_invoice");
+    });
     expect(docs.total).toBe(1);
     expect(fetchMock).toHaveBeenCalledTimes(4);
 
     const lastCallHeaders = fetchMock.mock.calls[3][1]?.headers as Record<string, string>;
     expect(lastCallHeaders.Authorization).toBe("Bearer token-fresh");
+  });
+
+  it("rejects DeviceKeyBridge calls outside Tauri desktop when test fallback is disabled", async () => {
+    const prodBridge = createDeviceKeyBridge({ allowTestFallback: false });
+    await expect(prodBridge.getOrCreateDeviceKey()).rejects.toThrow(/__TAURI_INTERNALS__|Tauri/i);
+    await expect(prodBridge.signChallenge("test-challenge")).rejects.toThrow(/__TAURI_INTERNALS__|Tauri/i);
   });
 
   it("renders Tier 0 BootstrapWizard and displays 8 recovery codes once after bootstrap", async () => {

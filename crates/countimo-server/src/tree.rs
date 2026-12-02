@@ -5,14 +5,15 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use countimo_metadata::{DoctypeSpec, EntityKind};
-use countimo_rbac::AuthorizedTx;
-use countimo_types::DoctypeSlug;
+use countimo_rbac::{AuthorizedTx, PolicyGate, RlsCompiler};
+use countimo_types::{DoctypeSlug, PermissionAction};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::{Postgres, QueryBuilder, Row, Transaction};
 
 use crate::AppState;
 use crate::auth_routes::ApiV1Principal;
+use crate::authz;
 use crate::autoname::generate_doc_name;
 use crate::crud::insert_physical_row;
 use crate::error::ServerError;
@@ -393,9 +394,9 @@ impl TreeEngine {
         let count = names_out.len();
         if count > 0 {
             sqlx::query(&format!(
-                "UPDATE \"{table}\" AS t SET \"lft\" = v.lft, \"rgt\" = v.rgt \
-                 FROM UNNEST($1::text[], $2::int4[], $3::int4[]) AS v(name, lft, rgt) \
-                 WHERE t.\"name\" = v.name"
+                "UPDATE \"{table}\" AS t SET \"lft\" = v.\"lft\", \"rgt\" = v.\"rgt\" \
+                 FROM UNNEST($1::text[], $2::int4[], $3::int4[]) AS v(\"name\", \"lft\", \"rgt\") \
+                 WHERE t.\"name\" = v.\"name\""
             ))
             .bind(&names_out)
             .bind(&lfts_out)
@@ -415,6 +416,9 @@ async fn http_get_tree(
     ApiV1Principal(principal): ApiV1Principal,
 ) -> Result<Json<Value>, ServerError> {
     let (spec, parent_col) = TreeEngine::resolve_tree_spec(&state, &slug)?;
+    let perm =
+        authz::authorize_doctype_action(&state, &principal, spec, PermissionAction::Read).await?;
+    let scopes = authz::load_user_permission_scopes(&state, &principal).await?;
 
     let mut auth_tx = AuthorizedTx::begin(&state.pool, &principal).await?;
     let table = format!("doc_{}", spec.slug);
@@ -428,22 +432,24 @@ async fn http_get_tree(
         .map(|tc| format!(", CAST(\"{tc}\" AS TEXT) AS \"_title\""))
         .unwrap_or_default();
 
-    let rows = if let Some(parent_val) = query.parent.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        sqlx::query(&format!(
-            "SELECT \"name\", \"{parent_col}\", \"is_group\", \"lft\", \"rgt\"{title_select} \
-             FROM \"{table}\" WHERE \"{parent_col}\" = $1 ORDER BY \"lft\" ASC, \"name\" ASC"
-        ))
-        .bind(parent_val)
-        .fetch_all(&mut **auth_tx.tx_mut())
-        .await?
-    } else {
-        sqlx::query(&format!(
-            "SELECT \"name\", \"{parent_col}\", \"is_group\", \"lft\", \"rgt\"{title_select} \
-             FROM \"{table}\" ORDER BY \"lft\" ASC, \"name\" ASC"
-        ))
-        .fetch_all(&mut **auth_tx.tx_mut())
-        .await?
-    };
+    let mut qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(format!(
+        "SELECT \"name\", \"{parent_col}\", \"is_group\", \"lft\", \"rgt\"{title_select} FROM \"{table}\" WHERE 1=1"
+    ));
+
+    RlsCompiler::push_and_rls_where(&mut qb, &principal, spec, perm.if_owner_only, &scopes);
+
+    if let Some(parent_val) = query
+        .parent
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        qb.push(format!(" AND \"{parent_col}\" = "));
+        qb.push_bind(parent_val.to_owned());
+    }
+
+    qb.push(" ORDER BY \"lft\" ASC, \"name\" ASC");
+    let rows = qb.build().fetch_all(&mut **auth_tx.tx_mut()).await?;
 
     auth_tx.commit().await?;
 
@@ -485,15 +491,49 @@ async fn http_insert_node(
     Json(req): Json<InsertNodeRequest>,
 ) -> Result<(StatusCode, Json<Value>), ServerError> {
     let (spec, parent_col) = TreeEngine::resolve_tree_spec(&state, &slug)?;
+    let perm =
+        authz::authorize_doctype_action(&state, &principal, spec, PermissionAction::Create).await?;
 
     let mut payload = req.fields;
+    RlsCompiler::check_writable_fields(&payload, spec, perm.max_writable_permlevel)?;
+    authz::enforce_authorization_rules(&state, &principal, spec, &payload, None).await?;
+    let scopes = authz::load_user_permission_scopes(&state, &principal).await?;
+
     let mut auth_tx = AuthorizedTx::begin(&state.pool, &principal).await?;
     let name = generate_doc_name(auth_tx.tx_mut(), spec, &payload).await?;
     let parent_val = payload
         .get(&parent_col)
         .or_else(|| payload.get("parent"))
         .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
         .map(str::to_owned);
+
+    if let Some(ref p) = parent_val {
+        let table = format!("doc_{}", spec.slug);
+        let parent_exists: bool = sqlx::query_scalar(&format!(
+            "SELECT EXISTS(SELECT 1 FROM \"{table}\" WHERE \"name\" = $1)"
+        ))
+        .bind(p)
+        .fetch_one(&mut **auth_tx.tx_mut())
+        .await?;
+        if !parent_exists {
+            return Err(ServerError::NotFound(format!(
+                "induk pohon '{p}' tidak ditemukan pada {}",
+                spec.label_id
+            )));
+        }
+        authz::verify_row_rls_access(
+            auth_tx.tx_mut(),
+            &principal,
+            spec,
+            p,
+            false,
+            &scopes,
+            "induk pohon berada di luar cakupan User Permission akun Anda",
+        )
+        .await?;
+    }
 
     let (lft, rgt) =
         TreeEngine::insert_node(auth_tx.tx_mut(), spec, &name, parent_val.as_deref()).await?;
@@ -504,7 +544,27 @@ async fn http_insert_node(
         payload.insert(parent_col.clone(), json!(p));
     }
 
-    insert_physical_row(auth_tx.tx_mut(), spec, &name, &payload, None).await?;
+    insert_physical_row(
+        auth_tx.tx_mut(),
+        spec,
+        &name,
+        &payload,
+        &principal.user_id,
+        None,
+    )
+    .await?;
+
+    authz::verify_row_rls_access(
+        auth_tx.tx_mut(),
+        &principal,
+        spec,
+        &name,
+        perm.if_owner_only,
+        &scopes,
+        "node pohon baru berada di luar cakupan User Permission akun Anda",
+    )
+    .await?;
+
     auth_tx.commit().await?;
 
     Ok((
@@ -525,19 +585,72 @@ async fn http_move_node(
     Json(req): Json<MoveNodeRequest>,
 ) -> Result<Json<Value>, ServerError> {
     let (spec, _) = TreeEngine::resolve_tree_spec(&state, &slug)?;
+    let perm =
+        authz::authorize_doctype_action(&state, &principal, spec, PermissionAction::Write).await?;
+    let scopes = authz::load_user_permission_scopes(&state, &principal).await?;
+
+    let node_name = req.name.trim();
+    let new_parent_clean = req
+        .new_parent
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
 
     let mut auth_tx = AuthorizedTx::begin(&state.pool, &principal).await?;
-    let count = TreeEngine::move_node(
+    let table = format!("doc_{}", spec.slug);
+    let node_exists: bool = sqlx::query_scalar(&format!(
+        "SELECT EXISTS(SELECT 1 FROM \"{table}\" WHERE \"name\" = $1)"
+    ))
+    .bind(node_name)
+    .fetch_one(&mut **auth_tx.tx_mut())
+    .await?;
+    if !node_exists {
+        return Err(ServerError::NotFound(format!(
+            "node '{node_name}' tidak ditemukan pada {}",
+            spec.label_id
+        )));
+    }
+    authz::verify_row_rls_access(
         auth_tx.tx_mut(),
+        &principal,
         spec,
-        req.name.trim(),
-        req.new_parent.as_deref(),
+        node_name,
+        perm.if_owner_only,
+        &scopes,
+        "node ini tidak dapat dipindahkan karena berada di luar cakupan User Permission / kepemilikan",
     )
     .await?;
+
+    if let Some(np) = new_parent_clean {
+        let parent_exists: bool = sqlx::query_scalar(&format!(
+            "SELECT EXISTS(SELECT 1 FROM \"{table}\" WHERE \"name\" = $1)"
+        ))
+        .bind(np)
+        .fetch_one(&mut **auth_tx.tx_mut())
+        .await?;
+        if !parent_exists {
+            return Err(ServerError::NotFound(format!(
+                "induk tujuan '{np}' tidak ditemukan pada {}",
+                spec.label_id
+            )));
+        }
+        authz::verify_row_rls_access(
+            auth_tx.tx_mut(),
+            &principal,
+            spec,
+            np,
+            false,
+            &scopes,
+            "induk tujuan berada di luar cakupan User Permission akun Anda",
+        )
+        .await?;
+    }
+
+    let count = TreeEngine::move_node(auth_tx.tx_mut(), spec, node_name, new_parent_clean).await?;
     auth_tx.commit().await?;
 
     Ok(Json(json!({
-        "moved": req.name.trim(),
+        "moved": node_name,
         "new_parent": req.new_parent,
         "rebuilt_nodes": count,
     })))
@@ -549,6 +662,8 @@ async fn http_rebuild_tree(
     ApiV1Principal(principal): ApiV1Principal,
 ) -> Result<Json<Value>, ServerError> {
     let (spec, _) = TreeEngine::resolve_tree_spec(&state, &slug)?;
+    PolicyGate::require_tier0(&principal)?;
+    authz::authorize_doctype_action(&state, &principal, spec, PermissionAction::Write).await?;
 
     let mut auth_tx = AuthorizedTx::begin(&state.pool, &principal).await?;
     let count = TreeEngine::rebuild_tree(auth_tx.tx_mut(), spec).await?;
@@ -558,4 +673,57 @@ async fn http_rebuild_tree(
         "doctype": spec.slug,
         "rebuilt_nodes": count,
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use countimo_metadata::MetadataRegistry;
+    use countimo_rbac::RbacError;
+    use countimo_types::{AiAccountPolicy, AuthPrincipal, UserTier};
+    use std::path::Path;
+
+    #[test]
+    fn tier4_auditor_can_read_tree_specs_but_is_denied_create_and_write() {
+        let specs_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs");
+        let reg = MetadataRegistry::load_from_dir(&specs_dir).expect("load specs");
+        let auditor = AuthPrincipal {
+            auth_account_id: "acc-t4".to_owned(),
+            user_id: "auditor@umkm.id".to_owned(),
+            username: "auditor".to_owned(),
+            tier: UserTier::Tier4Auditor,
+            device_id: "dev-t4".to_owned(),
+            session_id: "sess-t4".to_owned(),
+            roles: vec![
+                "All".to_owned(),
+                "Analytics".to_owned(),
+                "Desk User".to_owned(),
+                "Employee".to_owned(),
+                "Flow User".to_owned(),
+                "Prepared Report User".to_owned(),
+                "Auditor".to_owned(),
+            ],
+            module_profile: None,
+            allowed_companies: vec!["PT Demo".to_owned()],
+            ai_policy: AiAccountPolicy::default(),
+        };
+
+        for slug in ["account", "warehouse", "cost_center"] {
+            let spec = reg.get(slug).expect(slug);
+            assert!(
+                matches!(
+                    PolicyGate::enforce_doctype(&auditor, spec, PermissionAction::Create, &[], None),
+                    Err(RbacError::Forbidden(_))
+                ),
+                "Tier 4 Auditor must be denied Create on {slug}"
+            );
+            assert!(
+                matches!(
+                    PolicyGate::enforce_doctype(&auditor, spec, PermissionAction::Write, &[], None),
+                    Err(RbacError::Forbidden(_))
+                ),
+                "Tier 4 Auditor must be denied Write on {slug}"
+            );
+        }
+    }
 }

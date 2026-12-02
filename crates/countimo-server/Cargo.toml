@@ -12,6 +12,7 @@ countimo-agent-core = { path = "../countimo-agent-core" }
 countimo-metadata = { path = "../countimo-metadata" }
 countimo-rbac = { path = "../countimo-rbac" }
 countimo-types = { path = "../countimo-types" }
+reqwest = { workspace = true }
 rust_decimal = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

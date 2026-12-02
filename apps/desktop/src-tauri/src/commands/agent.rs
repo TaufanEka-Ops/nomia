@@ -4,58 +4,65 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use countimo_agent_core::{
     AgentOrchestrator, AgentTurnRequest, AgentTurnResponse, AttachmentInput, ChannelUiBridge,
     HttpLlmProvider, HttpServerGateway, LlmMessage, LlmProvider, LlmProviderConfig, LlmProviderKind,
     PendingUiActionHub, SecretStore, ServerGateway, build_signed_confirmation_approval,
+    challenge_signing_message,
 };
 use countimo_types::{AuthPrincipal, CountimoError, PreparedChallenge, UiAction};
-use ed25519_dalek::{Signer, SigningKey};
-use rand::RngCore;
-use rand::rngs::OsRng;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, State};
-use zeroize::Zeroizing;
 
-const KEYRING_SERVICE: &str = "countimo-desktop";
-const DEVICE_KEY_ENTRY: &str = "device_ed25519_seed_hex";
+use super::device_key::{
+    DeviceKeyAdapter, DeviceKeyDescriptor, DeviceKeyManager, KeyringDeviceKeyAdapter,
+};
 
-/// OS Credential Store (`keyring`) adapter keeping LLM API keys & Ed25519 Device Key outside WebView JS.
-#[derive(Default)]
-pub struct KeyringSecretStore;
+const LLM_KEYRING_SERVICE: &str = "id.countimo.desktop.llm_secrets";
+
+/// OS Credential Store (`keyring`) adapter keeping LLM API keys & unified Ed25519 Device Key outside WebView JS.
+pub struct KeyringSecretStore {
+    device_adapter: Arc<dyn DeviceKeyAdapter>,
+    device_profile: Option<String>,
+}
+
+impl Default for KeyringSecretStore {
+    fn default() -> Self {
+        Self {
+            device_adapter: Arc::new(KeyringDeviceKeyAdapter),
+            device_profile: None,
+        }
+    }
+}
 
 impl KeyringSecretStore {
-    fn entry(key: &str) -> Result<keyring::Entry, CountimoError> {
-        keyring::Entry::new(KEYRING_SERVICE, key).map_err(|e| {
+    pub fn with_device_adapter(
+        device_adapter: Arc<dyn DeviceKeyAdapter>,
+        device_profile: Option<String>,
+    ) -> Self {
+        Self {
+            device_adapter,
+            device_profile,
+        }
+    }
+
+    fn llm_entry(key: &str) -> Result<keyring::Entry, CountimoError> {
+        keyring::Entry::new(LLM_KEYRING_SERVICE, key).map_err(|e| {
             CountimoError::Unauthorized(format!("gagal membuka OS Keyring untuk '{key}': {e}"))
         })
     }
 
-    fn load_or_create_signing_key(&self) -> Result<SigningKey, CountimoError> {
-        if let Some(hex_seed) = self.get_zeroizing_secret(DEVICE_KEY_ENTRY)? {
-            let raw = hex::decode(hex_seed.trim()).map_err(|_| {
-                CountimoError::Unauthorized("format Device Key OS Keyring rusak".to_owned())
-            })?;
-            let seed: [u8; 32] = raw.try_into().map_err(|_| {
-                CountimoError::Unauthorized("panjang Device Key OS Keyring tidak 32 byte".to_owned())
-            })?;
-            return Ok(SigningKey::from_bytes(&seed));
-        }
-
-        let mut seed = [0u8; 32];
-        OsRng.fill_bytes(&mut seed);
-        let hex_seed = Zeroizing::new(hex::encode(seed));
-        self.set_secret(DEVICE_KEY_ENTRY, &hex_seed)?;
-        Ok(SigningKey::from_bytes(&seed))
+    pub fn device_descriptor(&self) -> Result<DeviceKeyDescriptor, CountimoError> {
+        DeviceKeyManager::new(Arc::clone(&self.device_adapter))
+            .get_or_create_descriptor(self.device_profile.as_deref())
+            .map_err(CountimoError::Unauthorized)
     }
 }
 
 impl SecretStore for KeyringSecretStore {
     fn get_secret(&self, key: &str) -> Result<Option<String>, CountimoError> {
-        let entry = Self::entry(key)?;
+        let entry = Self::llm_entry(key)?;
         match entry.get_password() {
             Ok(secret) => Ok(Some(secret)),
             Err(keyring::Error::NoEntry) => Ok(None),
@@ -66,14 +73,14 @@ impl SecretStore for KeyringSecretStore {
     }
 
     fn set_secret(&self, key: &str, value: &str) -> Result<(), CountimoError> {
-        let entry = Self::entry(key)?;
+        let entry = Self::llm_entry(key)?;
         entry.set_password(value).map_err(|err| {
             CountimoError::Unauthorized(format!("gagal menyimpan rahasia ke OS Keyring '{key}': {err}"))
         })
     }
 
     fn delete_secret(&self, key: &str) -> Result<(), CountimoError> {
-        let entry = Self::entry(key)?;
+        let entry = Self::llm_entry(key)?;
         match entry.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(err) => Err(CountimoError::Unauthorized(format!(
@@ -83,8 +90,7 @@ impl SecretStore for KeyringSecretStore {
     }
 
     fn get_or_create_device_public_key_b64(&self) -> Result<String, CountimoError> {
-        let sk = self.load_or_create_signing_key()?;
-        Ok(STANDARD.encode(sk.verifying_key().to_bytes()))
+        Ok(self.device_descriptor()?.public_key_ed25519_b64)
     }
 
     fn sign_challenge(
@@ -92,10 +98,11 @@ impl SecretStore for KeyringSecretStore {
         challenge_id: &str,
         payload_hash_hex: &str,
     ) -> Result<String, CountimoError> {
-        let sk = self.load_or_create_signing_key()?;
-        let msg = format!("{challenge_id}:{payload_hash_hex}");
-        let sig = sk.sign(msg.as_bytes());
-        Ok(STANDARD.encode(sig.to_bytes()))
+        let msg = challenge_signing_message(challenge_id, payload_hash_hex);
+        let signed = DeviceKeyManager::new(Arc::clone(&self.device_adapter))
+            .sign_bytes(self.device_profile.as_deref(), &msg)
+            .map_err(CountimoError::Unauthorized)?;
+        Ok(signed.signature_b64)
     }
 }
 
@@ -147,7 +154,7 @@ impl Default for DesktopAgentState {
         );
 
         Self {
-            secrets: Arc::new(KeyringSecretStore),
+            secrets: Arc::new(KeyringSecretStore::default()),
             ui_hub: Arc::new(PendingUiActionHub::new()),
             configs: Mutex::new(configs),
             active_provider_id: Mutex::new("open_ai_compat".to_owned()),
@@ -227,6 +234,8 @@ pub struct AiConfirmChallengeInput {
     pub device_id: String,
     #[serde(default)]
     pub pin_or_totp_code: Option<String>,
+    #[serde(default)]
+    pub profile: Option<String>,
     pub server_base_url: String,
     pub access_token: String,
 }
@@ -450,12 +459,25 @@ pub async fn ai_confirm_challenge(
     state: State<'_, DesktopAgentState>,
     input: AiConfirmChallengeInput,
 ) -> Result<Value, String> {
-    let approval = build_signed_confirmation_approval(
-        state.secrets.as_ref(),
-        &input.challenge,
-        &input.device_id,
-        input.pin_or_totp_code,
-    )
+    let approval = if let Some(ref prof) = input.profile {
+        let scoped = KeyringSecretStore::with_device_adapter(
+            Arc::new(KeyringDeviceKeyAdapter),
+            Some(prof.clone()),
+        );
+        build_signed_confirmation_approval(
+            &scoped,
+            &input.challenge,
+            &input.device_id,
+            input.pin_or_totp_code,
+        )
+    } else {
+        build_signed_confirmation_approval(
+            state.secrets.as_ref(),
+            &input.challenge,
+            &input.device_id,
+            input.pin_or_totp_code,
+        )
+    }
     .map_err(|e| e.to_string())?;
 
     let gateway =
@@ -469,4 +491,81 @@ pub async fn ai_confirm_challenge(
         .execute_tool(approval, input.arguments)
         .await
         .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD as B64_STD;
+    use countimo_agent_core::verify_ed25519_b64;
+    use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+
+    use super::*;
+    use crate::commands::device_key::InMemoryDeviceKeyAdapter;
+
+    #[test]
+    fn device_key_and_agent_signer_share_identical_ed25519_keypair_and_device_id() {
+        let shared_adapter = Arc::new(InMemoryDeviceKeyAdapter::default());
+        let login_mgr = DeviceKeyManager::new(Arc::clone(&shared_adapter));
+        let agent_secrets = KeyringSecretStore::with_device_adapter(
+            Arc::clone(&shared_adapter) as Arc<dyn DeviceKeyAdapter>,
+            None,
+        );
+
+        let login_desc = login_mgr.get_or_create_descriptor(None).unwrap();
+        let agent_pk_b64 = agent_secrets.get_or_create_device_public_key_b64().unwrap();
+        let agent_desc = agent_secrets.device_descriptor().unwrap();
+
+        assert_eq!(login_desc.device_id, agent_desc.device_id);
+        assert_eq!(login_desc.public_key_ed25519_b64, agent_pk_b64);
+        assert_eq!(login_desc.fingerprint_sha256, agent_desc.fingerprint_sha256);
+
+        // Both login signature and AI confirmation signature verify under the exact same Ed25519 VerifyingKey
+        let login_sig = login_mgr
+            .sign_challenge(None, "countimo-login:budi:dev")
+            .unwrap();
+        let ai_sig_b64 = agent_secrets
+            .sign_challenge("chg-123", "deadbeef")
+            .unwrap();
+
+        let pk_bytes: [u8; 32] = B64_STD
+            .decode(&login_desc.public_key_ed25519_b64)
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let vk = VerifyingKey::from_bytes(&pk_bytes).unwrap();
+
+        let login_sig_bytes: [u8; 64] = B64_STD
+            .decode(&login_sig.signature_b64)
+            .unwrap()
+            .try_into()
+            .unwrap();
+        vk.verify(
+            b"countimo-login:budi:dev",
+            &Signature::from_bytes(&login_sig_bytes),
+        )
+        .unwrap();
+
+        let ai_msg = challenge_signing_message("chg-123", "deadbeef");
+        verify_ed25519_b64(&agent_pk_b64, &ai_msg, &ai_sig_b64).unwrap();
+
+        // Scoped profile ("server") stays isolated yet consistent across both modules
+        let srv_desc = login_mgr.get_or_create_descriptor(Some("server")).unwrap();
+        let srv_secrets = KeyringSecretStore::with_device_adapter(
+            Arc::clone(&shared_adapter) as Arc<dyn DeviceKeyAdapter>,
+            Some("server".to_owned()),
+        );
+        assert_ne!(srv_desc.device_id, login_desc.device_id);
+        assert_eq!(
+            srv_desc.public_key_ed25519_b64,
+            srv_secrets.get_or_create_device_public_key_b64().unwrap()
+        );
+        let srv_ai_sig = srv_secrets.sign_challenge("chg-srv", "cafebabe").unwrap();
+        verify_ed25519_b64(
+            &srv_desc.public_key_ed25519_b64,
+            &challenge_signing_message("chg-srv", "cafebabe"),
+            &srv_ai_sig,
+        )
+        .unwrap();
+    }
 }

@@ -5,9 +5,9 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
-use countimo_metadata::{DoctypeSpec, EntityKind, FieldSpec, FieldType};
+use countimo_metadata::{DoctypeSpec, EntityKind, FieldSpec, FieldType, MetadataRegistry};
 use countimo_rbac::{AuthorizedTx, RlsCompiler};
-use countimo_types::{AiAccountPolicy, AuthPrincipal, DocStatus, DoctypeSlug, PermissionAction, UserTier};
+use countimo_types::{AuthPrincipal, DocStatus, DoctypeSlug, PermissionAction};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -16,8 +16,9 @@ use sqlx::{Postgres, QueryBuilder, Row, Transaction};
 
 use crate::AppState;
 use crate::auth_routes::ApiV1Principal;
+use crate::authz;
 use crate::autoname::generate_doc_name;
-use crate::boot::{BootService, EffectivePermSummary, LiveVirtualDocProvider, VirtualDocProvider};
+use crate::boot::{LiveVirtualDocProvider, VirtualDocProvider};
 use crate::error::ServerError;
 use crate::fetch_from::FetchFromResolver;
 use crate::tree::TreeEngine;
@@ -30,21 +31,6 @@ const PRIVATE_AUTH_SLUGS: &[&str] = &[
     "sys_ai_confirmation_challenge",
     "security_audit_log",
 ];
-
-pub(crate) fn resolve_dev_principal() -> AuthPrincipal {
-    AuthPrincipal {
-        auth_account_id: "dev-local".to_owned(),
-        user_id: "Administrator".to_owned(),
-        username: "Administrator".to_owned(),
-        tier: UserTier::Tier0AdminServer,
-        device_id: "dev-device".to_owned(),
-        session_id: "dev-session".to_owned(),
-        roles: vec!["Administrator".to_owned(), "System Manager".to_owned()],
-        module_profile: None,
-        allowed_companies: Vec::new(),
-        ai_policy: AiAccountPolicy::default(),
-    }
-}
 
 #[derive(Debug, Deserialize)]
 pub struct ListQuery {
@@ -108,7 +94,7 @@ fn physical_field_specs(spec: &DoctypeSpec) -> Vec<&FieldSpec> {
     out
 }
 
-fn select_column_list(spec: &DoctypeSpec) -> String {
+pub(crate) fn select_column_list(spec: &DoctypeSpec) -> String {
     let mut cols: Vec<String> = SYSTEM_COLS.iter().map(|c| format!("\"{c}\"")).collect();
     if spec.kind == EntityKind::Submittable {
         cols.push("\"amended_from\"".to_owned());
@@ -132,7 +118,7 @@ fn select_column_list(spec: &DoctypeSpec) -> String {
     cols.join(", ")
 }
 
-fn row_to_json(row: &PgRow, spec: &DoctypeSpec) -> Result<Map<String, Value>, ServerError> {
+pub(crate) fn row_to_json(row: &PgRow, spec: &DoctypeSpec) -> Result<Map<String, Value>, ServerError> {
     let mut map = Map::new();
     map.insert("name".to_owned(), json!(row.try_get::<String, _>("name")?));
     map.insert(
@@ -429,7 +415,8 @@ fn validate_required_fields(
 }
 
 async fn attach_children(
-    state: &AppState,
+    tx: &mut Transaction<'_, Postgres>,
+    registry: &MetadataRegistry,
     spec: &DoctypeSpec,
     doc: &mut Map<String, Value>,
     parent_name: &str,
@@ -441,7 +428,7 @@ async fn attach_children(
         let Some(ref child_name) = f.options.child_doctype else {
             continue;
         };
-        let Some(child_spec) = state.registry.get_by_name(child_name) else {
+        let Some(child_spec) = registry.get_by_name(child_name) else {
             continue;
         };
         let child_table = format!("doc_{}", child_spec.slug);
@@ -453,7 +440,7 @@ async fn attach_children(
             .bind(&spec.name)
             .bind(parent_name)
             .bind(&f.fieldname)
-            .fetch_all(&state.pool)
+            .fetch_all(&mut **tx)
             .await?;
 
         let mut items = Vec::with_capacity(rows.len());
@@ -470,6 +457,7 @@ pub(crate) async fn insert_physical_row(
     spec: &DoctypeSpec,
     name: &str,
     payload: &Map<String, Value>,
+    owner_user_id: &str,
     parent_ctx: Option<(&str, &str, &str, i32)>,
 ) -> Result<(), ServerError> {
     let table = format!("doc_{}", spec.slug);
@@ -479,8 +467,17 @@ pub(crate) async fn insert_physical_row(
         .collect();
 
     let mut qb: QueryBuilder<'_, Postgres> =
-        QueryBuilder::new(format!("INSERT INTO \"{table}\" (\"name\""));
-    let mut vals: Vec<(String, BindValue)> = Vec::new();
+        QueryBuilder::new(format!("INSERT INTO \"{table}\" (\"name\", \"owner\", \"modified_by\""));
+    let mut vals: Vec<(String, BindValue)> = vec![
+        (
+            "owner".to_owned(),
+            BindValue::Text(Some(owner_user_id.to_owned())),
+        ),
+        (
+            "modified_by".to_owned(),
+            BindValue::Text(Some(owner_user_id.to_owned())),
+        ),
+    ];
 
     if let Some((p_name, p_type, p_field, idx)) = parent_ctx {
         qb.push(", \"parent\", \"parenttype\", \"parentfield\", \"idx\"");
@@ -580,12 +577,13 @@ enum BindValue {
     Bool(bool),
 }
 
-async fn replace_children(
+pub(crate) async fn replace_children(
     tx: &mut Transaction<'_, Postgres>,
     state: &AppState,
     parent_spec: &DoctypeSpec,
     parent_name: &str,
     payload: &Map<String, Value>,
+    owner_user_id: &str,
     delete_existing: bool,
 ) -> Result<(), ServerError> {
     for f in &parent_spec.fields {
@@ -625,6 +623,7 @@ async fn replace_children(
                 child_spec,
                 &child_row_name,
                 row_map,
+                owner_user_id,
                 Some((parent_name, &parent_spec.name, &f.fieldname, (i + 1) as i32)),
             )
             .await?;
@@ -634,14 +633,14 @@ async fn replace_children(
 }
 
 async fn read_single_doc(
-    state: &AppState,
+    tx: &mut Transaction<'_, Postgres>,
     spec: &DoctypeSpec,
 ) -> Result<Map<String, Value>, ServerError> {
     let rows = sqlx::query(
         r#"SELECT "field", "value", "modified", "modified_by" FROM "sys_singles" WHERE "doctype" = $1"#,
     )
     .bind(&spec.name)
-    .fetch_all(&state.pool)
+    .fetch_all(&mut **tx)
     .await?;
 
     let stored: BTreeMap<String, Option<String>> = rows
@@ -687,9 +686,10 @@ async fn read_single_doc(
 }
 
 async fn upsert_single_doc(
-    state: &AppState,
+    tx: &mut Transaction<'_, Postgres>,
     spec: &DoctypeSpec,
     payload: &Map<String, Value>,
+    modified_by: &str,
 ) -> Result<Map<String, Value>, ServerError> {
     let allowed: BTreeMap<&str, &FieldSpec> = spec
         .fields
@@ -698,7 +698,6 @@ async fn upsert_single_doc(
         .map(|f| (f.fieldname.as_str(), f))
         .collect();
 
-    let mut tx = state.pool.begin().await?;
     for (key, val) in payload {
         let Some(fspec) = allowed.get(key.as_str()) else {
             continue;
@@ -718,21 +717,21 @@ async fn upsert_single_doc(
         sqlx::query(
             r#"
             INSERT INTO "sys_singles" ("doctype", "field", "value", "modified", "modified_by")
-            VALUES ($1, $2, $3, NOW(), 'spike-dev')
+            VALUES ($1, $2, $3, NOW(), $4)
             ON CONFLICT ("doctype", "field") DO UPDATE
                 SET "value" = EXCLUDED."value",
                     "modified" = NOW(),
-                    "modified_by" = 'spike-dev'
+                    "modified_by" = EXCLUDED."modified_by"
             "#,
         )
         .bind(&spec.name)
         .bind(key)
         .bind(as_text)
-        .execute(&mut *tx)
+        .bind(modified_by)
+        .execute(&mut **tx)
         .await?;
     }
-    tx.commit().await?;
-    read_single_doc(state, spec).await
+    read_single_doc(tx, spec).await
 }
 
 pub async fn health(State(state): State<AppState>) -> Result<Json<Value>, ServerError> {
@@ -750,61 +749,6 @@ pub async fn health(State(state): State<AppState>) -> Result<Json<Value>, Server
         "doctypes": state.registry.len(),
         "physical_tables": tables
     })))
-}
-
-async fn resolve_effective_perm(
-    state: &AppState,
-    spec: &DoctypeSpec,
-    principal: &AuthPrincipal,
-) -> Result<EffectivePermSummary, ServerError> {
-    if principal.tier.is_admin_server() {
-        return Ok(EffectivePermSummary::allow_all());
-    }
-    let blocked = BootService::load_blocked_modules(&state.pool, principal).await?;
-    let custom = BootService::load_custom_docperms(&state.pool, &spec.name).await;
-    Ok(BootService::evaluate_perms_for_spec(
-        principal,
-        spec,
-        &custom,
-        &blocked,
-    ))
-}
-
-fn redact_doc_permlevel(doc: &mut Map<String, Value>, spec: &DoctypeSpec, max_readable: u32) {
-    if max_readable == u32::MAX {
-        return;
-    }
-    for f in &spec.fields {
-        if f.permlevel > max_readable {
-            doc.remove(&f.fieldname);
-        }
-    }
-}
-
-fn check_write_permlevel(
-    payload: &Map<String, Value>,
-    spec: &DoctypeSpec,
-    max_writable: u32,
-) -> Result<(), ServerError> {
-    if max_writable == u32::MAX {
-        return Ok(());
-    }
-    let map: BTreeMap<&str, &FieldSpec> = spec
-        .fields
-        .iter()
-        .map(|f| (f.fieldname.as_str(), f))
-        .collect();
-    for key in payload.keys() {
-        if let Some(fspec) = map.get(key.as_str())
-            && fspec.permlevel > max_writable
-        {
-            return Err(ServerError::Forbidden(format!(
-                "kolom '{}' ({}) memerlukan permlevel {} untuk diubah",
-                fspec.label_id, key, fspec.permlevel
-            )));
-        }
-    }
-    Ok(())
 }
 
 pub async fn list_meta_doctypes(State(state): State<AppState>) -> Json<Value> {
@@ -836,14 +780,6 @@ pub async fn get_meta_doctype(
     ))
 }
 
-pub async fn list_docs(
-    State(state): State<AppState>,
-    Path(slug): Path<String>,
-    Query(query): Query<ListQuery>,
-) -> Result<Json<Value>, ServerError> {
-    v1_list_docs_inner(&state, &slug, &query, &resolve_dev_principal()).await
-}
-
 pub async fn v1_list_docs(
     State(state): State<AppState>,
     Path(slug): Path<String>,
@@ -860,17 +796,13 @@ async fn v1_list_docs_inner(
     principal: &AuthPrincipal,
 ) -> Result<Json<Value>, ServerError> {
     let spec = resolve_spec(state, slug)?;
-    let perm = resolve_effective_perm(state, spec, principal).await?;
-    if !perm.can_perform(PermissionAction::Read) {
-        return Err(ServerError::Forbidden(format!(
-            "akses baca '{}' ditolak",
-            spec.label_id
-        )));
-    }
+    let perm = authz::authorize_doctype_action(state, principal, spec, PermissionAction::Read).await?;
 
     if spec.kind == EntityKind::Single {
-        let mut doc = read_single_doc(state, spec).await?;
-        redact_doc_permlevel(&mut doc, spec, perm.max_readable_permlevel);
+        let mut auth_tx = AuthorizedTx::begin(&state.pool, principal).await?;
+        let mut doc = read_single_doc(auth_tx.tx_mut(), spec).await?;
+        auth_tx.commit().await?;
+        RlsCompiler::redact_document_fields(&mut doc, spec, perm.max_readable_permlevel);
         return Ok(Json(json!({ "items": [doc], "total": 1 })));
     }
     if spec.kind == EntityKind::Virtual {
@@ -880,9 +812,8 @@ async fn v1_list_docs_inner(
         return Ok(Json(json!({ "items": items, "total": total })));
     }
 
+    let scopes = authz::load_user_permission_scopes(state, principal).await?;
     let mut auth_tx = AuthorizedTx::begin(&state.pool, principal).await?;
-    let scopes = BootService::load_user_permission_scopes(auth_tx.tx_mut(), principal).await;
-    let rls = RlsCompiler::compile_where(principal, spec, perm.if_owner_only, &scopes);
 
     let table = format!("doc_{}", spec.slug);
     let cols = select_column_list(spec);
@@ -900,14 +831,8 @@ async fn v1_list_docs_inner(
     let mut count_qb: QueryBuilder<'_, Postgres> =
         QueryBuilder::new(format!("SELECT COUNT(*) FROM \"{table}\" WHERE 1=1"));
 
-    if !rls.sql_where_fragment.trim().is_empty() {
-        qb.push(" AND (");
-        qb.push(&rls.sql_where_fragment);
-        qb.push(")");
-        count_qb.push(" AND (");
-        count_qb.push(&rls.sql_where_fragment);
-        count_qb.push(")");
-    }
+    RlsCompiler::push_and_rls_where(&mut qb, principal, spec, perm.if_owner_only, &scopes);
+    RlsCompiler::push_and_rls_where(&mut count_qb, principal, spec, perm.if_owner_only, &scopes);
 
     if let Some(ref pattern) = q {
         let title_col = spec
@@ -946,17 +871,10 @@ async fn v1_list_docs_inner(
     let mut items = Vec::with_capacity(rows.len());
     for row in &rows {
         let mut doc = row_to_json(row, spec)?;
-        redact_doc_permlevel(&mut doc, spec, perm.max_readable_permlevel);
+        RlsCompiler::redact_document_fields(&mut doc, spec, perm.max_readable_permlevel);
         items.push(Value::Object(doc));
     }
     Ok(Json(json!({ "items": items, "total": total })))
-}
-
-pub async fn get_doc(
-    State(state): State<AppState>,
-    Path((slug, name)): Path<(String, String)>,
-) -> Result<Json<Value>, ServerError> {
-    v1_get_doc_inner(&state, &slug, &name, &resolve_dev_principal()).await
 }
 
 pub async fn v1_get_doc(
@@ -974,17 +892,13 @@ async fn v1_get_doc_inner(
     principal: &AuthPrincipal,
 ) -> Result<Json<Value>, ServerError> {
     let spec = resolve_spec(state, slug)?;
-    let perm = resolve_effective_perm(state, spec, principal).await?;
-    if !perm.can_perform(PermissionAction::Read) {
-        return Err(ServerError::Forbidden(format!(
-            "akses baca '{}' ditolak",
-            spec.label_id
-        )));
-    }
+    let perm = authz::authorize_doctype_action(state, principal, spec, PermissionAction::Read).await?;
 
     if spec.kind == EntityKind::Single {
-        let mut doc = read_single_doc(state, spec).await?;
-        redact_doc_permlevel(&mut doc, spec, perm.max_readable_permlevel);
+        let mut auth_tx = AuthorizedTx::begin(&state.pool, principal).await?;
+        let mut doc = read_single_doc(auth_tx.tx_mut(), spec).await?;
+        auth_tx.commit().await?;
+        RlsCompiler::redact_document_fields(&mut doc, spec, perm.max_readable_permlevel);
         return Ok(Json(Value::Object(doc)));
     }
     if spec.kind == EntityKind::Virtual {
@@ -995,6 +909,7 @@ async fn v1_get_doc_inner(
         return Ok(Json(doc));
     }
 
+    let scopes = authz::load_user_permission_scopes(state, principal).await?;
     let mut auth_tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let table = format!("doc_{}", spec.slug);
     let cols = select_column_list(spec);
@@ -1006,25 +921,23 @@ async fn v1_get_doc_inner(
         .ok_or_else(|| {
             ServerError::NotFound(format!("{} '{name}' tidak ditemukan", spec.label_id))
         })?;
-    auth_tx.commit().await?;
+
+    authz::verify_row_rls_access(
+        auth_tx.tx_mut(),
+        principal,
+        spec,
+        name,
+        perm.if_owner_only,
+        &scopes,
+        "dokumen ini berada di luar cakupan User Permission / kepemilikan akun Anda",
+    )
+    .await?;
 
     let mut doc = row_to_json(&row, spec)?;
-    if perm.if_owner_only && doc.get("owner").and_then(Value::as_str) != Some(&principal.user_id) {
-        return Err(ServerError::Forbidden(
-            "dokumen ini hanya dapat diakses oleh pemiliknya".to_owned(),
-        ));
-    }
-    attach_children(state, spec, &mut doc, name).await?;
-    redact_doc_permlevel(&mut doc, spec, perm.max_readable_permlevel);
+    attach_children(auth_tx.tx_mut(), &state.registry, spec, &mut doc, name).await?;
+    auth_tx.commit().await?;
+    RlsCompiler::redact_document_fields(&mut doc, spec, perm.max_readable_permlevel);
     Ok(Json(Value::Object(doc)))
-}
-
-pub async fn create_doc(
-    State(state): State<AppState>,
-    Path(slug): Path<String>,
-    Json(body): Json<Value>,
-) -> Result<(StatusCode, Json<Value>), ServerError> {
-    v1_create_doc_inner(&state, &slug, &resolve_dev_principal(), body).await
 }
 
 pub async fn v1_create_doc(
@@ -1043,13 +956,7 @@ async fn v1_create_doc_inner(
     body: Value,
 ) -> Result<(StatusCode, Json<Value>), ServerError> {
     let spec = resolve_spec(state, slug)?;
-    let perm = resolve_effective_perm(state, spec, principal).await?;
-    if !perm.can_perform(PermissionAction::Create) {
-        return Err(ServerError::Forbidden(format!(
-            "akses buat '{}' ditolak",
-            spec.label_id
-        )));
-    }
+    let perm = authz::authorize_doctype_action(state, principal, spec, PermissionAction::Create).await?;
     if spec.kind == EntityKind::Virtual {
         return Err(ServerError::Validation(
             "dokumen Virtual bersifat baca-saja dan tidak dapat dibuat".to_owned(),
@@ -1061,7 +968,8 @@ async fn v1_create_doc_inner(
         .cloned()
         .ok_or_else(|| ServerError::Validation("body JSON harus berupa objek".to_owned()))?;
 
-    check_write_permlevel(&payload, spec, perm.max_writable_permlevel)?;
+    RlsCompiler::check_writable_fields(&payload, spec, perm.max_writable_permlevel)?;
+    authz::enforce_authorization_rules(state, principal, spec, &payload, None).await?;
 
     if spec.kind == EntityKind::Single {
         let mut auth_tx = AuthorizedTx::begin(&state.pool, principal).await?;
@@ -1072,14 +980,21 @@ async fn v1_create_doc_inner(
             &mut payload,
         )
         .await?;
+        let mut saved = upsert_single_doc(
+            auth_tx.tx_mut(),
+            spec,
+            &payload,
+            &principal.user_id,
+        )
+        .await?;
         auth_tx.commit().await?;
-        let mut saved = upsert_single_doc(state, spec, &payload).await?;
-        redact_doc_permlevel(&mut saved, spec, perm.max_readable_permlevel);
+        RlsCompiler::redact_document_fields(&mut saved, spec, perm.max_readable_permlevel);
         return Ok((StatusCode::CREATED, Json(Value::Object(saved))));
     }
 
     validate_required_fields(spec, &payload)?;
 
+    let scopes = authz::load_user_permission_scopes(state, principal).await?;
     let mut auth_tx = AuthorizedTx::begin(&state.pool, principal).await?;
     FetchFromResolver::resolve_for_write(auth_tx.tx_mut(), &state.registry, spec, &mut payload)
         .await?;
@@ -1146,20 +1061,41 @@ async fn v1_create_doc_inner(
     let parent_ref = parent_ctx
         .as_ref()
         .map(|(p, pt, pf, idx)| (p.as_str(), pt.as_str(), pf.as_str(), *idx));
-    insert_physical_row(auth_tx.tx_mut(), spec, &name, &payload, parent_ref).await?;
-    replace_children(auth_tx.tx_mut(), state, spec, &name, &payload, false).await?;
+    insert_physical_row(
+        auth_tx.tx_mut(),
+        spec,
+        &name,
+        &payload,
+        &principal.user_id,
+        parent_ref,
+    )
+    .await?;
+    replace_children(
+        auth_tx.tx_mut(),
+        state,
+        spec,
+        &name,
+        &payload,
+        &principal.user_id,
+        false,
+    )
+    .await?;
+
+    authz::verify_row_rls_access(
+        auth_tx.tx_mut(),
+        principal,
+        spec,
+        &name,
+        perm.if_owner_only,
+        &scopes,
+        "dokumen baru berada di luar cakupan User Permission akun Anda",
+    )
+    .await?;
+
     auth_tx.commit().await?;
 
     let Json(created) = v1_get_doc_inner(state, slug, &name, principal).await?;
     Ok((StatusCode::CREATED, Json(created)))
-}
-
-pub async fn update_doc(
-    State(state): State<AppState>,
-    Path((slug, name)): Path<(String, String)>,
-    Json(body): Json<Value>,
-) -> Result<Json<Value>, ServerError> {
-    v1_update_doc_inner(&state, &slug, &name, &resolve_dev_principal(), body).await
 }
 
 pub async fn v1_update_doc(
@@ -1179,13 +1115,7 @@ async fn v1_update_doc_inner(
     body: Value,
 ) -> Result<Json<Value>, ServerError> {
     let spec = resolve_spec(state, slug)?;
-    let perm = resolve_effective_perm(state, spec, principal).await?;
-    if !perm.can_perform(PermissionAction::Write) {
-        return Err(ServerError::Forbidden(format!(
-            "akses ubah '{}' ditolak",
-            spec.label_id
-        )));
-    }
+    let perm = authz::authorize_doctype_action(state, principal, spec, PermissionAction::Write).await?;
     if spec.kind == EntityKind::Virtual {
         return Err(ServerError::Validation(
             "dokumen Virtual bersifat baca-saja dan tidak dapat diubah".to_owned(),
@@ -1197,10 +1127,19 @@ async fn v1_update_doc_inner(
         .cloned()
         .ok_or_else(|| ServerError::Validation("body JSON harus berupa objek".to_owned()))?;
 
-    check_write_permlevel(&payload, spec, perm.max_writable_permlevel)?;
+    RlsCompiler::check_writable_fields(&payload, spec, perm.max_writable_permlevel)?;
 
     if spec.kind == EntityKind::Single {
         let mut auth_tx = AuthorizedTx::begin(&state.pool, principal).await?;
+        let existing_single = read_single_doc(auth_tx.tx_mut(), spec).await?;
+        authz::enforce_authorization_rules(
+            state,
+            principal,
+            spec,
+            &payload,
+            Some(&existing_single),
+        )
+        .await?;
         FetchFromResolver::resolve_for_write(
             auth_tx.tx_mut(),
             &state.registry,
@@ -1208,29 +1147,43 @@ async fn v1_update_doc_inner(
             &mut payload,
         )
         .await?;
+        let mut saved = upsert_single_doc(
+            auth_tx.tx_mut(),
+            spec,
+            &payload,
+            &principal.user_id,
+        )
+        .await?;
         auth_tx.commit().await?;
-        let mut saved = upsert_single_doc(state, spec, &payload).await?;
-        redact_doc_permlevel(&mut saved, spec, perm.max_readable_permlevel);
+        RlsCompiler::redact_document_fields(&mut saved, spec, perm.max_readable_permlevel);
         return Ok(Json(Value::Object(saved)));
     }
 
+    let scopes = authz::load_user_permission_scopes(state, principal).await?;
     let table = format!("doc_{}", spec.slug);
+    let cols = select_column_list(spec);
     let mut auth_tx = AuthorizedTx::begin(&state.pool, principal).await?;
-    let existing = sqlx::query(&format!(
-        "SELECT \"docstatus\", \"owner\" FROM \"{table}\" WHERE \"name\" = $1 FOR UPDATE"
+    let existing_row = sqlx::query(&format!(
+        "SELECT {cols} FROM \"{table}\" WHERE \"name\" = $1 FOR UPDATE"
     ))
     .bind(name)
     .fetch_optional(&mut **auth_tx.tx_mut())
     .await?
     .ok_or_else(|| ServerError::NotFound(format!("{} '{name}' tidak ditemukan", spec.label_id)))?;
 
-    if perm.if_owner_only && existing.get::<String, _>("owner") != principal.user_id {
-        return Err(ServerError::Forbidden(
-            "hanya pemilik dokumen yang dapat mengubah dokumen ini".to_owned(),
-        ));
-    }
+    authz::verify_row_rls_access(
+        auth_tx.tx_mut(),
+        principal,
+        spec,
+        name,
+        perm.if_owner_only,
+        &scopes,
+        "hanya pemilik atau pengguna dalam cakupan User Permission yang dapat mengubah dokumen ini",
+    )
+    .await?;
 
-    let current_status = DocStatus::try_from(existing.get::<i16, _>("docstatus"))
+    let existing_doc = row_to_json(&existing_row, spec)?;
+    let current_status = DocStatus::try_from(existing_row.get::<i16, _>("docstatus"))
         .map_err(|e| ServerError::Internal(e.to_string()))?;
 
     if current_status == DocStatus::Cancelled {
@@ -1245,21 +1198,31 @@ async fn v1_update_doc_inner(
         let requested =
             DocStatus::try_from(req_i16).map_err(|e| ServerError::Validation(e.to_string()))?;
         if requested != current_status {
-            if requested == DocStatus::Submitted && !perm.can_perform(PermissionAction::Submit) {
-                return Err(ServerError::Forbidden(
-                    "izin Submit ditolak untuk peran Anda".to_owned(),
-                ));
+            if requested == DocStatus::Submitted {
+                authz::authorize_doctype_action(
+                    state,
+                    principal,
+                    spec,
+                    PermissionAction::Submit,
+                )
+                .await?;
             }
-            if requested == DocStatus::Cancelled && !perm.can_perform(PermissionAction::Cancel) {
-                return Err(ServerError::Forbidden(
-                    "izin Cancel ditolak untuk peran Anda".to_owned(),
-                ));
+            if requested == DocStatus::Cancelled {
+                authz::authorize_doctype_action(
+                    state,
+                    principal,
+                    spec,
+                    PermissionAction::Cancel,
+                )
+                .await?;
             }
             next_status = current_status
                 .transition(requested)
                 .map_err(|e| ServerError::Validation(e.to_string()))?;
         }
     }
+
+    authz::enforce_authorization_rules(state, principal, spec, &payload, Some(&existing_doc)).await?;
 
     let all_fields_by_name: BTreeMap<&str, &FieldSpec> = spec
         .fields
@@ -1302,8 +1265,10 @@ async fn v1_update_doc_inner(
         .collect();
 
     let mut qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(format!(
-        "UPDATE \"{table}\" SET \"modified\" = NOW(), \"docstatus\" = "
+        "UPDATE \"{table}\" SET \"modified\" = NOW(), \"modified_by\" = "
     ));
+    qb.push_bind(principal.user_id.clone());
+    qb.push(", \"docstatus\" = ");
     qb.push_bind(next_status.as_i16());
 
     let mut tree_parent_to_move: Option<Option<String>> = None;
@@ -1354,17 +1319,31 @@ async fn v1_update_doc_inner(
         .await?;
     }
 
-    replace_children(auth_tx.tx_mut(), state, spec, name, &payload, true).await?;
+    replace_children(
+        auth_tx.tx_mut(),
+        state,
+        spec,
+        name,
+        &payload,
+        &principal.user_id,
+        true,
+    )
+    .await?;
+
+    authz::verify_row_rls_access(
+        auth_tx.tx_mut(),
+        principal,
+        spec,
+        name,
+        perm.if_owner_only,
+        &scopes,
+        "perubahan menempatkan dokumen di luar cakupan User Permission akun Anda",
+    )
+    .await?;
+
     auth_tx.commit().await?;
 
     v1_get_doc_inner(state, slug, name, principal).await
-}
-
-pub async fn delete_doc(
-    State(state): State<AppState>,
-    Path((slug, name)): Path<(String, String)>,
-) -> Result<Json<Value>, ServerError> {
-    v1_delete_doc_inner(&state, &slug, &name, &resolve_dev_principal()).await
 }
 
 pub async fn v1_delete_doc(
@@ -1382,33 +1361,38 @@ async fn v1_delete_doc_inner(
     principal: &AuthPrincipal,
 ) -> Result<Json<Value>, ServerError> {
     let spec = resolve_spec(state, slug)?;
-    let perm = resolve_effective_perm(state, spec, principal).await?;
-    if !perm.can_perform(PermissionAction::Delete) {
-        return Err(ServerError::Forbidden(format!(
-            "akses hapus '{}' ditolak",
-            spec.label_id
-        )));
-    }
+    let perm = authz::authorize_doctype_action(state, principal, spec, PermissionAction::Delete).await?;
     if matches!(spec.kind, EntityKind::Single | EntityKind::Virtual) {
         return Err(ServerError::Validation(
             "dokumen Single/Virtual tidak dapat dihapus".to_owned(),
         ));
     }
+    let scopes = authz::load_user_permission_scopes(state, principal).await?;
     let table = format!("doc_{}", spec.slug);
+    let cols = select_column_list(spec);
     let mut auth_tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let row = sqlx::query(&format!(
-        "SELECT \"docstatus\", \"owner\" FROM \"{table}\" WHERE \"name\" = $1 FOR UPDATE"
+        "SELECT {cols} FROM \"{table}\" WHERE \"name\" = $1 FOR UPDATE"
     ))
     .bind(name)
     .fetch_optional(&mut **auth_tx.tx_mut())
     .await?
     .ok_or_else(|| ServerError::NotFound(format!("{} '{name}' tidak ditemukan", spec.label_id)))?;
 
-    if perm.if_owner_only && row.get::<String, _>("owner") != principal.user_id {
-        return Err(ServerError::Forbidden(
-            "hanya pemilik dokumen yang dapat menghapus dokumen ini".to_owned(),
-        ));
-    }
+    authz::verify_row_rls_access(
+        auth_tx.tx_mut(),
+        principal,
+        spec,
+        name,
+        perm.if_owner_only,
+        &scopes,
+        "hanya pemilik atau pengguna dalam cakupan User Permission yang dapat menghapus dokumen ini",
+    )
+    .await?;
+
+    let existing_doc = row_to_json(&row, spec)?;
+    authz::enforce_authorization_rules(state, principal, spec, &Map::new(), Some(&existing_doc))
+        .await?;
 
     let ds: i16 = row.get("docstatus");
     if ds != 0 {
