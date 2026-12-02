@@ -1,4 +1,7 @@
-use countimo_metadata::{EntityKind, EvalContext, ExprKind, MetadataRegistry, SafeExpr, ValueRef};
+use countimo_metadata::{
+    DocPermSpec, DoctypeSpec, EntityKind, EvalContext, ExprKind, MetadataRegistry, SafeExpr,
+    SidebarSpec, ValueRef, WorkspaceSpec,
+};
 use serde_json::{Map, json};
 use std::path::Path;
 
@@ -166,4 +169,63 @@ fn registry_loads_all_50_spike_doctypes_and_71_glossary_terms() {
 
     let emp = reg.get("employee").expect("employee must exist");
     assert_eq!(emp.tree_parent_field.as_deref(), Some("reports_to"));
+    assert!(emp.is_physical_table());
+    assert!(reg.sidebars().is_empty());
+    assert!(reg.workspaces().is_empty());
+}
+
+#[test]
+fn doc_perm_virtual_classification_and_navigation_specs_parse() {
+    let raw_doctype = json!({
+        "slug": "rq_job",
+        "name": "RQ Job",
+        "label_id": "Pekerjaan Antrean",
+        "module": "Core",
+        "area_nav": "setelan",
+        "kind": "virtual",
+        "autoname": { "mode": "none" },
+        "is_virtual_doctype": true,
+        "permissions": [
+            { "role": "System Manager", "permlevel": 0, "read": true, "write": false }
+        ],
+        "fields": [
+            { "fieldname": "status", "fieldtype": "Data", "label_id": "Status" }
+        ]
+    });
+    let dt: DoctypeSpec = serde_json::from_value(raw_doctype).expect("parse virtual doctype");
+    assert!(!dt.is_physical_table());
+    assert!(dt.is_virtual_doctype);
+    assert_eq!(
+        dt.permissions,
+        vec![DocPermSpec {
+            role: "System Manager".to_owned(),
+            read: true,
+            ..Default::default()
+        }]
+    );
+
+    let sidebar: SidebarSpec = serde_json::from_value(json!({
+        "name": "Accounts",
+        "label_id": "Akuntansi",
+        "module": "Accounts",
+        "items": [
+            { "label": "Sales Invoice", "label_id": "Faktur Penjualan", "item_type": "Link", "link_to": "Sales Invoice", "link_type": "DocType", "idx": 1 }
+        ]
+    }))
+    .expect("parse SidebarSpec");
+    assert_eq!(sidebar.items.len(), 1);
+
+    let workspace: WorkspaceSpec = serde_json::from_value(json!({
+        "name": "Accounting",
+        "label_id": "Akuntansi",
+        "module": "Accounts",
+        "title": "Akuntansi",
+        "shortcuts": [
+            { "label": "Sales Invoice", "label_id": "Faktur Penjualan", "link_to": "Sales Invoice", "shortcut_type": "DocType" }
+        ],
+        "links": []
+    }))
+    .expect("parse WorkspaceSpec");
+    assert_eq!(workspace.shortcuts.len(), 1);
+    assert!(workspace.public);
 }

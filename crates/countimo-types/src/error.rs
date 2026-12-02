@@ -17,4 +17,16 @@ pub enum CountimoError {
 
     #[error("entitas tidak ditemukan: {0}")]
     NotFound(String),
+
+    #[error("autentikasi diperlukan: {0}")]
+    Unauthorized(String),
+
+    #[error("akses ditolak: {0}")]
+    Forbidden(String),
+
+    #[error("terlalu banyak permintaan: {0}")]
+    TooManyRequests(String),
+
+    #[error("konflik data: {0}")]
+    Conflict(String),
 }

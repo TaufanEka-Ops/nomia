@@ -77,6 +77,11 @@
     },
     "summary_hint_id": { "type": "string" },
     "glossary_key": { "type": ["string", "null"] },
+    "is_virtual_doctype": { "type": "boolean", "default": false },
+    "permissions": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/DocPermSpec" }
+    },
     "fields": {
       "type": "array",
       "minItems": 1,
@@ -144,6 +149,30 @@
         "depends_on": { "type": ["object", "null"] },
         "mandatory_depends_on": { "type": ["object", "null"] },
         "read_only_depends_on": { "type": ["object", "null"] }
+      }
+    },
+    "DocPermSpec": {
+      "type": "object",
+      "required": ["role"],
+      "additionalProperties": false,
+      "properties": {
+        "role": { "type": "string", "minLength": 1 },
+        "permlevel": { "type": "integer", "minimum": 0, "default": 0 },
+        "if_owner": { "type": "boolean", "default": false },
+        "read": { "type": "boolean", "default": false },
+        "write": { "type": "boolean", "default": false },
+        "create": { "type": "boolean", "default": false },
+        "delete": { "type": "boolean", "default": false },
+        "submit": { "type": "boolean", "default": false },
+        "cancel": { "type": "boolean", "default": false },
+        "amend": { "type": "boolean", "default": false },
+        "report": { "type": "boolean", "default": false },
+        "export": { "type": "boolean", "default": false },
+        "import": { "type": "boolean", "default": false },
+        "print": { "type": "boolean", "default": false },
+        "email": { "type": "boolean", "default": false },
+        "select": { "type": "boolean", "default": false },
+        "share": { "type": "boolean", "default": false }
       }
     }
   }

@@ -7,7 +7,9 @@ use serde::de::DeserializeOwned;
 
 use crate::error::MetadataError;
 use crate::glossary::{GlossaryFile, GlossaryTerm};
-use crate::spec::{DoctypeIndex, DoctypeSpec};
+use crate::spec::{
+    DoctypeIndex, DoctypeSpec, SidebarSpec, SidebarsFile, WorkspaceSpec, WorkspacesFile,
+};
 
 #[derive(Debug, Clone)]
 pub struct MetadataRegistry {
@@ -15,6 +17,22 @@ pub struct MetadataRegistry {
     by_name: BTreeMap<String, String>,
     glossary: BTreeMap<String, GlossaryTerm>,
     glossary_file: GlossaryFile,
+    sidebars: Vec<SidebarSpec>,
+    workspaces: Vec<WorkspaceSpec>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum SidebarsPayload {
+    Wrapped(SidebarsFile),
+    List(Vec<SidebarSpec>),
+}
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum WorkspacesPayload {
+    Wrapped(WorkspacesFile),
+    List(Vec<WorkspaceSpec>),
 }
 
 fn load_json<T: DeserializeOwned>(path: &Path) -> Result<T, MetadataError> {
@@ -102,11 +120,33 @@ impl MetadataRegistry {
             doctypes.insert(spec.slug.clone(), spec);
         }
 
+        let sidebars_path = specs_dir.join("navigation/sidebars.json");
+        let sidebars = if sidebars_path.exists() {
+            match load_json::<SidebarsPayload>(&sidebars_path)? {
+                SidebarsPayload::Wrapped(file) => file.sidebars,
+                SidebarsPayload::List(list) => list,
+            }
+        } else {
+            Vec::new()
+        };
+
+        let workspaces_path = specs_dir.join("navigation/workspaces.json");
+        let workspaces = if workspaces_path.exists() {
+            match load_json::<WorkspacesPayload>(&workspaces_path)? {
+                WorkspacesPayload::Wrapped(file) => file.workspaces,
+                WorkspacesPayload::List(list) => list,
+            }
+        } else {
+            Vec::new()
+        };
+
         Ok(Self {
             doctypes,
             by_name,
             glossary,
             glossary_file,
+            sidebars,
+            workspaces,
         })
     }
 
@@ -138,5 +178,13 @@ impl MetadataRegistry {
 
     pub fn get_term(&self, key: &str) -> Option<&GlossaryTerm> {
         self.glossary.get(key)
+    }
+
+    pub fn sidebars(&self) -> &[SidebarSpec] {
+        &self.sidebars
+    }
+
+    pub fn workspaces(&self) -> &[WorkspaceSpec] {
+        &self.workspaces
     }
 }

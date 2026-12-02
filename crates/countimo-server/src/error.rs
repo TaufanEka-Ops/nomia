@@ -1,11 +1,22 @@
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use countimo_rbac::RbacError;
+use countimo_types::CountimoError;
 use serde_json::json;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum ServerError {
+    #[error("autentikasi diperlukan: {0}")]
+    Unauthorized(String),
+
+    #[error("akses ditolak: {0}")]
+    Forbidden(String),
+
+    #[error("terlalu banyak permintaan: {0}")]
+    TooManyRequests(String),
+
     #[error("entitas tidak ditemukan: {0}")]
     NotFound(String),
 
@@ -22,9 +33,41 @@ pub enum ServerError {
     Internal(String),
 }
 
+impl From<CountimoError> for ServerError {
+    fn from(err: CountimoError) -> Self {
+        match err {
+            CountimoError::Unauthorized(msg) => Self::Unauthorized(msg),
+            CountimoError::Forbidden(msg) => Self::Forbidden(msg),
+            CountimoError::TooManyRequests(msg) => Self::TooManyRequests(msg),
+            CountimoError::NotFound(msg) => Self::NotFound(msg),
+            CountimoError::Conflict(msg) => Self::Conflict(msg),
+            CountimoError::InvalidTransition { .. }
+            | CountimoError::InvalidDecimal(_)
+            | CountimoError::InvalidIdentifier(_)
+            | CountimoError::ValidationFailed(_) => Self::Validation(err.to_string()),
+        }
+    }
+}
+
+impl From<RbacError> for ServerError {
+    fn from(err: RbacError) -> Self {
+        match err {
+            RbacError::Unauthorized(msg) => Self::Unauthorized(msg),
+            RbacError::Forbidden(msg) => Self::Forbidden(msg),
+            RbacError::TooManyRequests(msg) => Self::TooManyRequests(msg),
+            RbacError::Conflict(msg) => Self::Conflict(msg),
+            RbacError::Validation(msg) => Self::Validation(msg),
+            RbacError::Storage(msg) => Self::Internal(msg),
+        }
+    }
+}
+
 impl IntoResponse for ServerError {
     fn into_response(self) -> Response {
         let (status, code) = match &self {
+            Self::Unauthorized(_) => (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
+            Self::Forbidden(_) => (StatusCode::FORBIDDEN, "FORBIDDEN"),
+            Self::TooManyRequests(_) => (StatusCode::TOO_MANY_REQUESTS, "TOO_MANY_REQUESTS"),
             Self::NotFound(_) => (StatusCode::NOT_FOUND, "NOT_FOUND"),
             Self::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "VALIDATION_FAILED"),
             Self::Conflict(_) => (StatusCode::CONFLICT, "CONFLICT"),

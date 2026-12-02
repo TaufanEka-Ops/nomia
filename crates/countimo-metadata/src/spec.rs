@@ -119,6 +119,43 @@ pub struct FieldSpec {
     pub read_only_depends_on: Option<SafeExpr>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocPermSpec {
+    pub role: String,
+    #[serde(default)]
+    pub permlevel: u32,
+    #[serde(default)]
+    pub if_owner: bool,
+    #[serde(default)]
+    pub read: bool,
+    #[serde(default)]
+    pub write: bool,
+    #[serde(default)]
+    pub create: bool,
+    #[serde(default)]
+    pub delete: bool,
+    #[serde(default)]
+    pub submit: bool,
+    #[serde(default)]
+    pub cancel: bool,
+    #[serde(default)]
+    pub amend: bool,
+    #[serde(default)]
+    pub report: bool,
+    #[serde(default)]
+    pub export: bool,
+    #[serde(default)]
+    pub import: bool,
+    #[serde(default)]
+    pub print: bool,
+    #[serde(default)]
+    pub email: bool,
+    #[serde(default)]
+    pub select: bool,
+    #[serde(default)]
+    pub share: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DoctypeSpec {
     pub slug: String,
@@ -138,7 +175,119 @@ pub struct DoctypeSpec {
     pub summary_hint_id: String,
     #[serde(default)]
     pub glossary_key: Option<String>,
+    #[serde(default)]
+    pub is_virtual_doctype: bool,
+    #[serde(default)]
+    pub permissions: Vec<DocPermSpec>,
     pub fields: Vec<FieldSpec>,
+}
+
+impl DoctypeSpec {
+    /// Classification priority: `Single` > standalone `Virtual` > physical (`ChildTable`/`Tree`/`Submittable`/`Document`).
+    pub const fn is_physical_table(&self) -> bool {
+        !matches!(self.kind, EntityKind::Single | EntityKind::Virtual)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SidebarItemSpec {
+    pub label: String,
+    pub label_id: String,
+    #[serde(default)]
+    pub item_type: String,
+    #[serde(default)]
+    pub link_to: Option<String>,
+    #[serde(default)]
+    pub link_type: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub idx: u32,
+    #[serde(default)]
+    pub child_items: Vec<SidebarItemSpec>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SidebarSpec {
+    pub name: String,
+    pub label_id: String,
+    pub module: String,
+    #[serde(default)]
+    pub app: Option<String>,
+    #[serde(default)]
+    pub items: Vec<SidebarItemSpec>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SidebarsFile {
+    pub version: String,
+    pub count: usize,
+    pub sidebars: Vec<SidebarSpec>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceShortcutSpec {
+    pub label: String,
+    pub label_id: String,
+    pub link_to: String,
+    #[serde(default)]
+    pub shortcut_type: String,
+    #[serde(default)]
+    pub doc_view: Option<String>,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub stats_filter: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceLinkSpec {
+    pub label: String,
+    pub label_id: String,
+    #[serde(default)]
+    pub link_to: Option<String>,
+    #[serde(default)]
+    pub link_type: Option<String>,
+    #[serde(default)]
+    pub is_query_report: bool,
+    #[serde(default)]
+    pub onboard: bool,
+    #[serde(default)]
+    pub dependencies: Option<String>,
+    #[serde(default)]
+    pub link_count: u32,
+    #[serde(default)]
+    pub hidden: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceSpec {
+    pub name: String,
+    pub label_id: String,
+    pub module: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub parent_page: Option<String>,
+    #[serde(default = "default_true")]
+    pub public: bool,
+    #[serde(default)]
+    pub shortcuts: Vec<WorkspaceShortcutSpec>,
+    #[serde(default)]
+    pub links: Vec<WorkspaceLinkSpec>,
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspacesFile {
+    pub version: String,
+    pub count: usize,
+    pub workspaces: Vec<WorkspaceSpec>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

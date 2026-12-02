@@ -8,7 +8,9 @@ publish.workspace = true
 [dependencies]
 axum = { workspace = true }
 chrono = { workspace = true }
+countimo-agent-core = { path = "../countimo-agent-core" }
 countimo-metadata = { path = "../countimo-metadata" }
+countimo-rbac = { path = "../countimo-rbac" }
 countimo-types = { path = "../countimo-types" }
 rust_decimal = { workspace = true }
 serde = { workspace = true }

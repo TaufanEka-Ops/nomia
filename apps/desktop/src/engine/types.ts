@@ -79,6 +79,7 @@ export interface UiFieldSchema {
   allow_on_submit: boolean;
   is_virtual: boolean;
   is_custom_overlay: boolean;
+  permlevel?: number;
   fetch_from: FetchFromRule | null;
   depends_on: SafeExpr | null;
   mandatory_depends_on: SafeExpr | null;

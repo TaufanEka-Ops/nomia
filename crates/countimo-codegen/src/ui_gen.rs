@@ -36,6 +36,8 @@ pub struct UiFieldSchema {
     pub allow_on_submit: bool,
     pub is_virtual: bool,
     pub is_custom_overlay: bool,
+    #[serde(default)]
+    pub permlevel: u32,
     pub fetch_from: Option<countimo_metadata::FetchFromRule>,
     pub depends_on: Option<SafeExpr>,
     pub mandatory_depends_on: Option<SafeExpr>,
@@ -136,6 +138,7 @@ fn to_ui_field(field: &FieldSpec, registry: &MetadataRegistry) -> (UiFieldSchema
             allow_on_submit: field.allow_on_submit,
             is_virtual: field.is_virtual,
             is_custom_overlay: field.is_custom_overlay,
+            permlevel: field.permlevel,
             fetch_from: field.fetch_from.clone(),
             depends_on: field.depends_on.clone(),
             mandatory_depends_on: field.mandatory_depends_on.clone(),

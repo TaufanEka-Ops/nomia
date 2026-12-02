@@ -4,6 +4,8 @@ members = [
     "crates/countimo-types",
     "crates/countimo-metadata",
     "crates/countimo-codegen",
+    "crates/countimo-rbac",
+    "crates/countimo-agent-core",
     "crates/countimo-server",
 ]
 exclude = ["apps/desktop/src-tauri"]
@@ -15,10 +17,23 @@ license = "UNLICENSED"
 publish = false
 
 [workspace.dependencies]
+arc-swap = "1"
+argon2 = "0.5"
 axum = "0.8"
+base64 = "0.22"
+bytes = "1"
+calamine = "0.39"
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4.5", features = ["derive"] }
+csv = "1.3"
+dashmap = "6"
+ed25519-dalek = { version = "2.1", features = ["rand_core", "pkcs8", "serde"] }
+hex = "0.4"
+lopdf = "0.34"
+password-hash = "0.5"
 proptest = "1.6"
+rand = "0.8"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
 rust_decimal = { version = "1.37", features = ["serde-with-str"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -32,9 +47,13 @@ sqlx = { version = "0.8", features = [
     "json",
     "migrate",
 ] }
+subtle = "2.6"
 thiserror = "2.0"
 tokio = { version = "1.44", features = ["full"] }
+totp-rs = { version = "5", features = ["gen_secret", "otpauth"] }
 tower-http = { version = "0.6", features = ["cors", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1.16", features = ["v4"] }
+zeroize = "1.8"
+zip = { version = "2", default-features = false, features = ["deflate"] }
