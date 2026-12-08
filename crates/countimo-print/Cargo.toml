@@ -1,0 +1,23 @@
+[package]
+name = "countimo-print"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono = { workspace = true }
+countimo-types = { path = "../countimo-types" }
+flate2 = { workspace = true }
+jpeg-decoder = { workspace = true }
+pdf-writer = { workspace = true }
+png = { workspace = true }
+rust_decimal = { workspace = true }
+rust_xlsxwriter = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+lopdf = { workspace = true }
+proptest = { workspace = true }

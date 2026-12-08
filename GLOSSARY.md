@@ -95,3 +95,149 @@ _Avoid_: AiMute, EmergencyStop
 **DomainProvider**:
 The backend seam connecting **FlowTool** calls that invoke registered domain actions, reports, or knowledge searches to Phase 2/3 accounting, stock, and CoreTax engines.
 _Avoid_: ErpAdapter, BusinessHook
+
+**DomainActionRegistry**:
+The server-side catalog of Phase 2 domain operations classified by **DraftMapper** or **FinalAction** risk level, exposing parameter schemas and permission metadata to **DomainProvider**.
+_Avoid_: ActionCatalog, ToolIndex
+
+**DraftMapper**:
+A **DomainActionRisk** classification for operations that transform a submitted source record into an unsubmitted draft document (`docstatus = 0`), permitted under both `draft_only` and `full_with_confirmation` AI modes.
+_Avoid_: AutoDraft, SafeMutation
+
+**FinalAction**:
+A **DomainActionRisk** classification for irreversible or externally binding domain operations (such as document submission or **CoreTaxXmlBatch** export), permitted only under `full_with_confirmation` mode with explicit submit/export permissions.
+_Avoid_: HardCommit, AdminAction
+
+## Accounting
+
+**PostingPlan**:
+The deterministic, side-effect-free output produced by pure domain engines (`countimo-ledger`, `countimo-stock`) containing balanced **GlEntry**, **PaymentLedgerEntry**, and **StockLedgerEntry** mutations for atomic persistence by `DocumentLifecycleEngine`.
+_Avoid_: LedgerDiff, TransactionBatch
+
+**GlEntry**:
+An immutable general-ledger posting row (`doc_gl_entry`) recording `NUMERIC(21,9)` debit and credit amounts in base, account, and transaction currencies where voucher totals always satisfy `SUM(debit) == SUM(credit)`.
+_Avoid_: JournalLine, LedgerRow
+
+**PaymentLedgerEntry**:
+An auxiliary receivable/payable sub-ledger row (`doc_payment_ledger_entry`) tracking invoice-to-payment allocations, due dates, and outstanding balances per party and `against_voucher`.
+_Avoid_: ArApEntry, AllocationRow
+
+**DualMarkCancel**:
+Countimo's immutable cancellation protocol that marks original **GlEntry** rows `is_cancelled = true` (and **PaymentLedgerEntry** rows `delinked = true`) while appending symmetric reverse rows so active queries stay clean and raw voucher totals net to zero.
+_Avoid_: HardDelete, SoftVoid
+
+**RoundOffTolerance**:
+The bounded residual threshold configured on `Accounts Settings` (defaulting to `Rp 1,00` for IDR or `0.01` for foreign currency) within which multi-currency or tax rounding differences auto-post to `round_off_account` before triggering a transaction rollback.
+_Avoid_: PennyDrop, BalanceFudge
+
+**PeriodClosingVoucher**:
+A submittable fiscal-closing document (`doc_period_closing_voucher`) that zeros income and expense **GlEntry** balances into the designated closing equity account at period end.
+_Avoid_: YearEndSweep, ClosingEntry
+
+**PerpetualInventory**:
+The continuous inventory-accounting mode in which every **StockLedgerEntry** stock-value change automatically posts corresponding balanced **GlEntry** debit and credit rows between stock-in-hand and adjustment/COGS accounts.
+_Avoid_: PeriodicInventory, RealTimeStockGl
+
+## Inventory
+
+**StockLedgerEntry**:
+An immutable chronological inventory movement record (`doc_stock_ledger_entry`) storing quantity deltas, incoming/outgoing rates, running **StockQueue** state, and `stock_value_difference` per `(company, item_code, warehouse)`.
+_Avoid_: StockMove, InventoryLog
+
+**Bin**:
+The materialized current-balance snapshot (`doc_bin`) per unique `(company, item_code, warehouse)` holding `actual_qty`, reserved quantities, `valuation_rate`, and `stock_value`, locked via `FOR UPDATE` during stock mutations.
+_Avoid_: WarehouseStock, StockSummary
+
+**StockQueue**:
+The ordered FIFO cost-layer array (`[[qty, rate], ...]`) persisted as JSON on **StockLedgerEntry** to track remaining incoming batch quantities and unit costs across issues and backdated replays.
+_Avoid_: CostLayers, FifoStack
+
+**SerialAndBatchBundle**:
+The submittable serial-number and batch-lot allocation document (`doc_serial_and_batch_bundle`) linking itemized serial/batch quantities and valuation rates to a parent stock voucher.
+_Avoid_: LotAllocation, SerialGroup
+
+**StockReservationEntry**:
+A submittable stock-hold record (`doc_stock_reservation_entry`) reserving warehouse quantities for a `Sales Order`, `Work Order`, or `Production Plan` so third-party deliveries cannot oversell reserved stock.
+_Avoid_: SoftHold, StockLockRow
+
+**LandedCostVoucher**:
+A submittable costing document (`doc_landed_cost_voucher`) that allocates freight, customs, or vendor charges across submitted `Purchase Receipt` items and enqueues a **RepostItemValuation** job.
+_Avoid_: FreightAllocation, CostAdder
+
+**RepostItemValuation**:
+A queued background job (`doc_repost_item_valuation`) triggered by backdated stock entries or **LandedCostVoucher** submissions that chronologically replays downstream **StockLedgerEntry** valuations and emits **DeltaAdjustmentGl** rows.
+_Avoid_: CostRebuild, StockRecalc
+
+**DeltaAdjustmentGl**:
+An append-only **GlEntry** posting (`delta = new_value_diff - old_value_diff`) generated during **RepostItemValuation** so historical **PerpetualInventory** balances adjust accurately without mutating prior submitted vouchers.
+_Avoid_: RetroGlPatch, GlOverwrite
+
+## Manufacturing
+
+**BillOfMaterials**:
+A submittable production recipe (`doc_bom`) defining raw materials, sub-assemblies, operations, **ProcessLoss**, and **ScrapAbsorption** targets used by **ProductionPlan** and **WorkOrder** costing.
+_Avoid_: RecipeMaster, FormulaCard
+
+**ProductionPlan**:
+A submittable MRP planning document (`doc_production_plan`) that aggregates open `Sales Order` and `Material Request` demand, explodes multi-level **BillOfMaterials** trees, and spawns **WorkOrder** and material-request drafts.
+_Avoid_: MrpRun, MasterSchedule
+
+**WorkOrder**:
+A submittable shop-floor manufacturing order (`doc_work_order`) tracking raw-material WIP transfers, **JobCard** operation costs, finished-good receipts, and final unit HPP calculation.
+_Avoid_: ManufacturingOrder, ShopTicket
+
+**JobCard**:
+A submittable workstation operation log (`doc_job_card`) recording actual time logs (`actual_mins`), completed quantities, and **ProcessLoss** for a **WorkOrder**, feeding actual labor/machine cost into manufacturing HPP.
+_Avoid_: TimeSheet, OpLog
+
+**ProcessLoss**:
+Expected or actual non-recoverable material loss (`process_loss_qty`) during manufacturing whose cost is absorbed across surviving good finished units (`good_qty`) in unit HPP calculation.
+_Avoid_: Shrinkage, WasteWriteOff
+
+**ScrapAbsorption**:
+The manufacturing costing rule that credits recoverable scrap or secondary output value (`Scrap` warehouse valuation) against total WIP and operation costs before dividing by `good_qty`.
+_Avoid_: ByproductCredit, SalvageOffset
+
+## CoreTax
+
+**TaxInvoiceNumber**:
+A pre-allocated Indonesian DJP tax serial number (`doc_tax_invoice_number`, NSFP) atomically claimed via `FOR UPDATE SKIP LOCKED` and uniquely bound to one `Sales Invoice`.
+_Avoid_: NsfpSlot, TaxSerial
+
+**VatOutputMetadata**:
+The CoreTax tax-invoice staging record (`doc_vat_output_metadata`) holding transaction code (`01`..`09`), buyer NPWP/**Nitku**/NIK identifiers, **DppNilaiLain** bases, and export status (`To Be Reviewed`, `Draft`, `Approved`).
+_Avoid_: TaxStaging, FakturMeta
+
+**DppNilaiLain**:
+Indonesia's alternative VAT tax base (`11/12` of selling price under PMK 131/2024 for transaction code `04`) stored in `other_tax_base_amount` and taxed at the statutory `12%` `VATRate`.
+_Avoid_: ReducedBase, CustomTaxBase
+
+**CoreTaxXmlBatch**:
+A validated DJP CoreTax export batch (`doc_coretax_xml_exporter`) serialized via `CoreTaxSchemaVersion::V1` into `<TaxInvoiceBulk>` XML with round-trip verification before submission to DJP.
+_Avoid_: EfakturCsv, TaxDump
+
+**Nitku**:
+Indonesia's 22-digit Sub-Unit Place of Business Identity Number (`Nomor Identitas Tempat Kegiatan Usaha`) validated alongside 16-digit NPWP and 16-digit NIK buyer identifiers in CoreTax exports.
+_Avoid_: BranchTaxId, SubNpwp
+
+## Print
+
+**PrintDocument**:
+The renderer-agnostic intermediate representation (`countimo-print`) carrying document header metadata, line-item tables, totals, **LetterHead** assets, and signature blocks for PDF, ESC/POS, Excel, CSV, and HTML output.
+_Avoid_: RenderPayload, TemplateModel
+
+**PrintLayoutSpec**:
+The customizable print configuration persisted on `doc_print_format` defining **PaperSize**, orientation, margins in millimeters, visible columns, accent color, font, footer, page numbers, and signature blocks.
+_Avoid_: PageTheme, CssPreset
+
+**LetterHead**:
+A reusable company header and footer definition (`doc_letter_head`) referencing a magic-byte-validated PNG/JPEG logo stored in `sys_company_asset` (`asset:<uuid>`) under company RLS isolation.
+_Avoid_: HeaderImage, BrandBanner
+
+**PaperSize**:
+A standardized or custom millimeter page dimension enum (`A4`, `A5`, `F4`, `Letter`, `Thermal58`, `Thermal80`, `Custom`) shared between `countimo-types`, `doc_print_format`, and all **PrintDocument** renderers.
+_Avoid_: PageFormat, SheetKind
+
+**DirectPrint**:
+Countimo's zero-Chromium printing flow combining native OS Print Dialog output from `@page` millimeter HTML previews for sheet printers with raw Tauri `print_escpos_raw` (`TCP :9100` / OS spooler) output for thermal receipt printers.
+_Avoid_: HeadlessPrint, SilentBrowserPrint

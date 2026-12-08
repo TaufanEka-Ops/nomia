@@ -13,10 +13,11 @@ pub mod ui_gen;
 pub use audit::{AuditReport, DoctypeAuditEntry};
 pub use error::{CodegenError, DriftReport};
 
-/// RBAC migrations owned by Sub-Milestone 1A (`countimo-rbac`) and intentionally excluded from codegen drift checks.
+/// Hand-authored migrations (1A RBAC + Phase 2 indexes/assets) intentionally excluded from codegen drift checks.
 pub const NON_CODEGEN_MIGRATIONS: &[&str] = &[
     "migrations/0002_sys_auth_rbac.sql",
     "migrations/0003_seed_rbac_defaults.sql",
+    "migrations/0041_phase2_indexes_and_assets.sql",
 ];
 
 fn count_exprs(expr: &Option<SafeExpr>) -> (usize, usize) {

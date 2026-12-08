@@ -3,6 +3,7 @@
 pub mod auth;
 pub mod decimal;
 pub mod docstatus;
+pub mod domain;
 pub mod error;
 pub mod identifier;
 
@@ -14,5 +15,9 @@ pub use auth::{
 };
 pub use decimal::{Money, Percent, Quantity};
 pub use docstatus::DocStatus;
+pub use domain::{
+    DimensionsMm, DomainActionRisk, PaperSize, StockEntryPurpose, TaxTransactionCode,
+    ValuationMethod,
+};
 pub use error::CountimoError;
 pub use identifier::DoctypeSlug;
