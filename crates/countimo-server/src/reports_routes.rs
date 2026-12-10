@@ -49,7 +49,7 @@ async fn catalog(
             json!({
                 "id": id,
                 "label": label,
-                "available": matches!(*id, "general_ledger" | "trial_balance"),
+                "available": matches!(*id, "general_ledger" | "trial_balance" | "profit_and_loss" | "balance_sheet"),
             })
         })
         .collect();
@@ -76,6 +76,8 @@ async fn run(
     match id.as_str() {
         "trial_balance" => Ok(Json(trial_balance(&state, &principal, &body).await?)),
         "general_ledger" => Ok(Json(general_ledger(&state, &principal, &body).await?)),
+        "profit_and_loss" => Ok(Json(profit_and_loss(&state, &principal, &body).await?)),
+        "balance_sheet" => Ok(Json(balance_sheet(&state, &principal, &body).await?)),
         other => Err(ServerError::Validation(format!(
             "laporan '{other}' belum tersedia pada server (catalog available=false)"
         ))),
@@ -167,4 +169,96 @@ pub async fn general_ledger(
         "items": items,
         "total": items.len(),
     }))
+}
+
+pub async fn profit_and_loss(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    body: &RunReportRequest,
+) -> Result<Value, ServerError> {
+    let totals = root_totals(state, principal, body).await?;
+    let income = totals
+        .iter()
+        .filter(|(root, _, _)| root == "Income")
+        .map(|(_, debit, credit)| *credit - *debit)
+        .sum::<Decimal>();
+    let expense = totals
+        .iter()
+        .filter(|(root, _, _)| root == "Expense")
+        .map(|(_, debit, credit)| *debit - *credit)
+        .sum::<Decimal>();
+    Ok(json!({
+        "report": "profit_and_loss",
+        "company": body.company,
+        "income": income,
+        "expense": expense,
+        "net_profit": income - expense,
+    }))
+}
+
+pub async fn balance_sheet(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    body: &RunReportRequest,
+) -> Result<Value, ServerError> {
+    let totals = root_totals(state, principal, body).await?;
+    let mut assets = Decimal::ZERO;
+    let mut liabilities = Decimal::ZERO;
+    let mut equity = Decimal::ZERO;
+    let mut income = Decimal::ZERO;
+    let mut expense = Decimal::ZERO;
+    for (root, debit, credit) in totals {
+        match root.as_str() {
+            "Asset" => assets += debit - credit,
+            "Liability" => liabilities += credit - debit,
+            "Equity" => equity += credit - debit,
+            "Income" => income += credit - debit,
+            "Expense" => expense += debit - credit,
+            _ => {}
+        }
+    }
+    let net_profit = income - expense;
+    let equity_with_profit = equity + net_profit;
+    Ok(json!({
+        "report": "balance_sheet",
+        "company": body.company,
+        "assets": assets,
+        "liabilities": liabilities,
+        "equity": equity,
+        "provisional_profit_or_loss": net_profit,
+        "balanced": assets == liabilities + equity_with_profit,
+    }))
+}
+
+async fn root_totals(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    body: &RunReportRequest,
+) -> Result<Vec<(String, Decimal, Decimal)>, ServerError> {
+    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    let rows = sqlx::query(
+        "SELECT a.root_type, COALESCE(SUM(g.debit),0) AS debit, \
+                COALESCE(SUM(g.credit),0) AS credit \
+         FROM doc_gl_entry g JOIN doc_account a ON a.name = g.account \
+         WHERE g.company = $1 AND g.is_cancelled = FALSE \
+           AND ($2::date IS NULL OR g.posting_date >= $2) \
+           AND ($3::date IS NULL OR g.posting_date <= $3) \
+         GROUP BY a.root_type",
+    )
+    .bind(&body.company)
+    .bind(body.from_date)
+    .bind(body.to_date)
+    .fetch_all(&mut **tx.tx_mut())
+    .await?;
+    tx.commit().await?;
+    let mut totals = Vec::with_capacity(rows.len());
+    for row in rows {
+        totals.push((
+            row.try_get::<Option<String>, _>("root_type")?
+                .unwrap_or_default(),
+            row.try_get("debit")?,
+            row.try_get("credit")?,
+        ));
+    }
+    Ok(totals)
 }

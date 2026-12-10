@@ -7,7 +7,9 @@ use countimo_metadata::MetadataRegistry;
 use countimo_server::coretax_routes::{
     NsfpAllocateRequest, NsfpImportRequest, allocate_nsfp, import_nsfp, nsfp_status,
 };
-use countimo_server::reports_routes::{RunReportRequest, trial_balance};
+use countimo_server::reports_routes::{
+    RunReportRequest, balance_sheet, profit_and_loss, trial_balance,
+};
 use countimo_server::setup_routes::seed_company;
 use countimo_types::{AiAccountPolicy, AuthPrincipal, UserTier};
 use rust_decimal::Decimal;
@@ -80,11 +82,14 @@ async fn seeder_reports_and_nsfp_concurrency_work() {
     assert!(formats >= 8);
 
     // Reports: balanced 1000 revenue + 400 expense.
+    let cash = format!("{company} - Kas");
+    let revenue = format!("{company} - Pendapatan Penjualan");
+    let expense = format!("{company} - Beban Operasional");
     for (name, account, debit, credit) in [
-        ("GL-CASH", "Kas", 1000, 0),
-        ("GL-REV", "Pendapatan", 0, 1000),
-        ("GL-EXP", "Beban", 400, 0),
-        ("GL-CASH2", "Kas", 0, 400),
+        ("GL-CASH", cash.as_str(), 1000, 0),
+        ("GL-REV", revenue.as_str(), 0, 1000),
+        ("GL-EXP", expense.as_str(), 400, 0),
+        ("GL-CASH2", cash.as_str(), 0, 400),
     ] {
         sqlx::query(
             "INSERT INTO doc_gl_entry \
@@ -114,9 +119,34 @@ async fn seeder_reports_and_nsfp_concurrency_work() {
     )
     .await
     .unwrap();
-    assert_eq!(report["balanced"], true);
+    assert_eq!(report["balanced"].as_bool(), Some(true));
     assert!(report["total_debit"].to_string().contains("1400"));
     assert!(report["total_credit"].to_string().contains("1400"));
+
+    let pnl = profit_and_loss(
+        &state,
+        &principal,
+        &RunReportRequest {
+            company: company.clone(),
+            from_date: None,
+            to_date: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(pnl["net_profit"].to_string().contains("600"));
+    let bs = balance_sheet(
+        &state,
+        &principal,
+        &RunReportRequest {
+            company: company.clone(),
+            from_date: None,
+            to_date: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(bs["balanced"].as_bool(), Some(true));
 
     // CoreTax NSFP: import one number, allocate concurrently (TC-TAX-01).
     let imported = import_nsfp(
