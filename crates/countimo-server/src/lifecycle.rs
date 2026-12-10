@@ -360,6 +360,137 @@ pub async fn cancel_stored_document(
     Ok(outcome)
 }
 
+/// Creates a new draft copy of a cancelled stock document (`docstatus = 0`, `amended_from`).
+pub async fn amend_stored_document(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    slug: &str,
+    name: &str,
+) -> Result<Value, ServerError> {
+    ensure_policy(state, principal, slug, PermissionAction::Amend).await?;
+    let (parent_table, child_table) = stock_tables_for_slug(slug)?;
+    let new_name = format!("{name}-AMD-{}", chrono::Utc::now().timestamp_millis());
+    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    let doc = load_stored_document(tx.tx_mut(), slug, name).await?;
+    if doc.docstatus != 2 {
+        return Err(ServerError::Conflict(format!(
+            "dokumen '{name}' berstatus {} (amend hanya untuk cancelled)",
+            doc.docstatus
+        )));
+    }
+    clone_document(tx.tx_mut(), parent_table, child_table, name, &new_name).await?;
+    tx.commit().await?;
+    Ok(json!({
+        "source": name,
+        "amended_from": name,
+        "new_name": new_name,
+        "docstatus": 0,
+    }))
+}
+
+async fn clone_document(
+    conn: &mut PgConnection,
+    parent_table: &str,
+    child_table: &str,
+    old_name: &str,
+    new_name: &str,
+) -> Result<(), ServerError> {
+    let excluded_parent = [
+        "name",
+        "docstatus",
+        "amended_from",
+        "creation",
+        "modified",
+        "modified_by",
+        "owner",
+        "idx",
+    ];
+    let parent_cols: Vec<String> = sqlx::query_scalar(
+        "SELECT column_name FROM information_schema.columns \
+         WHERE table_schema = 'public' AND table_name = $1 \
+           AND NOT (column_name = ANY($2)) ORDER BY ordinal_position",
+    )
+    .bind(parent_table)
+    .bind(&excluded_parent[..])
+    .fetch_all(&mut *conn)
+    .await?;
+    let has_amended: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM information_schema.columns \
+         WHERE table_schema = 'public' AND table_name = $1 AND column_name = 'amended_from')",
+    )
+    .bind(parent_table)
+    .fetch_one(&mut *conn)
+    .await?;
+    let quoted: Vec<String> = parent_cols
+        .iter()
+        .map(|column| format!("\"{column}\""))
+        .collect();
+    let columns = quoted.join(", ");
+    let (insert_cols, select_cols) = if has_amended {
+        (
+            format!("\"name\", \"docstatus\", \"amended_from\", {columns}"),
+            format!("$1, 0, $2, {columns}"),
+        )
+    } else {
+        (
+            format!("\"name\", \"docstatus\", {columns}"),
+            format!("$1, 0, {columns}"),
+        )
+    };
+    sqlx::query(&format!(
+        "INSERT INTO \"{parent_table}\" ({insert_cols}) \
+         SELECT {select_cols} FROM \"{parent_table}\" WHERE name = $3"
+    ))
+    .bind(new_name)
+    .bind(old_name)
+    .bind(old_name)
+    .execute(&mut *conn)
+    .await?;
+
+    let child_cols: Vec<String> = sqlx::query_scalar(
+        "SELECT column_name FROM information_schema.columns \
+         WHERE table_schema = 'public' AND table_name = $1 \
+           AND NOT (column_name = ANY($2)) ORDER BY ordinal_position",
+    )
+    .bind(child_table)
+    .bind(
+        &[
+            "name",
+            "parent",
+            "parenttype",
+            "parentfield",
+            "idx",
+            "docstatus",
+            "creation",
+            "modified",
+            "modified_by",
+            "owner",
+        ][..],
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let child_quoted: Vec<String> = child_cols
+        .iter()
+        .map(|column| format!("\"{column}\""))
+        .collect();
+    if !child_quoted.is_empty() {
+        let child_columns = child_quoted.join(", ");
+        sqlx::query(&format!(
+            "INSERT INTO \"{child_table}\" \
+                (\"name\", \"parent\", \"parenttype\", \"parentfield\", \"idx\", \"docstatus\", \
+                 {child_columns}) \
+             SELECT $1 || '-ITM-' || (row_number() OVER (ORDER BY idx))::text, $1, parenttype, \
+                    parentfield, idx, 0, {child_columns} \
+             FROM \"{child_table}\" WHERE parent = $2"
+        ))
+        .bind(new_name)
+        .bind(old_name)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
 /// Interactive document lifecycle engine for typed stock vouchers.
 #[derive(Debug, Clone)]
 pub struct DocumentLifecycleEngine {
@@ -963,6 +1094,7 @@ pub fn router() -> axum::Router<AppState> {
         .route("/api/v1/stock/vouchers/submit", post(submit_stock))
         .route("/api/v1/docs/{slug}/{name}/submit", post(submit_document))
         .route("/api/v1/docs/{slug}/{name}/cancel", post(cancel_document))
+        .route("/api/v1/docs/{slug}/{name}/amend", post(amend_document))
 }
 
 pub(crate) async fn ensure_policy(
@@ -999,6 +1131,17 @@ async fn cancel_document(
 ) -> Result<Json<Value>, ServerError> {
     let outcome = cancel_stored_document(&state, &principal, &slug, &name).await?;
     Ok(Json(json!(outcome)))
+}
+
+/// `POST /api/v1/docs/{slug}/{name}/amend` — clone a cancelled doc into a new draft.
+async fn amend_document(
+    State(state): State<AppState>,
+    Path((slug, name)): Path<(String, String)>,
+    ApiV1Principal(principal): ApiV1Principal,
+) -> Result<Json<Value>, ServerError> {
+    Ok(Json(
+        amend_stored_document(&state, &principal, &slug, &name).await?,
+    ))
 }
 
 async fn submit_stock(

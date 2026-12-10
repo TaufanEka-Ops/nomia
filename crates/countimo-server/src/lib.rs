@@ -18,6 +18,7 @@ pub mod domain_provider;
 pub mod error;
 pub mod fetch_from;
 pub mod lifecycle;
+pub mod mappers_routes;
 pub mod network;
 pub mod print_routes;
 pub mod reports_routes;
@@ -139,6 +140,7 @@ pub fn build_app_with_state(state: AppState) -> Router {
         .merge(ai_gate::router())
         .merge(repost_worker::router())
         .merge(lifecycle::router())
+        .merge(mappers_routes::router())
         .merge(print_routes::router())
         .merge(reports_routes::router())
         .merge(coretax_routes::router())

@@ -3,8 +3,10 @@
 use chrono::NaiveDate;
 use countimo_metadata::MetadataRegistry;
 use countimo_server::lifecycle::{
-    DocumentLifecycleEngine, cancel_stored_document, map_stock_payload, submit_stored_document,
+    DocumentLifecycleEngine, amend_stored_document, cancel_stored_document, map_stock_payload,
+    submit_stored_document,
 };
+use countimo_server::mappers_routes::{MapperRequest, map_document};
 use countimo_stock::{
     DeliveryNoteVoucher, PurchaseReceiptVoucher, StockMovementLine, StockVoucherInput,
 };
@@ -354,6 +356,25 @@ async fn stored_document_submit_and_cancel_transition_docstatus() {
     .await
     .unwrap();
     assert_eq!(qty, Decimal::from(6));
+
+    let amended = amend_stored_document(&state, &principal, "delivery_note", &doc_name)
+        .await
+        .unwrap();
+    let new_name = amended["new_name"].as_str().unwrap().to_owned();
+    let new_status: i16 =
+        sqlx::query_scalar("SELECT docstatus FROM doc_delivery_note WHERE name = $1")
+            .bind(&new_name)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(new_status, 0);
+    let new_items: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM doc_delivery_note_item WHERE parent = $1")
+            .bind(&new_name)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(new_items, 1);
 }
 
 #[test]
@@ -395,4 +416,75 @@ fn payload_mapper_supports_erpnext_style_documents() {
         .unwrap();
     let mapped = map_stock_payload("stock_entry", "SE-1", &stock_entry).unwrap();
     assert_eq!(mapped.voucher_type(), "Stock Entry");
+}
+
+#[tokio::test]
+async fn mapper_copies_sales_order_into_draft_delivery_note() {
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company = format!("PT Mapper {suffix}");
+    let source = format!("SO-{suffix}");
+    sqlx::query(
+        "INSERT INTO doc_sales_order             (name, company, customer, delivery_date, set_warehouse, docstatus, status)          VALUES ($1, $2, 'Pelanggan', '2026-06-01'::date, 'GUDANG', 1, 'To Deliver and Bill')",
+    )
+    .bind(&source)
+    .bind(&company)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO doc_sales_order_item             (name, parent, parenttype, parentfield, idx, item_code, qty, rate, warehouse, \
+             stock_uom, uom, stock_qty)          VALUES ($1, $2, 'Sales Order', 'items', 1, 'ITEM-MAP', 3, 2000, 'GUDANG', 'Unit', \
+                 'Unit', 3)",
+    )
+    .bind(format!("SOI-{suffix}"))
+    .bind(&source)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let principal = AuthPrincipal {
+        auth_account_id: format!("acc-map-{suffix}"),
+        user_id: format!("map-{suffix}@example.id"),
+        username: "mapper".to_owned(),
+        tier: UserTier::Tier0AdminServer,
+        device_id: format!("dev-map-{suffix}"),
+        session_id: format!("sess-map-{suffix}"),
+        roles: vec!["System Manager".to_owned()],
+        module_profile: None,
+        allowed_companies: vec![company.clone()],
+        ai_policy: AiAccountPolicy::default(),
+    };
+    let specs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs");
+    let registry = Arc::new(MetadataRegistry::load_from_dir(&specs).unwrap());
+    let state = countimo_server::AppState::new(pool.clone(), registry);
+    let result = map_document(
+        &state,
+        &principal,
+        "make_delivery_note_from_sales_order",
+        &MapperRequest {
+            company: company.clone(),
+            source_name: source.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    let target = result["target_name"].as_str().unwrap().to_owned();
+    assert_eq!(result["items"], 1);
+    let target_status: i16 =
+        sqlx::query_scalar("SELECT docstatus FROM doc_delivery_note WHERE name = $1")
+            .bind(&target)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(target_status, 0);
+    let target_items: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM doc_delivery_note_item WHERE parent = $1")
+            .bind(&target)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(target_items, 1);
 }
