@@ -192,7 +192,7 @@ async fn process_queue_row(
     Ok(plan.delta_gl.len())
 }
 
-async fn load_events(
+pub(crate) async fn load_events(
     conn: &mut PgConnection,
     company: &str,
     item_code: &str,

@@ -1,7 +1,7 @@
 //! PG16 integration: interactive stock lifecycle + concurrent anti-oversell (TC-STK-02).
 
 use chrono::NaiveDate;
-use countimo_server::lifecycle::DocumentLifecycleEngine;
+use countimo_server::lifecycle::{DocumentLifecycleEngine, map_stock_payload};
 use countimo_stock::{
     DeliveryNoteVoucher, PurchaseReceiptVoucher, StockMovementLine, StockVoucherInput,
 };
@@ -139,7 +139,11 @@ async fn concurrent_deliveries_never_oversell() {
         successes, 1,
         "hanya satu delivery 5 unit yang boleh lolos dari stok 6"
     );
-    let failure = result_a.err().or_else(|| result_b.err()).unwrap();
+    let failure = result_a
+        .as_ref()
+        .err()
+        .or_else(|| result_b.as_ref().err())
+        .unwrap();
     assert!(
         failure.to_string().contains("tidak mencukupi"),
         "unexpected error: {failure}"
@@ -188,4 +192,91 @@ async fn concurrent_deliveries_never_oversell() {
     .unwrap();
     assert_eq!(balanced.0, balanced.1);
     assert_eq!(balanced.0, Decimal::from(500));
+
+    // 5C: cancel the successful delivery -> Dual-Mark + symmetric GL + bin replay.
+    let successful_no = if result_a.is_ok() {
+        format!("DN-A-{suffix}")
+    } else {
+        format!("DN-B-{suffix}")
+    };
+    let cancelled = engine
+        .cancel_stock(&principal, &company, "delivery_note", &successful_no)
+        .await
+        .unwrap();
+    assert_eq!(cancelled.cancelled_sle, 1);
+    assert_eq!(cancelled.reversed_gl, 2);
+
+    let qty_after_cancel: Decimal = sqlx::query_scalar(
+        "SELECT actual_qty FROM doc_bin WHERE company = $1 AND item_code = $2 AND warehouse = $3",
+    )
+    .bind(&company)
+    .bind(&item)
+    .bind(&warehouse)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(qty_after_cancel, Decimal::from(6), "cancel memulihkan stok");
+
+    let marked: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM doc_stock_ledger_entry \
+         WHERE company = $1 AND voucher_no = $2 AND is_cancelled = TRUE",
+    )
+    .bind(&company)
+    .bind(&successful_no)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(marked, 1);
+
+    let net_gl: (Decimal, Decimal) = sqlx::query_as(
+        "SELECT COALESCE(SUM(debit),0), COALESCE(SUM(credit),0) FROM doc_gl_entry \
+         WHERE company = $1 AND against_voucher = $2 AND is_cancelled = FALSE",
+    )
+    .bind(&company)
+    .bind(&successful_no)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(net_gl.0, net_gl.1, "jurnal pembalik harus seimbang");
+}
+
+#[test]
+fn payload_mapper_supports_erpnext_style_documents() {
+    let payload: countimo_server::lifecycle::StockDocPayload =
+        serde_json::from_value(serde_json::json!({
+            "company": "PT Mapper",
+            "posting_date": "2026-03-01",
+            "items": [
+                { "item_code": "ITEM-1", "qty": 3, "rate": 1500, "warehouse": "GUDANG" }
+            ]
+        }))
+        .unwrap();
+    let purchase = map_stock_payload("purchase_receipt", "PR-1", &payload).unwrap();
+    let delivery = map_stock_payload("delivery_note", "DN-1", &payload).unwrap();
+    match purchase {
+        countimo_stock::StockVoucherInput::PurchaseReceipt(voucher) => {
+            assert_eq!(voucher.lines[0].target_warehouse.as_deref(), Some("GUDANG"));
+            assert_eq!(
+                voucher.lines[0].incoming_rate.as_decimal(),
+                Decimal::from(1500)
+            );
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+    match delivery {
+        countimo_stock::StockVoucherInput::DeliveryNote(voucher) => {
+            assert_eq!(voucher.lines[0].source_warehouse.as_deref(), Some("GUDANG"));
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+
+    let stock_entry: countimo_server::lifecycle::StockDocPayload =
+        serde_json::from_value(serde_json::json!({
+            "company": "PT Mapper",
+            "purpose": "Material Transfer",
+            "items": [{ "item_code": "ITEM-1", "qty": 1, "s_warehouse": "A", "t_warehouse": "B" }]
+        }))
+        .unwrap();
+    let mapped = map_stock_payload("stock_entry", "SE-1", &stock_entry).unwrap();
+    assert_eq!(mapped.voucher_type(), "Stock Entry");
 }

@@ -4,15 +4,22 @@
 //! enqueues a `Repost Item Valuation` when the posting date is backdated (`TC-STK-01/02`).
 
 use std::collections::BTreeSet;
+use std::str::FromStr;
 
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::routing::post;
+use chrono::{NaiveDate, NaiveTime};
+use countimo_ledger::{ExistingGlEntry, PlannedGlEntry, YesNoFlag};
 use countimo_rbac::AuthorizedTx;
 use countimo_stock::{
-    StockBin, StockEngine, StockLockKey, StockQueueLayer, StockState, StockVoucherInput,
+    DeliveryNoteVoucher, PurchaseReceiptVoucher, StockBin, StockEngine, StockEntryVoucher,
+    StockLedgerEntry, StockLockKey, StockMovementLine, StockQueueLayer, StockState,
+    StockVoucherInput, empty_state,
 };
-use countimo_types::{AuthPrincipal, Money, Quantity};
+use countimo_types::{
+    AuthPrincipal, DoctypeSlug, Money, PermissionAction, Quantity, StockEntryPurpose,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, Row};
@@ -20,7 +27,8 @@ use sqlx::{PgConnection, PgPool, Row};
 use crate::AppState;
 use crate::ServerError;
 use crate::auth_routes::ApiV1Principal;
-use crate::repost_worker::{insert_gl_entry, load_stock_context};
+use crate::authz;
+use crate::repost_worker::{insert_gl_entry, load_events, load_stock_context};
 
 /// Result of one successful stock submit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -30,6 +38,134 @@ pub struct SubmitOutcome {
     pub stock_ledger_entries: usize,
     pub gl_entries: usize,
     pub repost_queued: usize,
+}
+
+/// Result of one successful stock cancellation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CancelOutcome {
+    pub voucher_type: String,
+    pub voucher_no: String,
+    pub cancelled_sle: usize,
+    pub reversed_gl: usize,
+}
+
+/// ERPNext-style stock document payload accepted by the generic lifecycle routes.
+#[derive(Debug, Clone, Deserialize)]
+pub struct StockDocPayload {
+    pub company: String,
+    #[serde(default)]
+    pub posting_date: Option<NaiveDate>,
+    #[serde(default)]
+    pub posting_time: Option<String>,
+    #[serde(default)]
+    pub purpose: Option<String>,
+    #[serde(default)]
+    pub stock_entry_type: Option<String>,
+    #[serde(default)]
+    pub set_warehouse: Option<String>,
+    pub items: Vec<StockDocItem>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct StockDocItem {
+    pub item_code: String,
+    pub qty: rust_decimal::Decimal,
+    #[serde(default)]
+    pub rate: Option<rust_decimal::Decimal>,
+    #[serde(default)]
+    pub warehouse: Option<String>,
+    #[serde(default)]
+    pub s_warehouse: Option<String>,
+    #[serde(default)]
+    pub t_warehouse: Option<String>,
+    #[serde(default)]
+    pub is_finished_item: Option<bool>,
+}
+
+/// Maps a generic document payload to the typed engine voucher for the three stock doctypes.
+pub fn map_stock_payload(
+    slug: &str,
+    voucher_no: &str,
+    payload: &StockDocPayload,
+) -> Result<StockVoucherInput, ServerError> {
+    let posting_date = payload
+        .posting_date
+        .unwrap_or_else(|| chrono::Utc::now().date_naive());
+    if payload.items.is_empty() {
+        return Err(ServerError::Validation(
+            "dokumen stok harus memiliki minimal satu item".to_owned(),
+        ));
+    }
+    let mut lines = Vec::with_capacity(payload.items.len());
+    for item in &payload.items {
+        if item.item_code.trim().is_empty() {
+            return Err(ServerError::Validation("item_code wajib diisi".to_owned()));
+        }
+        let fallback = item
+            .warehouse
+            .clone()
+            .or_else(|| payload.set_warehouse.clone());
+        let mut line = StockMovementLine::new(&item.item_code, item.qty);
+        line.incoming_rate = Money::new(item.rate.unwrap_or_default());
+        line.is_finished_item = item.is_finished_item.unwrap_or(false);
+        match slug {
+            "purchase_receipt" => {
+                line.target_warehouse = item.t_warehouse.clone().or(fallback);
+            }
+            "delivery_note" => {
+                line.source_warehouse = item.s_warehouse.clone().or(fallback);
+            }
+            "stock_entry" => {
+                line.source_warehouse = item.s_warehouse.clone();
+                line.target_warehouse = item.t_warehouse.clone().or(fallback);
+            }
+            other => {
+                return Err(ServerError::Validation(format!(
+                    "slug '{other}' bukan dokumen stok yang didukung lifecycle"
+                )));
+            }
+        }
+        lines.push(line);
+    }
+    let voucher = match slug {
+        "purchase_receipt" => StockVoucherInput::PurchaseReceipt(PurchaseReceiptVoucher {
+            voucher_no: voucher_no.to_owned(),
+            posting_date,
+            lines,
+        }),
+        "delivery_note" => StockVoucherInput::DeliveryNote(DeliveryNoteVoucher {
+            voucher_no: voucher_no.to_owned(),
+            posting_date,
+            lines,
+        }),
+        _ => {
+            let purpose_raw = payload
+                .purpose
+                .clone()
+                .or_else(|| payload.stock_entry_type.clone())
+                .unwrap_or_else(|| "Material Transfer".to_owned());
+            let purpose = StockEntryPurpose::from_str(&purpose_raw)
+                .map_err(|err| ServerError::Validation(err.to_string()))?;
+            StockVoucherInput::StockEntry(StockEntryVoucher {
+                voucher_no: voucher_no.to_owned(),
+                posting_date,
+                purpose,
+                lines,
+            })
+        }
+    };
+    Ok(voucher)
+}
+
+fn voucher_type_for_slug(slug: &str) -> Result<&'static str, ServerError> {
+    match slug {
+        "purchase_receipt" => Ok("Purchase Receipt"),
+        "delivery_note" => Ok("Delivery Note"),
+        "stock_entry" => Ok("Stock Entry"),
+        other => Err(ServerError::Validation(format!(
+            "slug '{other}' bukan dokumen stok"
+        ))),
+    }
 }
 
 /// Interactive document lifecycle engine for typed stock vouchers.
@@ -113,6 +249,107 @@ impl DocumentLifecycleEngine {
             stock_ledger_entries: plan.stock_ledger_entries.len(),
             gl_entries,
             repost_queued,
+        })
+    }
+
+    /// Cancels a posted stock voucher: dual-mark SLE + symmetric GL reversal, then replays the
+    /// remaining chain to restore `doc_bin` state.
+    pub async fn cancel_stock(
+        &self,
+        principal: &AuthPrincipal,
+        company: &str,
+        slug: &str,
+        voucher_no: &str,
+    ) -> Result<CancelOutcome, ServerError> {
+        if !principal
+            .allowed_companies
+            .iter()
+            .any(|allowed| allowed == company)
+        {
+            return Err(ServerError::Forbidden(format!(
+                "principal tidak berwenang pada company '{company}'"
+            )));
+        }
+        let voucher_type = voucher_type_for_slug(slug)?;
+
+        let mut tx = AuthorizedTx::begin(&self.pool, principal).await?;
+        let sles = load_sles_for_voucher(tx.tx_mut(), company, voucher_no).await?;
+        if sles.is_empty() {
+            return Err(ServerError::NotFound(format!(
+                "voucher stok '{voucher_no}' tidak ditemukan"
+            )));
+        }
+        let keys: BTreeSet<(String, String)> = sles
+            .iter()
+            .map(|sle| (sle.item_code.clone(), sle.warehouse.clone()))
+            .collect();
+        for (item, warehouse) in &keys {
+            let lock = format!("{company}|{item}|{warehouse}");
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)")
+                .bind(lock)
+                .execute(&mut **tx.tx_mut())
+                .await?;
+            sqlx::query(
+                "SELECT 1 FROM doc_bin WHERE company = $1 AND item_code = $2 AND warehouse = $3 \
+                 FOR UPDATE",
+            )
+            .bind(company)
+            .bind(item)
+            .bind(warehouse)
+            .execute(&mut **tx.tx_mut())
+            .await?;
+        }
+
+        let existing_gl = load_existing_gl(&mut *tx.tx_mut(), company, voucher_no).await?;
+        let ctx = load_stock_context(tx.tx_mut(), company).await?;
+        let plan = StockEngine
+            .plan_cancel(&sles, &existing_gl, &ctx)
+            .map_err(|err| ServerError::Validation(err.to_string()))?;
+
+        sqlx::query(
+            "UPDATE doc_stock_ledger_entry SET is_cancelled = TRUE, modified = NOW() \
+             WHERE name = ANY($1)",
+        )
+        .bind(&plan.cancelled_sle_names)
+        .execute(&mut **tx.tx_mut())
+        .await?;
+
+        let mut reversed_gl = 0usize;
+        if let Some(ledger) = &plan.ledger_cancel_plan {
+            if !ledger.mark_cancelled_gl_ids.is_empty() {
+                sqlx::query(
+                    "UPDATE doc_gl_entry SET is_cancelled = TRUE, modified = NOW() \
+                     WHERE name = ANY($1)",
+                )
+                .bind(&ledger.mark_cancelled_gl_ids)
+                .execute(&mut **tx.tx_mut())
+                .await?;
+            }
+            for (index, entry) in ledger.reverse_gl_entries.iter().enumerate() {
+                insert_gl_entry(tx.tx_mut(), &format!("CANCEL-{voucher_no}"), index, entry).await?;
+                reversed_gl += 1;
+            }
+        }
+
+        for (item, warehouse) in &keys {
+            let events = load_events(tx.tx_mut(), company, item, warehouse).await?;
+            let replay = StockEngine
+                .recompute_valuation_chain(&events, &empty_state(), &ctx)
+                .map_err(|err| ServerError::Validation(err.to_string()))?;
+            let bin = replay
+                .final_state
+                .get(&(item.clone(), warehouse.clone()))
+                .cloned()
+                .unwrap_or_else(|| StockBin::new(item, warehouse));
+            apply_single_bin(tx.tx_mut(), company, item, warehouse, &bin).await?;
+        }
+
+        tx.commit().await?;
+        Ok(CancelOutcome {
+            voucher_type: voucher_type.to_owned(),
+            voucher_no: voucher_no.to_owned(),
+            cancelled_sle: plan.cancelled_sle_names.len(),
+            reversed_gl,
         })
     }
 }
@@ -329,6 +566,198 @@ async fn enqueue_repost(
     Ok(queued)
 }
 
+async fn load_sles_for_voucher(
+    conn: &mut PgConnection,
+    company: &str,
+    voucher_no: &str,
+) -> Result<Vec<StockLedgerEntry>, ServerError> {
+    let rows = sqlx::query(
+        "SELECT name, company, item_code, warehouse, posting_date, posting_time, \
+                (EXTRACT(EPOCH FROM creation) * 1000000)::bigint AS creation_us, voucher_type, \
+                voucher_no, voucher_detail_no, actual_qty, qty_after_transaction, incoming_rate, \
+                outgoing_rate, valuation_rate, stock_value, stock_value_difference, stock_queue, \
+                project, is_cancelled \
+         FROM doc_stock_ledger_entry \
+         WHERE company = $1 AND voucher_no = $2 AND is_cancelled = FALSE \
+         ORDER BY posting_date, posting_time, creation, name",
+    )
+    .bind(company)
+    .bind(voucher_no)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut entries = Vec::with_capacity(rows.len());
+    for row in rows {
+        let Some(posting_date) = row.try_get::<Option<NaiveDate>, _>("posting_date")? else {
+            continue;
+        };
+        let queue: Option<String> = row.try_get("stock_queue")?;
+        entries.push(StockLedgerEntry {
+            name: row.try_get("name")?,
+            company: row.try_get("company")?,
+            item_code: row.try_get("item_code")?,
+            warehouse: row.try_get("warehouse")?,
+            posting_date,
+            posting_time: row
+                .try_get::<Option<NaiveTime>, _>("posting_time")?
+                .unwrap_or_else(|| NaiveTime::from_hms_opt(0, 0, 0).unwrap()),
+            creation: row.try_get::<i64, _>("creation_us")?.max(0) as u64,
+            voucher_type: row
+                .try_get::<Option<String>, _>("voucher_type")?
+                .unwrap_or_default(),
+            voucher_no: row
+                .try_get::<Option<String>, _>("voucher_no")?
+                .unwrap_or_default(),
+            voucher_detail_no: row.try_get("voucher_detail_no")?,
+            purpose: None,
+            actual_qty: Quantity::new(row.try_get("actual_qty")?),
+            qty_after_transaction: Quantity::new(row.try_get("qty_after_transaction")?),
+            incoming_rate: Money::new(row.try_get("incoming_rate")?),
+            outgoing_rate: Money::new(row.try_get("outgoing_rate")?),
+            valuation_rate: Money::new(row.try_get("valuation_rate")?),
+            stock_value: Money::new(row.try_get("stock_value")?),
+            stock_value_difference: Money::new(row.try_get("stock_value_difference")?),
+            stock_queue: queue
+                .and_then(|text| serde_json::from_str::<Vec<StockQueueLayer>>(&text).ok())
+                .unwrap_or_default(),
+            cost_center: None,
+            project: row.try_get("project")?,
+            is_cancelled: row.try_get("is_cancelled")?,
+        });
+    }
+    Ok(entries)
+}
+
+async fn load_existing_gl(
+    conn: &mut PgConnection,
+    company: &str,
+    voucher_no: &str,
+) -> Result<Vec<ExistingGlEntry>, ServerError> {
+    let rows = sqlx::query(
+        "SELECT name, posting_date, transaction_date, fiscal_year, due_date, company, account, \
+                account_currency, against, party_type, party, voucher_type, voucher_no, \
+                voucher_subtype, voucher_detail_no, against_voucher_type, against_voucher, \
+                transaction_currency, transaction_exchange_rate, \
+                reporting_currency_exchange_rate, debit, credit, \
+                debit_in_account_currency, credit_in_account_currency, \
+                debit_in_transaction_currency, credit_in_transaction_currency, \
+                debit_in_reporting_currency, credit_in_reporting_currency, cost_center, project, \
+                finance_book, is_opening, is_advance, is_cancelled, remarks \
+         FROM doc_gl_entry \
+         WHERE company = $1 AND against_voucher = $2 AND is_cancelled = FALSE \
+         ORDER BY name",
+    )
+    .bind(company)
+    .bind(voucher_no)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut entries = Vec::with_capacity(rows.len());
+    for row in rows {
+        let Some(posting_date) = row.try_get::<Option<NaiveDate>, _>("posting_date")? else {
+            continue;
+        };
+        let id: String = row.try_get("name")?;
+        entries.push(ExistingGlEntry {
+            id,
+            entry: PlannedGlEntry {
+                posting_date,
+                transaction_date: row.try_get("transaction_date")?,
+                fiscal_year: row.try_get("fiscal_year")?,
+                due_date: row.try_get("due_date")?,
+                company: row.try_get("company")?,
+                account: row.try_get("account")?,
+                account_currency: row
+                    .try_get::<Option<String>, _>("account_currency")?
+                    .unwrap_or_else(|| "IDR".to_owned()),
+                against: row.try_get("against")?,
+                party_type: row.try_get("party_type")?,
+                party: row.try_get("party")?,
+                voucher_type: row
+                    .try_get::<Option<String>, _>("voucher_type")?
+                    .unwrap_or_default(),
+                voucher_no: row
+                    .try_get::<Option<String>, _>("voucher_no")?
+                    .unwrap_or_default(),
+                voucher_subtype: row.try_get("voucher_subtype")?,
+                voucher_detail_no: row.try_get("voucher_detail_no")?,
+                against_voucher_type: row.try_get("against_voucher_type")?,
+                against_voucher: row.try_get("against_voucher")?,
+                transaction_currency: row
+                    .try_get::<Option<String>, _>("transaction_currency")?
+                    .unwrap_or_else(|| "IDR".to_owned()),
+                transaction_exchange_rate: row.try_get("transaction_exchange_rate")?,
+                reporting_currency_exchange_rate: row
+                    .try_get("reporting_currency_exchange_rate")?,
+                debit: row.try_get("debit")?,
+                credit: row.try_get("credit")?,
+                debit_in_account_currency: row.try_get("debit_in_account_currency")?,
+                credit_in_account_currency: row.try_get("credit_in_account_currency")?,
+                debit_in_transaction_currency: row.try_get("debit_in_transaction_currency")?,
+                credit_in_transaction_currency: row.try_get("credit_in_transaction_currency")?,
+                debit_in_reporting_currency: row.try_get("debit_in_reporting_currency")?,
+                credit_in_reporting_currency: row.try_get("credit_in_reporting_currency")?,
+                cost_center: row.try_get("cost_center")?,
+                project: row.try_get("project")?,
+                finance_book: row.try_get("finance_book")?,
+                is_opening: yes_no(row.try_get::<Option<String>, _>("is_opening")?),
+                is_advance: yes_no(row.try_get::<Option<String>, _>("is_advance")?),
+                is_cancelled: row.try_get("is_cancelled")?,
+                remarks: row.try_get("remarks")?,
+            },
+        });
+    }
+    Ok(entries)
+}
+
+fn yes_no(value: Option<String>) -> YesNoFlag {
+    match value.as_deref() {
+        Some("Yes") => YesNoFlag::Yes,
+        _ => YesNoFlag::No,
+    }
+}
+
+async fn apply_single_bin(
+    conn: &mut PgConnection,
+    company: &str,
+    item_code: &str,
+    warehouse: &str,
+    bin: &StockBin,
+) -> Result<(), ServerError> {
+    let updated = sqlx::query(
+        "UPDATE doc_bin SET actual_qty = $1, valuation_rate = $2, stock_value = $3, \
+                modified = NOW() \
+         WHERE company = $4 AND item_code = $5 AND warehouse = $6",
+    )
+    .bind(bin.qty.as_decimal())
+    .bind(bin.valuation_rate.as_decimal())
+    .bind(bin.stock_value.as_decimal())
+    .bind(company)
+    .bind(item_code)
+    .bind(warehouse)
+    .execute(&mut *conn)
+    .await?;
+    if updated.rows_affected() == 0 {
+        let name: String = format!("BIN-{}-{item_code}-{warehouse}", company)
+            .chars()
+            .take(140)
+            .collect();
+        sqlx::query(
+            "INSERT INTO doc_bin \
+                (name, company, item_code, warehouse, actual_qty, valuation_rate, stock_value) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(name)
+        .bind(company)
+        .bind(item_code)
+        .bind(warehouse)
+        .bind(bin.qty.as_decimal())
+        .bind(bin.valuation_rate.as_decimal())
+        .bind(bin.stock_value.as_decimal())
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
 /// `POST /api/v1/stock/vouchers/submit` body.
 #[derive(Debug, Clone, Deserialize)]
 pub struct SubmitStockRequest {
@@ -336,9 +765,63 @@ pub struct SubmitStockRequest {
     pub voucher: StockVoucherInput,
 }
 
-/// Router for interactive stock submit.
+/// Router for interactive stock lifecycle (typed + generic document paths).
 pub fn router() -> axum::Router<AppState> {
-    axum::Router::new().route("/api/v1/stock/vouchers/submit", post(submit_stock))
+    axum::Router::new()
+        .route("/api/v1/stock/vouchers/submit", post(submit_stock))
+        .route("/api/v1/docs/{slug}/{name}/submit", post(submit_document))
+        .route("/api/v1/docs/{slug}/{name}/cancel", post(cancel_document))
+}
+
+/// `POST /api/v1/docs/{slug}/{name}/cancel` body.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CancelStockRequest {
+    pub company: String,
+}
+
+async fn ensure_policy(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    slug: &str,
+    action: PermissionAction,
+) -> Result<(), ServerError> {
+    let parsed =
+        DoctypeSlug::parse(slug).map_err(|err| ServerError::Validation(err.to_string()))?;
+    let spec = state
+        .registry
+        .get(parsed.as_str())
+        .ok_or_else(|| ServerError::NotFound(format!("DocType '{slug}' tidak ditemukan")))?;
+    authz::authorize_doctype_action(state, principal, spec, action).await?;
+    Ok(())
+}
+
+async fn submit_document(
+    State(state): State<AppState>,
+    Path((slug, name)): Path<(String, String)>,
+    ApiV1Principal(principal): ApiV1Principal,
+    Json(payload): Json<StockDocPayload>,
+) -> Result<Json<Value>, ServerError> {
+    ensure_policy(&state, &principal, &slug, PermissionAction::Submit).await?;
+    let voucher = map_stock_payload(&slug, &name, &payload)?;
+    let engine = DocumentLifecycleEngine::new(state.pool.clone());
+    let outcome = engine
+        .submit_stock(&principal, &payload.company, &voucher)
+        .await?;
+    Ok(Json(json!(outcome)))
+}
+
+async fn cancel_document(
+    State(state): State<AppState>,
+    Path((slug, name)): Path<(String, String)>,
+    ApiV1Principal(principal): ApiV1Principal,
+    Json(body): Json<CancelStockRequest>,
+) -> Result<Json<Value>, ServerError> {
+    ensure_policy(&state, &principal, &slug, PermissionAction::Cancel).await?;
+    let engine = DocumentLifecycleEngine::new(state.pool.clone());
+    let outcome = engine
+        .cancel_stock(&principal, &body.company, &slug, &name)
+        .await?;
+    Ok(Json(json!(outcome)))
 }
 
 async fn submit_stock(
