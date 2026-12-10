@@ -21,11 +21,11 @@ mod tests;
 
 pub use error::StockError;
 pub use types::{
-    DeliveryNoteVoucher, LandedCostLine, LandedCostVoucher, SecondaryItemType, StockBin,
-    StockCancelPlan, StockContext, StockEntryVoucher, StockEvent, StockGlConfig, StockKey,
-    StockLedgerEntry, StockLockKey, StockMovementLine, StockPostingPlan, StockQueueLayer,
-    StockReconciliationLine, StockReconciliationVoucher, StockRepostPlan, StockState,
-    StockVoucherInput, ValuationChainResult,
+    DeliveryNoteVoucher, LandedCostLine, LandedCostVoucher, PurchaseReceiptVoucher,
+    SecondaryItemType, StockBin, StockCancelPlan, StockContext, StockEntryVoucher, StockEvent,
+    StockGlConfig, StockKey, StockLedgerEntry, StockLockKey, StockMovementLine, StockPostingPlan,
+    StockQueueLayer, StockReconciliationLine, StockReconciliationVoucher, StockRepostPlan,
+    StockState, StockVoucherInput, ValuationChainResult,
 };
 pub use valuation::{apply_delta, apply_value_adjustment, empty_state, recompute_valuation_chain};
 

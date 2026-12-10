@@ -142,19 +142,17 @@ fn gl_effect(entry: &StockLedgerEntry, ctx: &StockContext) -> Option<(String, St
                 )
             })
         }
-        Some(StockEntryPurpose::Manufacture) => Some(if qty.is_sign_negative() {
-            (
-                cfg.wip_account.clone(),
-                cfg.inventory_account.clone(),
-                amount,
-            )
-        } else {
-            (
-                cfg.inventory_account.clone(),
-                cfg.wip_account.clone(),
-                amount,
-            )
-        }),
+        Some(StockEntryPurpose::Manufacture) => {
+            // Consumption lines move value out of WIP internally; the offsetting WIP debit is
+            // posted by the manufacturing absorption journal. Only the output increases inventory.
+            qty.is_sign_positive().then(|| {
+                (
+                    cfg.inventory_account.clone(),
+                    cfg.wip_account.clone(),
+                    amount,
+                )
+            })
+        }
         _ => {
             if qty.is_sign_positive() {
                 Some((
