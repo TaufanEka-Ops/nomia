@@ -602,6 +602,8 @@ name = "countimo-manufacturing"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "countimo-ledger",
+ "countimo-stock",
  "countimo-types",
  "proptest",
  "rust_decimal",

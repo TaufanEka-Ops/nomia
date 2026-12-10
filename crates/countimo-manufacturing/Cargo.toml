@@ -7,6 +7,8 @@ publish.workspace = true
 
 [dependencies]
 chrono = { workspace = true }
+countimo-ledger = { path = "../countimo-ledger" }
+countimo-stock = { path = "../countimo-stock" }
 countimo-types = { path = "../countimo-types" }
 rust_decimal = { workspace = true }
 serde = { workspace = true }
