@@ -1,6 +1,7 @@
 //! PG16 integration: interactive stock lifecycle + concurrent anti-oversell (TC-STK-02).
 
 use chrono::NaiveDate;
+use countimo_agent_core::DomainProvider;
 use countimo_metadata::MetadataRegistry;
 use countimo_server::lifecycle::{
     DocumentLifecycleEngine, amend_stored_document, cancel_stored_document, map_stock_payload,
@@ -487,4 +488,23 @@ async fn mapper_copies_sales_order_into_draft_delivery_note() {
             .await
             .unwrap();
     assert_eq!(target_items, 1);
+
+    let provider = countimo_server::domain_provider::ServerDomainProvider::new(
+        registry_for(&pool),
+        pool.clone(),
+    );
+    let acted = provider
+        .call_domain_action(
+            &principal,
+            "make_delivery_note_from_sales_order",
+            serde_json::json!({ "company": company, "source_name": source }),
+        )
+        .await
+        .unwrap();
+    assert!(acted["target_name"].is_string());
+}
+
+fn registry_for(_pool: &PgPool) -> Arc<MetadataRegistry> {
+    let specs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs");
+    Arc::new(MetadataRegistry::load_from_dir(&specs).unwrap())
 }

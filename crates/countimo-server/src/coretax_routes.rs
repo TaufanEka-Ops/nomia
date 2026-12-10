@@ -3,10 +3,12 @@
 use axum::Json;
 use axum::extract::State;
 use axum::routing::{get, post};
+use countimo_coretax::{CoreTaxBatch, CoreTaxEngine, CoreTaxSchemaVersion};
 use countimo_rbac::AuthorizedTx;
 use countimo_types::AuthPrincipal;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::AppState;
 use crate::ServerError;
@@ -40,6 +42,8 @@ pub fn router() -> axum::Router<AppState> {
         .route("/api/v1/coretax/nsfp/import", post(import_numbers))
         .route("/api/v1/coretax/nsfp/allocate", post(allocate_numbers))
         .route("/api/v1/coretax/nsfp/status", get(status))
+        .route("/api/v1/coretax/batches/validate", post(validate_batch))
+        .route("/api/v1/coretax/batches/export-xml", post(export_batch))
 }
 
 /// Imports NSFP numbers into the company pool (`status = 'Available'`).
@@ -179,4 +183,40 @@ async fn status(
     axum::extract::Query(query): axum::extract::Query<NsfpStatusQuery>,
 ) -> Result<Json<Value>, ServerError> {
     Ok(Json(nsfp_status(&state, &principal, &query.company).await?))
+}
+
+/// Validates a CoreTax batch and returns its summary.
+pub fn validate_batch_payload(batch: &CoreTaxBatch) -> Result<serde_json::Value, String> {
+    let summary = CoreTaxEngine
+        .validate_batch(batch)
+        .map_err(|err| err.to_string())?;
+    serde_json::to_value(summary).map_err(|err| err.to_string())
+}
+
+/// Validates then exports a CoreTax batch as `<TaxInvoiceBulk>` XML V1 with SHA-256.
+pub fn export_batch_payload(batch: &CoreTaxBatch) -> Result<serde_json::Value, String> {
+    let output = CoreTaxEngine
+        .export_xml(batch, CoreTaxSchemaVersion::V1)
+        .map_err(|err| err.to_string())?;
+    let sha256 = format!("{:x}", Sha256::digest(output.xml.as_bytes()));
+    Ok(json!({
+        "schema_version": output.schema_version,
+        "invoice_count": output.invoice_count,
+        "total_tax_base": output.total_tax_base,
+        "total_vat": output.total_vat,
+        "sha256": sha256,
+        "xml": output.xml,
+    }))
+}
+
+async fn validate_batch(Json(batch): Json<CoreTaxBatch>) -> Result<Json<Value>, ServerError> {
+    validate_batch_payload(&batch)
+        .map(Json)
+        .map_err(ServerError::Validation)
+}
+
+async fn export_batch(Json(batch): Json<CoreTaxBatch>) -> Result<Json<Value>, ServerError> {
+    export_batch_payload(&batch)
+        .map(Json)
+        .map_err(ServerError::Validation)
 }

@@ -10,6 +10,7 @@ axum = { workspace = true }
 chrono = { workspace = true }
 base64 = { workspace = true }
 countimo-agent-core = { path = "../countimo-agent-core" }
+countimo-coretax = { path = "../countimo-coretax" }
 countimo-ledger = { path = "../countimo-ledger" }
 countimo-metadata = { path = "../countimo-metadata" }
 countimo-print = { path = "../countimo-print" }

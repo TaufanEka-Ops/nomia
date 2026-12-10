@@ -2481,7 +2481,10 @@ mod tests {
     async fn server_domain_provider_returns_structured_metadata_and_glossary_matches() {
         let specs_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs");
         let registry = Arc::new(MetadataRegistry::load_from_dir(&specs_dir).unwrap());
-        let provider = ServerDomainProvider::new(registry);
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev")
+            .expect("lazy pool");
+        let provider = ServerDomainProvider::new(registry, pool);
         let principal = test_principal(UserTier::Tier2Head, AiMode::FullWithConfirmation);
 
         let actions = provider

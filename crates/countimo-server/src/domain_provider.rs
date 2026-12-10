@@ -3,6 +3,11 @@ use std::sync::Arc;
 use countimo_agent_core::{BoxFuture, DomainProvider, StubDomainProvider};
 use countimo_metadata::MetadataRegistry;
 use countimo_types::{AuthPrincipal, CountimoError};
+use sqlx::PgPool;
+
+use crate::AppState;
+use crate::mappers_routes::{self, MapperRequest};
+use crate::reports_routes::{self, RunReportRequest};
 use serde_json::{Value, json};
 
 /// Sub-Milestone 1C slot: Server-side `DomainProvider` adapter wiring for Phase 2/3 Flow Tools.
@@ -14,16 +19,20 @@ pub fn default_domain_provider() -> StubDomainProvider {
 /// over `MetadataRegistry` for the 5 Phase 2/3 domain Flow Tools.
 pub struct ServerDomainProvider {
     registry: Arc<MetadataRegistry>,
+    pool: PgPool,
 }
 
 impl ServerDomainProvider {
-    pub fn new(registry: Arc<MetadataRegistry>) -> Self {
-        Self { registry }
+    pub fn new(registry: Arc<MetadataRegistry>, pool: PgPool) -> Self {
+        Self { registry, pool }
     }
 }
 
-pub fn server_domain_provider(registry: Arc<MetadataRegistry>) -> Arc<dyn DomainProvider> {
-    Arc::new(ServerDomainProvider::new(registry))
+pub fn server_domain_provider(
+    registry: Arc<MetadataRegistry>,
+    pool: PgPool,
+) -> Arc<dyn DomainProvider> {
+    Arc::new(ServerDomainProvider::new(registry, pool))
 }
 
 const PHASE2_DOMAIN_ACTIONS: &[(&str, &str, &str, &str)] = &[
@@ -62,14 +71,36 @@ const PHASE2_DOMAIN_ACTIONS: &[(&str, &str, &str, &str)] = &[
 impl DomainProvider for ServerDomainProvider {
     fn call_domain_action<'a>(
         &'a self,
-        _principal: &'a AuthPrincipal,
+        principal: &'a AuthPrincipal,
         method: &'a str,
-        _args: Value,
+        args: Value,
     ) -> BoxFuture<'a, Value> {
         Box::pin(async move {
-            Err(CountimoError::ValidationFailed(format!(
-                "aksi domain '{method}' dijadwalkan aktif penuh pada Fase 2/3 (DomainProvider seam)"
-            )))
+            if method == "export_coretax_xml_batch" {
+                return Err(CountimoError::ValidationFailed(
+                    "export CoreTax adalah final action; wajib konfirmasi penuh".to_owned(),
+                ));
+            }
+            let company = args
+                .get("company")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .or_else(|| principal.allowed_companies.first().cloned())
+                .ok_or_else(|| CountimoError::ValidationFailed("company wajib diisi".to_owned()))?;
+            let source_name = args
+                .get("source_name")
+                .and_then(Value::as_str)
+                .ok_or_else(|| {
+                    CountimoError::ValidationFailed("source_name wajib diisi".to_owned())
+                })?;
+            let body = MapperRequest {
+                company,
+                source_name: source_name.to_owned(),
+            };
+            let state = AppState::new(self.pool.clone(), self.registry.clone());
+            mappers_routes::map_document(&state, principal, method, &body)
+                .await
+                .map_err(|err| CountimoError::ValidationFailed(err.to_string()))
         })
     }
 
@@ -149,15 +180,48 @@ impl DomainProvider for ServerDomainProvider {
 
     fn run_domain_report<'a>(
         &'a self,
-        _principal: &'a AuthPrincipal,
+        principal: &'a AuthPrincipal,
         report_name: &'a str,
-        _filters: Value,
+        filters: Value,
         _limit: usize,
     ) -> BoxFuture<'a, Value> {
         Box::pin(async move {
-            Err(CountimoError::ValidationFailed(format!(
-                "laporan '{report_name}' dijadwalkan aktif penuh pada Fase 2/3 (DomainProvider seam)"
-            )))
+            let company = filters
+                .get("company")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .or_else(|| principal.allowed_companies.first().cloned())
+                .ok_or_else(|| CountimoError::ValidationFailed("company wajib diisi".to_owned()))?;
+            let date = |key: &str| {
+                filters
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .and_then(|raw| chrono::NaiveDate::parse_from_str(raw, "%Y-%m-%d").ok())
+            };
+            let request = RunReportRequest {
+                company,
+                from_date: date("from_date"),
+                to_date: date("to_date"),
+            };
+            let state = AppState::new(self.pool.clone(), self.registry.clone());
+            let result = match report_name {
+                "trial_balance" => reports_routes::trial_balance(&state, principal, &request).await,
+                "general_ledger" => {
+                    reports_routes::general_ledger(&state, principal, &request).await
+                }
+                "profit_and_loss" => {
+                    reports_routes::profit_and_loss(&state, principal, &request).await
+                }
+                "balance_sheet" => reports_routes::balance_sheet(&state, principal, &request).await,
+                "cash_flow" => reports_routes::cash_flow(&state, principal, &request).await,
+                "accounts_aging" => {
+                    reports_routes::accounts_aging(&state, principal, &request).await
+                }
+                other => Err(crate::ServerError::Validation(format!(
+                    "laporan '{other}' tidak dikenal"
+                ))),
+            };
+            result.map_err(|err| CountimoError::ValidationFailed(err.to_string()))
         })
     }
 

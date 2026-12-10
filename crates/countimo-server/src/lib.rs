@@ -65,10 +65,10 @@ impl AppState {
             key_hex.as_deref(),
         ));
         Self {
-            pool,
+            pool: pool.clone(),
             registry: Arc::clone(&registry),
             session_gate,
-            domain_provider: domain_provider::server_domain_provider(registry),
+            domain_provider: domain_provider::server_domain_provider(registry, pool.clone()),
             auth_store,
             auth_service,
             backup_manager: Arc::new(backup::BackupManager::auto_detect()),

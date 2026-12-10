@@ -680,6 +680,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "countimo-agent-core",
+ "countimo-coretax",
  "countimo-ledger",
  "countimo-metadata",
  "countimo-print",

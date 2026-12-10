@@ -217,3 +217,71 @@ async fn seeder_reports_and_nsfp_concurrency_work() {
     assert_eq!(status["available"].as_i64(), Some(0));
     assert_eq!(status["used"].as_i64(), Some(1));
 }
+
+#[test]
+fn coretax_batch_validates_and_exports_xml_v1() {
+    use countimo_coretax::{
+        BuyerDocumentType, CoreTaxBatch, CoreTaxBatchInvoice, CoreTaxBatchLine, GoodsServiceOpt,
+        TaxInvoiceOpt,
+    };
+    use countimo_types::TaxTransactionCode;
+    let line = CoreTaxBatchLine {
+        opt: GoodsServiceOpt::Goods,
+        code: "000000".to_owned(),
+        name: "Produk Contoh".to_owned(),
+        unit_code: "UM.0018".to_owned(),
+        price: Decimal::from(1_000_000),
+        qty: Decimal::ONE,
+        total_discount: Decimal::ZERO,
+        tax_base: Decimal::from(1_000_000),
+        other_tax_base: Decimal::new(91_666_667, 2),
+        vat_rate: Decimal::from(12),
+        vat: Decimal::new(11_000_000, 2),
+        stlg_rate: Decimal::ZERO,
+        stlg: Decimal::ZERO,
+    };
+    let batch = CoreTaxBatch {
+        batch_id: "TAX-EXP-TEST".to_owned(),
+        company: "PT Countimo Indonesia".to_owned(),
+        seller_tin: "0123456789012345".to_owned(),
+        invoices: vec![CoreTaxBatchInvoice {
+            invoice_id: "SINV-TEST".to_owned(),
+            tax_invoice_number: Some("0400260000000001".to_owned()),
+            tax_invoice_date: chrono::NaiveDate::from_ymd_opt(2026, 12, 8).unwrap(),
+            tax_invoice_opt: TaxInvoiceOpt::Normal,
+            is_replacement: false,
+            transaction_code: TaxTransactionCode::Code04,
+            add_info: None,
+            custom_doc: None,
+            custom_doc_month_year: None,
+            ref_desc: Some("SINV-TEST".to_owned()),
+            facility_stamp: None,
+            seller_idtku: "0123456789012345000000".to_owned(),
+            buyer_tin: "9876543210987654".to_owned(),
+            buyer_document: BuyerDocumentType::Tin,
+            buyer_country: "IDN".to_owned(),
+            buyer_document_number: None,
+            buyer_name: "PT Pelanggan Nusantara".to_owned(),
+            buyer_address: "Jl. Jenderal Sudirman Kav. 1".to_owned(),
+            buyer_email: Some("pajak@pelanggan.co.id".to_owned()),
+            buyer_idtku: Some("9876543210987654000000".to_owned()),
+            coretax_status: None,
+            active_exporter_batch: None,
+            lines: vec![line],
+            total_tax_base: Decimal::from(1_000_000),
+            total_other_tax_base: Decimal::new(91_666_667, 2),
+            total_vat_amount: Decimal::new(11_000_000, 2),
+            total_stlg_amount: Decimal::ZERO,
+        }],
+    };
+    let summary = countimo_server::coretax_routes::validate_batch_payload(&batch).unwrap();
+    assert_eq!(summary["invoice_count"], 1);
+    let exported = countimo_server::coretax_routes::export_batch_payload(&batch).unwrap();
+    assert!(
+        exported["xml"]
+            .as_str()
+            .unwrap()
+            .contains("<TaxInvoiceBulk")
+    );
+    assert_eq!(exported["sha256"].as_str().unwrap().len(), 64);
+}
