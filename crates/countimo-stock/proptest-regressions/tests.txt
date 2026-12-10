@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 5255d74695ef9da8d5a36124b3b0ac984a3649d3f31bd86a7a80500c28f7bfed # shrinks to use_fifo = false, receipts = [(69, 71), (60, 92)], outbound = [10, 70, 49]

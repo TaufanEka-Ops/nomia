@@ -698,6 +698,7 @@ name = "countimo-stock"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "countimo-ledger",
  "countimo-types",
  "proptest",
  "rust_decimal",
