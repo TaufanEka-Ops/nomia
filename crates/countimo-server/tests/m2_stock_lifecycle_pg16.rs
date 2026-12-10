@@ -1,14 +1,18 @@
 //! PG16 integration: interactive stock lifecycle + concurrent anti-oversell (TC-STK-02).
 
 use chrono::NaiveDate;
-use countimo_server::lifecycle::{DocumentLifecycleEngine, map_stock_payload};
+use countimo_metadata::MetadataRegistry;
+use countimo_server::lifecycle::{
+    DocumentLifecycleEngine, cancel_stored_document, map_stock_payload, submit_stored_document,
+};
 use countimo_stock::{
     DeliveryNoteVoucher, PurchaseReceiptVoucher, StockMovementLine, StockVoucherInput,
 };
 use countimo_types::{AiAccountPolicy, AuthPrincipal, Money, UserTier};
 use rust_decimal::Decimal;
-use sqlx::PgPool;
-use sqlx::postgres::PgPoolOptions;
+use sqlx::{PgPool, postgres::PgPoolOptions};
+use std::path::Path;
+use std::sync::Arc;
 
 async fn setup_pool() -> PgPool {
     let db_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
@@ -238,6 +242,118 @@ async fn concurrent_deliveries_never_oversell() {
     .await
     .unwrap();
     assert_eq!(net_gl.0, net_gl.1, "jurnal pembalik harus seimbang");
+}
+
+#[tokio::test]
+async fn stored_document_submit_and_cancel_transition_docstatus() {
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company = format!("PT Doc {suffix}");
+    let item = format!("DOC-ITEM-{suffix}");
+    let warehouse = format!("DOC-WH-{suffix}");
+    let suffix_str = suffix.to_string();
+    seed_company_and_accounts(&pool, &company, &suffix_str).await;
+
+    let principal = AuthPrincipal {
+        auth_account_id: format!("acc-doc-{suffix}"),
+        user_id: format!("doc-{suffix}@example.id"),
+        username: "doc-tester".to_owned(),
+        tier: UserTier::Tier0AdminServer,
+        device_id: format!("dev-doc-{suffix}"),
+        session_id: format!("sess-doc-{suffix}"),
+        roles: vec!["System Manager".to_owned()],
+        module_profile: None,
+        allowed_companies: vec![company.clone()],
+        ai_policy: AiAccountPolicy::default(),
+    };
+    let engine = DocumentLifecycleEngine::new(pool.clone());
+    engine
+        .submit_stock(
+            &principal,
+            &company,
+            &receipt(&format!("PR-DOC-{suffix}"), &item, &warehouse, 6),
+        )
+        .await
+        .unwrap();
+
+    let doc_name = format!("DN-DOC-{suffix}");
+    sqlx::query(
+        "INSERT INTO doc_delivery_note (name, company, posting_date, docstatus, set_warehouse) \
+         VALUES ($1, $2, '2026-02-02'::date, 0, $3)",
+    )
+    .bind(&doc_name)
+    .bind(&company)
+    .bind(&warehouse)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO doc_delivery_note_item \
+            (name, parent, parenttype, parentfield, idx, item_code, qty, rate, warehouse) \
+         VALUES ($1, $2, 'Delivery Note', 'items', 1, $3, 2, 100, $4)",
+    )
+    .bind(format!("DNI-{suffix}"))
+    .bind(&doc_name)
+    .bind(&item)
+    .bind(&warehouse)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let specs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs");
+    let registry = Arc::new(MetadataRegistry::load_from_dir(&specs).unwrap());
+    let state = countimo_server::AppState::new(pool.clone(), registry);
+
+    let outcome = submit_stored_document(&state, &principal, "delivery_note", &doc_name)
+        .await
+        .unwrap();
+    assert_eq!(outcome.stock_ledger_entries, 1);
+    let status: i16 = sqlx::query_scalar("SELECT docstatus FROM doc_delivery_note WHERE name = $1")
+        .bind(&doc_name)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(status, 1);
+    let qty: Decimal = sqlx::query_scalar(
+        "SELECT actual_qty FROM doc_bin WHERE company = $1 AND item_code = $2 AND warehouse = $3",
+    )
+    .bind(&company)
+    .bind(&item)
+    .bind(&warehouse)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(qty, Decimal::from(4));
+
+    let duplicate = submit_stored_document(&state, &principal, "delivery_note", &doc_name).await;
+    assert!(matches!(
+        duplicate.unwrap_err(),
+        countimo_server::ServerError::Conflict(_)
+    ));
+
+    let cancelled = cancel_stored_document(&state, &principal, "delivery_note", &doc_name)
+        .await
+        .unwrap();
+    assert_eq!(cancelled.cancelled_sle, 1);
+    let status: i16 = sqlx::query_scalar("SELECT docstatus FROM doc_delivery_note WHERE name = $1")
+        .bind(&doc_name)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(status, 2);
+    let qty: Decimal = sqlx::query_scalar(
+        "SELECT actual_qty FROM doc_bin WHERE company = $1 AND item_code = $2 AND warehouse = $3",
+    )
+    .bind(&company)
+    .bind(&item)
+    .bind(&warehouse)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(qty, Decimal::from(6));
 }
 
 #[test]

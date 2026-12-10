@@ -168,6 +168,198 @@ fn voucher_type_for_slug(slug: &str) -> Result<&'static str, ServerError> {
     }
 }
 
+/// Loaded stored document + its current `docstatus`.
+#[derive(Debug, Clone)]
+pub struct StoredStockDoc {
+    pub payload: StockDocPayload,
+    pub docstatus: i16,
+}
+
+fn stock_tables_for_slug(slug: &str) -> Result<(&'static str, &'static str), ServerError> {
+    match slug {
+        "delivery_note" => Ok(("doc_delivery_note", "doc_delivery_note_item")),
+        "purchase_receipt" => Ok(("doc_purchase_receipt", "doc_purchase_receipt_item")),
+        "stock_entry" => Ok(("doc_stock_entry", "doc_stock_entry_detail")),
+        other => Err(ServerError::Validation(format!(
+            "slug '{other}' bukan dokumen stok"
+        ))),
+    }
+}
+
+/// Reads a stored stock document and its `items` child rows into the mapper payload shape.
+pub async fn load_stored_document(
+    conn: &mut PgConnection,
+    slug: &str,
+    name: &str,
+) -> Result<StoredStockDoc, ServerError> {
+    let (parent_table, child_table) = stock_tables_for_slug(slug)?;
+    let parent_sql = if slug == "stock_entry" {
+        format!(
+            "SELECT company, posting_date, set_warehouse, docstatus, purpose \
+             FROM \"{parent_table}\" WHERE name = $1"
+        )
+    } else {
+        format!(
+            "SELECT company, posting_date, set_warehouse, docstatus \
+             FROM \"{parent_table}\" WHERE name = $1"
+        )
+    };
+    let parent = sqlx::query(&parent_sql)
+        .bind(name)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or_else(|| ServerError::NotFound(format!("dokumen '{name}' tidak ditemukan")))?;
+    let company: Option<String> = parent.try_get("company")?;
+    let company = company.ok_or_else(|| {
+        ServerError::Validation(format!("dokumen '{name}' tidak memiliki company"))
+    })?;
+    let posting_date: Option<NaiveDate> = parent.try_get("posting_date")?;
+    let set_warehouse: Option<String> = parent.try_get("set_warehouse")?;
+    let purpose: Option<String> = if slug == "stock_entry" {
+        parent.try_get("purpose")?
+    } else {
+        None
+    };
+
+    let child_sql = match slug {
+        "delivery_note" => format!(
+            "SELECT item_code, qty, rate, warehouse, target_warehouse FROM \"{child_table}\" \
+             WHERE parent = $1 AND parentfield = 'items' ORDER BY idx, name"
+        ),
+        "purchase_receipt" => format!(
+            "SELECT item_code, qty, rate, warehouse FROM \"{child_table}\" \
+             WHERE parent = $1 AND parentfield = 'items' ORDER BY idx, name"
+        ),
+        _ => format!(
+            "SELECT item_code, qty, basic_rate AS rate, s_warehouse, t_warehouse, \
+                    is_finished_item FROM \"{child_table}\" \
+             WHERE parent = $1 AND parentfield = 'items' ORDER BY idx, name"
+        ),
+    };
+    let rows = sqlx::query(&child_sql)
+        .bind(name)
+        .fetch_all(&mut *conn)
+        .await?;
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        let item_code: Option<String> = row.try_get("item_code")?;
+        let item_code = item_code.unwrap_or_default();
+        let (warehouse, source, target, finished) = match slug {
+            "delivery_note" => (
+                row.try_get::<Option<String>, _>("warehouse")?,
+                row.try_get::<Option<String>, _>("warehouse")?,
+                row.try_get::<Option<String>, _>("target_warehouse")?,
+                false,
+            ),
+            "purchase_receipt" => (
+                row.try_get::<Option<String>, _>("warehouse")?,
+                None,
+                row.try_get::<Option<String>, _>("warehouse")?,
+                false,
+            ),
+            _ => (
+                None,
+                row.try_get::<Option<String>, _>("s_warehouse")?,
+                row.try_get::<Option<String>, _>("t_warehouse")?,
+                row.try_get("is_finished_item")?,
+            ),
+        };
+        items.push(StockDocItem {
+            item_code,
+            qty: row.try_get("qty")?,
+            rate: Some(row.try_get("rate")?),
+            warehouse,
+            s_warehouse: source,
+            t_warehouse: target,
+            is_finished_item: Some(finished),
+        });
+    }
+
+    Ok(StoredStockDoc {
+        payload: StockDocPayload {
+            company,
+            posting_date,
+            posting_time: None,
+            purpose,
+            stock_entry_type: None,
+            set_warehouse,
+            items,
+        },
+        docstatus: parent.try_get("docstatus")?,
+    })
+}
+
+async fn set_docstatus(
+    pool: &PgPool,
+    principal: &AuthPrincipal,
+    slug: &str,
+    name: &str,
+    docstatus: i16,
+) -> Result<(), ServerError> {
+    let (parent_table, _) = stock_tables_for_slug(slug)?;
+    let mut tx = AuthorizedTx::begin(pool, principal).await?;
+    sqlx::query(&format!(
+        "UPDATE \"{parent_table}\" SET docstatus = $2, modified = NOW() WHERE name = $1"
+    ))
+    .bind(name)
+    .bind(docstatus)
+    .execute(&mut **tx.tx_mut())
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Submits a stored document: load rows -> engine post -> `docstatus = 1`.
+pub async fn submit_stored_document(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    slug: &str,
+    name: &str,
+) -> Result<SubmitOutcome, ServerError> {
+    ensure_policy(state, principal, slug, PermissionAction::Submit).await?;
+    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    let doc = load_stored_document(tx.tx_mut(), slug, name).await?;
+    tx.commit().await?;
+    if doc.docstatus != 0 {
+        return Err(ServerError::Conflict(format!(
+            "dokumen '{name}' berstatus {} (harus draft)",
+            doc.docstatus
+        )));
+    }
+    let voucher = map_stock_payload(slug, name, &doc.payload)?;
+    let engine = DocumentLifecycleEngine::new(state.pool.clone());
+    let outcome = engine
+        .submit_stock(principal, &doc.payload.company, &voucher)
+        .await?;
+    set_docstatus(&state.pool, principal, slug, name, 1).await?;
+    Ok(outcome)
+}
+
+/// Cancels a submitted document: engine dual-mark -> `docstatus = 2`.
+pub async fn cancel_stored_document(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    slug: &str,
+    name: &str,
+) -> Result<CancelOutcome, ServerError> {
+    ensure_policy(state, principal, slug, PermissionAction::Cancel).await?;
+    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    let doc = load_stored_document(tx.tx_mut(), slug, name).await?;
+    tx.commit().await?;
+    if doc.docstatus != 1 {
+        return Err(ServerError::Conflict(format!(
+            "dokumen '{name}' berstatus {} (harus submitted)",
+            doc.docstatus
+        )));
+    }
+    let engine = DocumentLifecycleEngine::new(state.pool.clone());
+    let outcome = engine
+        .cancel_stock(principal, &doc.payload.company, slug, name)
+        .await?;
+    set_docstatus(&state.pool, principal, slug, name, 2).await?;
+    Ok(outcome)
+}
+
 /// Interactive document lifecycle engine for typed stock vouchers.
 #[derive(Debug, Clone)]
 pub struct DocumentLifecycleEngine {
@@ -773,12 +965,6 @@ pub fn router() -> axum::Router<AppState> {
         .route("/api/v1/docs/{slug}/{name}/cancel", post(cancel_document))
 }
 
-/// `POST /api/v1/docs/{slug}/{name}/cancel` body.
-#[derive(Debug, Clone, Deserialize)]
-pub struct CancelStockRequest {
-    pub company: String,
-}
-
 async fn ensure_policy(
     state: &AppState,
     principal: &AuthPrincipal,
@@ -795,32 +981,23 @@ async fn ensure_policy(
     Ok(())
 }
 
+/// `POST /api/v1/docs/{slug}/{name}/submit` — reads stored rows, posts, sets `docstatus=1`.
 async fn submit_document(
     State(state): State<AppState>,
     Path((slug, name)): Path<(String, String)>,
     ApiV1Principal(principal): ApiV1Principal,
-    Json(payload): Json<StockDocPayload>,
 ) -> Result<Json<Value>, ServerError> {
-    ensure_policy(&state, &principal, &slug, PermissionAction::Submit).await?;
-    let voucher = map_stock_payload(&slug, &name, &payload)?;
-    let engine = DocumentLifecycleEngine::new(state.pool.clone());
-    let outcome = engine
-        .submit_stock(&principal, &payload.company, &voucher)
-        .await?;
+    let outcome = submit_stored_document(&state, &principal, &slug, &name).await?;
     Ok(Json(json!(outcome)))
 }
 
+/// `POST /api/v1/docs/{slug}/{name}/cancel` — dual-mark postings and sets `docstatus=2`.
 async fn cancel_document(
     State(state): State<AppState>,
     Path((slug, name)): Path<(String, String)>,
     ApiV1Principal(principal): ApiV1Principal,
-    Json(body): Json<CancelStockRequest>,
 ) -> Result<Json<Value>, ServerError> {
-    ensure_policy(&state, &principal, &slug, PermissionAction::Cancel).await?;
-    let engine = DocumentLifecycleEngine::new(state.pool.clone());
-    let outcome = engine
-        .cancel_stock(&principal, &body.company, &slug, &name)
-        .await?;
+    let outcome = cancel_stored_document(&state, &principal, &slug, &name).await?;
     Ok(Json(json!(outcome)))
 }
 
