@@ -332,7 +332,7 @@ fn yes_no(value: Option<String>) -> YesNoFlag {
     }
 }
 
-async fn insert_gl_entry(
+pub(crate) async fn insert_gl_entry(
     conn: &mut PgConnection,
     queue_name: &str,
     index: usize,
@@ -396,7 +396,7 @@ async fn insert_gl_entry(
     Ok(())
 }
 
-async fn load_stock_context(
+pub(crate) async fn load_stock_context(
     conn: &mut PgConnection,
     company: &str,
 ) -> Result<StockContext, ServerError> {
