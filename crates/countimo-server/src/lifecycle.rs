@@ -965,7 +965,7 @@ pub fn router() -> axum::Router<AppState> {
         .route("/api/v1/docs/{slug}/{name}/cancel", post(cancel_document))
 }
 
-async fn ensure_policy(
+pub(crate) async fn ensure_policy(
     state: &AppState,
     principal: &AuthPrincipal,
     slug: &str,

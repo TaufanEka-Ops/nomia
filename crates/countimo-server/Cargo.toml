@@ -8,12 +8,15 @@ publish.workspace = true
 [dependencies]
 axum = { workspace = true }
 chrono = { workspace = true }
+base64 = { workspace = true }
 countimo-agent-core = { path = "../countimo-agent-core" }
 countimo-ledger = { path = "../countimo-ledger" }
 countimo-metadata = { path = "../countimo-metadata" }
+countimo-print = { path = "../countimo-print" }
 countimo-rbac = { path = "../countimo-rbac" }
 countimo-stock = { path = "../countimo-stock" }
 countimo-types = { path = "../countimo-types" }
+sha2 = { workspace = true }
 reqwest = { workspace = true }
 rust_decimal = { workspace = true }
 serde = { workspace = true }

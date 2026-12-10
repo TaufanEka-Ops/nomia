@@ -18,6 +18,7 @@ pub mod error;
 pub mod fetch_from;
 pub mod lifecycle;
 pub mod network;
+pub mod print_routes;
 pub mod repost_worker;
 pub mod tree;
 
@@ -135,6 +136,7 @@ pub fn build_app_with_state(state: AppState) -> Router {
         .merge(ai_gate::router())
         .merge(repost_worker::router())
         .merge(lifecycle::router())
+        .merge(print_routes::router())
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
