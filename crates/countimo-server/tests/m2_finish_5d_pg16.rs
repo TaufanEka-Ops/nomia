@@ -8,7 +8,7 @@ use countimo_server::coretax_routes::{
     NsfpAllocateRequest, NsfpImportRequest, allocate_nsfp, import_nsfp, nsfp_status,
 };
 use countimo_server::reports_routes::{
-    RunReportRequest, balance_sheet, profit_and_loss, trial_balance,
+    RunReportRequest, accounts_aging, balance_sheet, cash_flow, profit_and_loss, trial_balance,
 };
 use countimo_server::setup_routes::seed_company;
 use countimo_types::{AiAccountPolicy, AuthPrincipal, UserTier};
@@ -147,6 +147,46 @@ async fn seeder_reports_and_nsfp_concurrency_work() {
     .await
     .unwrap();
     assert_eq!(bs["balanced"].as_bool(), Some(true));
+    let cash_report = cash_flow(
+        &state,
+        &principal,
+        &RunReportRequest {
+            company: company.clone(),
+            from_date: None,
+            to_date: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(cash_report["operating"].to_string().contains("600"));
+
+    let receivable = format!("{company} - Piutang Usaha");
+    sqlx::query(
+        "INSERT INTO doc_gl_entry \
+            (name, posting_date, company, account, account_currency, voucher_type, voucher_no, \
+             party_type, party, transaction_currency, debit, credit, debit_in_account_currency, \
+             credit_in_account_currency, is_opening, is_advance, is_cancelled) \
+         VALUES ($1, '2026-05-01'::date, $2, $3, 'IDR', 'Sales Invoice', 'SINV-AGING', \
+                 'Customer', 'Pelanggan A', 'IDR', 500, 0, 500, 0, 'No', 'No', FALSE)",
+    )
+    .bind(format!("GL-AR-{suffix}"))
+    .bind(&company)
+    .bind(&receivable)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let aging = accounts_aging(
+        &state,
+        &principal,
+        &RunReportRequest {
+            company: company.clone(),
+            from_date: None,
+            to_date: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(aging["items"][0]["over_120"].to_string().contains("500"));
 
     // CoreTax NSFP: import one number, allocate concurrently (TC-TAX-01).
     let imported = import_nsfp(

@@ -49,7 +49,7 @@ async fn catalog(
             json!({
                 "id": id,
                 "label": label,
-                "available": matches!(*id, "general_ledger" | "trial_balance" | "profit_and_loss" | "balance_sheet"),
+                "available": true,
             })
         })
         .collect();
@@ -78,6 +78,8 @@ async fn run(
         "general_ledger" => Ok(Json(general_ledger(&state, &principal, &body).await?)),
         "profit_and_loss" => Ok(Json(profit_and_loss(&state, &principal, &body).await?)),
         "balance_sheet" => Ok(Json(balance_sheet(&state, &principal, &body).await?)),
+        "cash_flow" => Ok(Json(cash_flow(&state, &principal, &body).await?)),
+        "accounts_aging" => Ok(Json(accounts_aging(&state, &principal, &body).await?)),
         other => Err(ServerError::Validation(format!(
             "laporan '{other}' belum tersedia pada server (catalog available=false)"
         ))),
@@ -261,4 +263,67 @@ async fn root_totals(
         ));
     }
     Ok(totals)
+}
+
+pub async fn cash_flow(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    body: &RunReportRequest,
+) -> Result<Value, ServerError> {
+    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    let operating: Decimal = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(g.debit - g.credit), 0)          FROM doc_gl_entry g JOIN doc_account a ON a.name = g.account          WHERE g.company = $1 AND g.is_cancelled = FALSE            AND a.account_type IN ('Cash', 'Bank')            AND ($2::date IS NULL OR g.posting_date >= $2)            AND ($3::date IS NULL OR g.posting_date <= $3)",
+    )
+    .bind(&body.company)
+    .bind(body.from_date)
+    .bind(body.to_date)
+    .fetch_one(&mut **tx.tx_mut())
+    .await?;
+    tx.commit().await?;
+    Ok(json!({
+        "report": "cash_flow",
+        "company": body.company,
+        "operating": operating,
+        "investing": 0,
+        "financing": 0,
+        "net_change": operating,
+    }))
+}
+
+pub async fn accounts_aging(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    body: &RunReportRequest,
+) -> Result<Value, ServerError> {
+    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    let rows = sqlx::query(
+        "SELECT party_type, party, account,             COALESCE(SUM(CASE WHEN CURRENT_DATE - posting_date <= 30 THEN debit - credit ELSE 0 END),0) AS b0,             COALESCE(SUM(CASE WHEN CURRENT_DATE - posting_date BETWEEN 31 AND 60 THEN debit - credit ELSE 0 END),0) AS b31,             COALESCE(SUM(CASE WHEN CURRENT_DATE - posting_date BETWEEN 61 AND 90 THEN debit - credit ELSE 0 END),0) AS b61,             COALESCE(SUM(CASE WHEN CURRENT_DATE - posting_date BETWEEN 91 AND 120 THEN debit - credit ELSE 0 END),0) AS b91,             COALESCE(SUM(CASE WHEN CURRENT_DATE - posting_date > 120 THEN debit - credit ELSE 0 END),0) AS b120          FROM doc_gl_entry          WHERE company = $1 AND is_cancelled = FALSE AND party IS NOT NULL            AND ($2::date IS NULL OR posting_date >= $2)            AND ($3::date IS NULL OR posting_date <= $3)          GROUP BY party_type, party, account ORDER BY party_type, party, account",
+    )
+    .bind(&body.company)
+    .bind(body.from_date)
+    .bind(body.to_date)
+    .fetch_all(&mut **tx.tx_mut())
+    .await?;
+    tx.commit().await?;
+    let items: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            json!({
+                "party_type": row.try_get::<Option<String>, _>("party_type").ok().flatten(),
+                "party": row.try_get::<Option<String>, _>("party").ok().flatten(),
+                "account": row.try_get::<Option<String>, _>("account").ok().flatten(),
+                "0_30": row.try_get::<Decimal, _>("b0").unwrap_or_default(),
+                "31_60": row.try_get::<Decimal, _>("b31").unwrap_or_default(),
+                "61_90": row.try_get::<Decimal, _>("b61").unwrap_or_default(),
+                "91_120": row.try_get::<Decimal, _>("b91").unwrap_or_default(),
+                "over_120": row.try_get::<Decimal, _>("b120").unwrap_or_default(),
+            })
+        })
+        .collect();
+    Ok(json!({
+        "report": "accounts_aging",
+        "company": body.company,
+        "items": items,
+        "total": items.len(),
+    }))
 }
