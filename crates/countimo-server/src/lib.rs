@@ -12,6 +12,7 @@ pub mod authz;
 pub mod autoname;
 pub mod backup;
 pub mod boot;
+pub mod coretax_routes;
 pub mod crud;
 pub mod domain_provider;
 pub mod error;
@@ -19,7 +20,9 @@ pub mod fetch_from;
 pub mod lifecycle;
 pub mod network;
 pub mod print_routes;
+pub mod reports_routes;
 pub mod repost_worker;
+pub mod setup_routes;
 pub mod tree;
 
 use std::sync::Arc;
@@ -137,6 +140,9 @@ pub fn build_app_with_state(state: AppState) -> Router {
         .merge(repost_worker::router())
         .merge(lifecycle::router())
         .merge(print_routes::router())
+        .merge(reports_routes::router())
+        .merge(coretax_routes::router())
+        .merge(setup_routes::router())
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
