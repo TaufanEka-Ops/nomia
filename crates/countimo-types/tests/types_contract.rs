@@ -201,8 +201,10 @@ fn auth_contracts_roundtrip_and_tier_invariants() {
         approved_at: issued,
     };
     assert_eq!(
-        serde_json::from_str::<SignedConfirmationApproval>(&serde_json::to_string(&approval).unwrap())
-            .unwrap(),
+        serde_json::from_str::<SignedConfirmationApproval>(
+            &serde_json::to_string(&approval).unwrap()
+        )
+        .unwrap(),
         approval
     );
 

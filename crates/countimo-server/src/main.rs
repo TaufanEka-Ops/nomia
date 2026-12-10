@@ -2,14 +2,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use countimo_metadata::MetadataRegistry;
-use countimo_rbac::{AuthService, AuthStore, BootstrapRequest, PgAuthStore, RequestContext, SystemClock};
+use countimo_rbac::{
+    AuthService, AuthStore, BootstrapRequest, PgAuthStore, RequestContext, SystemClock,
+};
 use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::EnvFilter;
 
 fn arg_value(args: &[String], flag: &str) -> Option<String> {
-    args.windows(2)
-        .find(|w| w[0] == flag)
-        .map(|w| w[1].clone())
+    args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
 }
 
 fn has_flag(args: &[String], flag: &str) -> bool {
@@ -83,7 +83,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             )
             .await?;
 
-        println!("Bootstrap Admin Server (Tier 0) selesai. Device ID: {}", resp.device_id);
+        println!(
+            "Bootstrap Admin Server (Tier 0) selesai. Device ID: {}",
+            resp.device_id
+        );
         println!("Simpan 8 Recovery Code berikut (tampil satu kali):");
         for rc in resp.recovery_codes {
             println!("  - {rc}");

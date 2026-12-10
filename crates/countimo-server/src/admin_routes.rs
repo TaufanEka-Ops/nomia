@@ -22,7 +22,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::auth_routes::AuthenticatedUser;
 use crate::error::ServerError;
-use crate::network::{NetworkProfileRequest, NetworkProbeResult};
+use crate::network::{NetworkProbeResult, NetworkProfileRequest};
 
 /// Extractor enforcing Tier 0 (`Admin Server`) + direct loopback + no proxy headers,
 /// logging every denied governance attempt to `security_audit_log` (`TC-SEC-01`).
@@ -86,10 +86,16 @@ impl axum::extract::FromRequestParts<AppState> for Tier0Admin {
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/api/v1/admin/accounts", get(list_accounts).post(create_account))
+        .route(
+            "/api/v1/admin/accounts",
+            get(list_accounts).post(create_account),
+        )
         .route("/api/v1/admin/accounts/{id}", put(update_account))
         .route("/api/v1/admin/accounts/{id}/revoke", post(revoke_account))
-        .route("/api/v1/admin/accounts/{id}/ai-policy", put(update_ai_policy))
+        .route(
+            "/api/v1/admin/accounts/{id}/ai-policy",
+            put(update_ai_policy),
+        )
         .route("/api/v1/admin/rbac/roles", get(list_roles))
         .route("/api/v1/admin/rbac/role-profiles", get(list_role_profiles))
         .route("/api/v1/admin/rbac/tier-presets", get(list_tier_presets))
@@ -109,7 +115,10 @@ pub fn router() -> Router<AppState> {
             "/api/v1/admin/rbac/authorization-rules",
             get(list_authorization_rules).post(upsert_authorization_rule),
         )
-        .route("/api/v1/admin/kill-switch", get(get_kill_switch).put(set_kill_switch))
+        .route(
+            "/api/v1/admin/kill-switch",
+            get(get_kill_switch).put(set_kill_switch),
+        )
         .route("/api/v1/admin/audit-logs", get(list_audit_logs))
         .route("/api/v1/admin/flow-runs", get(list_flow_runs))
         .route("/api/v1/admin/backup", post(create_backup))
@@ -159,7 +168,9 @@ async fn list_accounts(
     Tier0Admin(_admin): Tier0Admin,
 ) -> Result<Json<Vec<SafeAccountView>>, ServerError> {
     let accounts = state.auth_store.list_accounts().await?;
-    Ok(Json(accounts.into_iter().map(SafeAccountView::from).collect()))
+    Ok(Json(
+        accounts.into_iter().map(SafeAccountView::from).collect(),
+    ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -182,7 +193,11 @@ struct CreateAccountRequest {
 fn default_preset_for_tier(tier: UserTier) -> (Vec<String>, AiAccountPolicy) {
     match tier {
         UserTier::Tier0AdminServer => (
-            vec!["Administrator".into(), "System Manager".into(), "All".into()],
+            vec![
+                "Administrator".into(),
+                "System Manager".into(),
+                "All".into(),
+            ],
             AiAccountPolicy {
                 ai_enabled: true,
                 ai_mode: AiMode::FullWithConfirmation,
@@ -928,7 +943,10 @@ async fn create_backup(
     let db_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
         "postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev".to_owned()
     });
-    let artifact = state.backup_manager.create_backup(&db_url, &out_dir).await?;
+    let artifact = state
+        .backup_manager
+        .create_backup(&db_url, &out_dir)
+        .await?;
 
     let _ = sqlx::query(
         "INSERT INTO \"sys_backup_history\" (\"backup_id\", \"file_path\", \"sha256_hex\", \"size_bytes\", \"backend_kind\", \"created_by\") VALUES ($1::uuid, $2, $3, $4, $5, $6)",
@@ -1035,7 +1053,8 @@ async fn save_network_profile(
     Json(req): Json<NetworkProfileRequest>,
 ) -> Result<Json<crate::network::NetworkProfileConfig>, ServerError> {
     let cfg = state.network_wizard.generate_profile(req)?;
-    let mode_json = serde_json::to_value(&cfg.mode).unwrap_or_else(|_| Value::String("local_only".into()));
+    let mode_json =
+        serde_json::to_value(&cfg.mode).unwrap_or_else(|_| Value::String("local_only".into()));
     let mode_str = mode_json.as_str().unwrap_or("local_only");
 
     sqlx::query(
@@ -1087,5 +1106,10 @@ async fn probe_network(
     Tier0Admin(_admin): Tier0Admin,
     Json(req): Json<ProbeNetworkReq>,
 ) -> Json<NetworkProbeResult> {
-    Json(state.network_wizard.probe_endpoint(&req.host, req.port).await)
+    Json(
+        state
+            .network_wizard
+            .probe_endpoint(&req.host, req.port)
+            .await,
+    )
 }

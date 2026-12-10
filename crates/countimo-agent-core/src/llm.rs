@@ -104,9 +104,9 @@ impl HttpLlmProvider {
         {
             builder = builder.no_proxy();
         }
-        let client = builder
-            .build()
-            .map_err(|e| CountimoError::ValidationFailed(format!("gagal membuat klien HTTP LLM: {e}")))?;
+        let client = builder.build().map_err(|e| {
+            CountimoError::ValidationFailed(format!("gagal membuat klien HTTP LLM: {e}"))
+        })?;
         Ok(Self {
             config,
             secrets,
@@ -183,7 +183,9 @@ impl HttpLlmProvider {
             .json(&body)
             .send()
             .await
-            .map_err(|e| CountimoError::ValidationFailed(format!("gagal memanggil OpenAI-compat LLM: {e}")))?;
+            .map_err(|e| {
+                CountimoError::ValidationFailed(format!("gagal memanggil OpenAI-compat LLM: {e}"))
+            })?;
 
         let status = resp.status();
         let raw: Value = resp.json().await.map_err(|e| {
@@ -209,7 +211,9 @@ impl HttpLlmProvider {
                     .unwrap_or_default()
                     .to_owned();
                 let args_val = match &tc["function"]["arguments"] {
-                    Value::String(s) => serde_json::from_str(s).unwrap_or_else(|_| json!({ "raw": s })),
+                    Value::String(s) => {
+                        serde_json::from_str(s).unwrap_or_else(|_| json!({ "raw": s }))
+                    }
                     other => other.clone(),
                 };
                 if !name.is_empty() {
@@ -229,9 +233,9 @@ impl HttpLlmProvider {
         messages: &[LlmMessage],
         tool_schemas: &[Value],
     ) -> Result<LlmResponse, CountimoError> {
-        let key = self.resolve_api_key()?.ok_or_else(|| {
-            CountimoError::Unauthorized("kunci API Gemini kosong".to_owned())
-        })?;
+        let key = self
+            .resolve_api_key()?
+            .ok_or_else(|| CountimoError::Unauthorized("kunci API Gemini kosong".to_owned()))?;
         let url = format!(
             "{}/models/{}:generateContent",
             self.resolved_base_url(),
@@ -243,7 +247,11 @@ impl HttpLlmProvider {
             if m.role == "system" {
                 system_parts.push(json!({ "text": m.content }));
             } else {
-                let role = if m.role == "assistant" { "model" } else { "user" };
+                let role = if m.role == "assistant" {
+                    "model"
+                } else {
+                    "user"
+                };
                 contents.push(json!({
                     "role": role,
                     "parts": [{ "text": m.content }]
@@ -275,7 +283,9 @@ impl HttpLlmProvider {
             .json(&body)
             .send()
             .await
-            .map_err(|e| CountimoError::ValidationFailed(format!("gagal memanggil Gemini LLM: {e}")))?;
+            .map_err(|e| {
+                CountimoError::ValidationFailed(format!("gagal memanggil Gemini LLM: {e}"))
+            })?;
 
         let status = resp.status();
         let raw: Value = resp.json().await.map_err(|e| {
@@ -316,9 +326,9 @@ impl HttpLlmProvider {
         messages: &[LlmMessage],
         tool_schemas: &[Value],
     ) -> Result<LlmResponse, CountimoError> {
-        let key = self.resolve_api_key()?.ok_or_else(|| {
-            CountimoError::Unauthorized("kunci API Anthropic kosong".to_owned())
-        })?;
+        let key = self
+            .resolve_api_key()?
+            .ok_or_else(|| CountimoError::Unauthorized("kunci API Anthropic kosong".to_owned()))?;
         let url = format!("{}/messages", self.resolved_base_url());
         let mut system_prompts = Vec::new();
         let mut chat_messages = Vec::new();
@@ -364,7 +374,9 @@ impl HttpLlmProvider {
             .json(&body)
             .send()
             .await
-            .map_err(|e| CountimoError::ValidationFailed(format!("gagal memanggil Anthropic LLM: {e}")))?;
+            .map_err(|e| {
+                CountimoError::ValidationFailed(format!("gagal memanggil Anthropic LLM: {e}"))
+            })?;
 
         let status = resp.status();
         let raw: Value = resp.json().await.map_err(|e| {
@@ -441,10 +453,9 @@ impl HttpLlmProvider {
         if let Some(key) = key_opt {
             req = req.bearer_auth(key.as_str());
         }
-        let resp = req
-            .send()
-            .await
-            .map_err(|e| CountimoError::ValidationFailed(format!("gagal memanggil Ollama lokal: {e}")))?;
+        let resp = req.send().await.map_err(|e| {
+            CountimoError::ValidationFailed(format!("gagal memanggil Ollama lokal: {e}"))
+        })?;
 
         let status = resp.status();
         let raw: Value = resp.json().await.map_err(|e| {
@@ -538,10 +549,9 @@ impl LlmProvider for ScriptedTestLlm {
             if let Ok(mut captured) = self.captured_turns.lock() {
                 captured.push(messages.to_vec());
             }
-            let mut queue = self
-                .responses
-                .lock()
-                .map_err(|_| CountimoError::ValidationFailed("scripted llm lock poisoned".to_owned()))?;
+            let mut queue = self.responses.lock().map_err(|_| {
+                CountimoError::ValidationFailed("scripted llm lock poisoned".to_owned())
+            })?;
             queue.pop_front().ok_or_else(|| {
                 CountimoError::ValidationFailed("antrean respons ScriptedTestLlm habis".to_owned())
             })

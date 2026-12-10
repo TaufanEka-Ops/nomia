@@ -88,8 +88,8 @@ pub fn general_ledger(
             continue;
         }
 
-        let is_opening_entry =
-            e.posting_date < filter.from_date || (e.posting_date == filter.from_date && e.is_opening.is_yes());
+        let is_opening_entry = e.posting_date < filter.from_date
+            || (e.posting_date == filter.from_date && e.is_opening.is_yes());
         if is_opening_entry {
             opening_debit = checked_add(opening_debit, e.debit, "gl opening_debit")?;
             opening_credit = checked_add(opening_credit, e.credit, "gl opening_credit")?;
@@ -230,8 +230,8 @@ pub fn trial_balance(
             continue;
         }
         let slot = direct.entry(e.account.clone()).or_default();
-        let is_opening_entry =
-            e.posting_date < filter.from_date || (e.posting_date == filter.from_date && e.is_opening.is_yes());
+        let is_opening_entry = e.posting_date < filter.from_date
+            || (e.posting_date == filter.from_date && e.is_opening.is_yes());
         if is_opening_entry {
             let delta = checked_sub(e.debit, e.credit, "tb opening delta")?;
             slot.opening_net = checked_add(slot.opening_net, delta, "tb opening_net")?;
@@ -253,8 +253,7 @@ pub fn trial_balance(
         total_opening_debit = checked_add(total_opening_debit, od, "tb tot open dr")?;
         total_opening_credit = checked_add(total_opening_credit, oc, "tb tot open cr")?;
         total_period_debit = checked_add(total_period_debit, mov.period_debit, "tb tot per dr")?;
-        total_period_credit =
-            checked_add(total_period_credit, mov.period_credit, "tb tot per cr")?;
+        total_period_credit = checked_add(total_period_credit, mov.period_credit, "tb tot per cr")?;
         let closing_net = checked_add(
             mov.opening_net,
             checked_sub(mov.period_debit, mov.period_credit, "tb per diff")?,
@@ -383,8 +382,10 @@ pub fn profit_and_loss(
     validate_date_range(&filter.company, filter.from_date, filter.to_date)?;
 
     let company_accounts = sorted_company_accounts(accounts, &filter.company);
-    let account_map: BTreeMap<&str, &LedgerAccountMeta> =
-        company_accounts.iter().map(|a| (a.name.as_str(), *a)).collect();
+    let account_map: BTreeMap<&str, &LedgerAccountMeta> = company_accounts
+        .iter()
+        .map(|a| (a.name.as_str(), *a))
+        .collect();
 
     // Store raw `debit - credit` per account for `[from_date, to_date]`
     let mut direct_dr_minus_cr: BTreeMap<String, Decimal> = BTreeMap::new();
@@ -530,8 +531,10 @@ pub fn balance_sheet(
     }
 
     let company_accounts = sorted_company_accounts(accounts, &filter.company);
-    let account_map: BTreeMap<&str, &LedgerAccountMeta> =
-        company_accounts.iter().map(|a| (a.name.as_str(), *a)).collect();
+    let account_map: BTreeMap<&str, &LedgerAccountMeta> = company_accounts
+        .iter()
+        .map(|a| (a.name.as_str(), *a))
+        .collect();
 
     let mut direct_dr_minus_cr: BTreeMap<String, Decimal> = BTreeMap::new();
     let mut provisional_profit_or_loss = Decimal::ZERO;
@@ -582,11 +585,8 @@ pub fn balance_sheet(
                     )?;
                 }
                 AccountRootType::Equity => {
-                    total_equity = checked_add(
-                        total_equity,
-                        normalize_zero(-dr_minus_cr),
-                        "total_equity",
-                    )?;
+                    total_equity =
+                        checked_add(total_equity, normalize_zero(-dr_minus_cr), "total_equity")?;
                 }
                 _ => {}
             }
@@ -610,7 +610,9 @@ pub fn balance_sheet(
         }
         let presented = match node.root_type {
             AccountRootType::Asset => sum_dr_minus_cr,
-            AccountRootType::Liability | AccountRootType::Equity => normalize_zero(-sum_dr_minus_cr),
+            AccountRootType::Liability | AccountRootType::Equity => {
+                normalize_zero(-sum_dr_minus_cr)
+            }
             _ => continue,
         };
         if presented.is_zero() && !filter.include_zero_accounts {
@@ -735,8 +737,8 @@ pub fn cash_flow(
             continue;
         }
 
-        let is_opening_entry =
-            e.posting_date < filter.from_date || (e.posting_date == filter.from_date && e.is_opening.is_yes());
+        let is_opening_entry = e.posting_date < filter.from_date
+            || (e.posting_date == filter.from_date && e.is_opening.is_yes());
         if is_opening_entry {
             if is_cash_acc(&e.account) {
                 let delta = checked_sub(e.debit, e.credit, "cf open delta")?;
@@ -792,8 +794,7 @@ pub fn cash_flow(
             *slot = checked_add(*slot, impact, "cf bucket")?;
         }
 
-        let unfiltered_residual =
-            checked_sub(voucher_cash_delta, classified_sum, "cf residual")?;
+        let unfiltered_residual = checked_sub(voucher_cash_delta, classified_sum, "cf residual")?;
         if !unfiltered_residual.is_zero() {
             let slot = section_buckets
                 .entry((
@@ -840,8 +841,11 @@ pub fn cash_flow(
         }
     }
 
-    let closing_cash_balance =
-        checked_add(opening_cash_balance, net_cash_change, "closing_cash_balance")?;
+    let closing_cash_balance = checked_add(
+        opening_cash_balance,
+        net_cash_change,
+        "closing_cash_balance",
+    )?;
 
     Ok(CashFlowReport {
         company: filter.company.clone(),
@@ -898,10 +902,12 @@ impl AgingBuckets {
         self.bucket_0_30 = checked_add(self.bucket_0_30, other.bucket_0_30, "bucket_0_30")?;
         self.bucket_31_60 = checked_add(self.bucket_31_60, other.bucket_31_60, "bucket_31_60")?;
         self.bucket_61_90 = checked_add(self.bucket_61_90, other.bucket_61_90, "bucket_61_90")?;
-        self.bucket_91_120 =
-            checked_add(self.bucket_91_120, other.bucket_91_120, "bucket_91_120")?;
-        self.bucket_over_120 =
-            checked_add(self.bucket_over_120, other.bucket_over_120, "bucket_over_120")?;
+        self.bucket_91_120 = checked_add(self.bucket_91_120, other.bucket_91_120, "bucket_91_120")?;
+        self.bucket_over_120 = checked_add(
+            self.bucket_over_120,
+            other.bucket_over_120,
+            "bucket_over_120",
+        )?;
         Ok(())
     }
 
@@ -1144,7 +1150,11 @@ fn validate_date_range(
 }
 
 fn matches_opt(filter_val: &Option<String>, candidate: Option<&str>) -> bool {
-    match filter_val.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    match filter_val
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         None => true,
         Some(expected) => candidate.map(str::trim) == Some(expected),
     }
@@ -1226,8 +1236,10 @@ fn compute_account_depth(
             .count();
     }
 
-    let by_name: BTreeMap<&str, &LedgerAccountMeta> =
-        company_accounts.iter().map(|a| (a.name.as_str(), *a)).collect();
+    let by_name: BTreeMap<&str, &LedgerAccountMeta> = company_accounts
+        .iter()
+        .map(|a| (a.name.as_str(), *a))
+        .collect();
     let mut depth = 0usize;
     let mut cur = node.parent_account.as_deref();
     let mut visited = BTreeSet::new();

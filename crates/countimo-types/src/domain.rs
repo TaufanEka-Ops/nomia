@@ -286,7 +286,10 @@ impl PaperSize {
         matches!(self, Self::Thermal58 | Self::Thermal80)
     }
 
-    pub fn from_db_str(raw: &str, custom_dims: Option<DimensionsMm>) -> Result<Self, CountimoError> {
+    pub fn from_db_str(
+        raw: &str,
+        custom_dims: Option<DimensionsMm>,
+    ) -> Result<Self, CountimoError> {
         match raw.trim() {
             "A4" => Ok(Self::A4),
             "A5" => Ok(Self::A5),
@@ -297,8 +300,7 @@ impl PaperSize {
             "Custom" => {
                 let dims = custom_dims.ok_or_else(|| {
                     CountimoError::ValidationFailed(
-                        "ukuran kertas Custom memerlukan dimensi width_mm dan height_mm"
-                            .to_owned(),
+                        "ukuran kertas Custom memerlukan dimensi width_mm dan height_mm".to_owned(),
                     )
                 })?;
                 if !dims.is_valid() {
@@ -476,9 +478,18 @@ mod tests {
 
     #[test]
     fn paper_size_dimensions_db_mapping_and_serde() {
-        assert_eq!(PaperSize::A4.dimensions_mm(), DimensionsMm::new(210.0, 297.0));
-        assert_eq!(PaperSize::A5.dimensions_mm(), DimensionsMm::new(148.0, 210.0));
-        assert_eq!(PaperSize::F4.dimensions_mm(), DimensionsMm::new(215.0, 330.0));
+        assert_eq!(
+            PaperSize::A4.dimensions_mm(),
+            DimensionsMm::new(210.0, 297.0)
+        );
+        assert_eq!(
+            PaperSize::A5.dimensions_mm(),
+            DimensionsMm::new(148.0, 210.0)
+        );
+        assert_eq!(
+            PaperSize::F4.dimensions_mm(),
+            DimensionsMm::new(215.0, 330.0)
+        );
         assert_eq!(
             PaperSize::Letter.dimensions_mm(),
             DimensionsMm::new(215.9, 279.4)

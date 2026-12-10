@@ -111,9 +111,9 @@ pub fn verify_ed25519_b64(
     })?;
     let signature = Signature::from_bytes(&sig_bytes);
 
-    verifying_key.verify(message, &signature).map_err(|_| {
-        CountimoError::Forbidden("verifikasi tanda tangan Ed25519 gagal".to_owned())
-    })
+    verifying_key
+        .verify(message, &signature)
+        .map_err(|_| CountimoError::Forbidden("verifikasi tanda tangan Ed25519 gagal".to_owned()))
 }
 
 /// Signs `(challenge_id || payload_hash_hex)` for a `PreparedChallenge` or `SignedConfirmationApproval`.
@@ -164,10 +164,8 @@ pub fn verify_dual_confirmation_approval(
 
     verify_prepared_challenge_server_signature(server_public_key_b64, challenge)?;
 
-    let msg = challenge_signing_message(
-        &approval.challenge_id,
-        &approval.canonical_payload_hash_hex,
-    );
+    let msg =
+        challenge_signing_message(&approval.challenge_id, &approval.canonical_payload_hash_hex);
     verify_ed25519_b64(device_public_key_b64, &msg, &approval.device_signature_b64)
 }
 
@@ -222,9 +220,8 @@ impl Ed25519KeyPair {
             "kid": self.key_id,
         }))
         .map_err(|e| CountimoError::ValidationFailed(format!("gagal encode header JWT: {e}")))?;
-        let payload_json = serde_json::to_vec(claims).map_err(|e| {
-            CountimoError::ValidationFailed(format!("gagal encode klaim JWT: {e}"))
-        })?;
+        let payload_json = serde_json::to_vec(claims)
+            .map_err(|e| CountimoError::ValidationFailed(format!("gagal encode klaim JWT: {e}")))?;
 
         let signing_input = format!(
             "{}.{}",
@@ -263,15 +260,14 @@ pub fn verify_ed25519_jwt<T: DeserializeOwned>(
         ));
     }
 
-    let pk_vec = STANDARD.decode(public_key_b64.trim()).map_err(|_| {
-        CountimoError::Unauthorized("kunci publik JWT tidak valid".to_owned())
-    })?;
+    let pk_vec = STANDARD
+        .decode(public_key_b64.trim())
+        .map_err(|_| CountimoError::Unauthorized("kunci publik JWT tidak valid".to_owned()))?;
     let pk_bytes: [u8; 32] = pk_vec.try_into().map_err(|_| {
         CountimoError::Unauthorized("panjang kunci publik JWT harus 32 byte".to_owned())
     })?;
-    let verifying_key = VerifyingKey::from_bytes(&pk_bytes).map_err(|_| {
-        CountimoError::Unauthorized("kunci publik Ed25519 JWT rusak".to_owned())
-    })?;
+    let verifying_key = VerifyingKey::from_bytes(&pk_bytes)
+        .map_err(|_| CountimoError::Unauthorized("kunci publik Ed25519 JWT rusak".to_owned()))?;
 
     let sig_vec = URL_SAFE_NO_PAD.decode(parts[2]).map_err(|_| {
         CountimoError::Unauthorized("tanda tangan JWT tidak valid (base64url)".to_owned())
@@ -300,8 +296,6 @@ pub fn verify_ed25519_jwt<T: DeserializeOwned>(
         ));
     }
 
-    serde_json::from_value(payload_val).map_err(|e| {
-        CountimoError::Unauthorized(format!("klaim principal JWT tidak lengkap: {e}"))
-    })
+    serde_json::from_value(payload_val)
+        .map_err(|e| CountimoError::Unauthorized(format!("klaim principal JWT tidak lengkap: {e}")))
 }
-

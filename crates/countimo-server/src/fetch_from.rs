@@ -246,9 +246,7 @@ async fn fetch_target_column(
                 Some(json!(row.try_get::<DateTime<Utc>, _>(0)?.to_rfc3339()))
             }
             "docstatus" => Some(json!(row.try_get::<i16, _>(0)?)),
-            _ => row
-                .try_get::<Option<String>, _>(0)?
-                .map(Value::String),
+            _ => row.try_get::<Option<String>, _>(0)?.map(Value::String),
         });
     }
 
@@ -297,9 +295,7 @@ async fn http_resolve_fetch(
     } else {
         state.registry.get_by_name(&req.doctype)
     }
-    .ok_or_else(|| {
-        ServerError::NotFound(format!("DocType '{}' tidak ditemukan", req.doctype))
-    })?;
+    .ok_or_else(|| ServerError::NotFound(format!("DocType '{}' tidak ditemukan", req.doctype)))?;
 
     let mut doc = req.doc;
     let mut auth_tx = AuthorizedTx::begin(&state.pool, &principal).await?;
@@ -427,14 +423,9 @@ mod tests {
             "customer_name": "SPOOFED"
         }))
         .unwrap();
-        FetchFromResolver::resolve_for_write_with(
-            &mut lookup,
-            &registry,
-            si_spec,
-            &mut valid_doc,
-        )
-        .await
-        .unwrap();
+        FetchFromResolver::resolve_for_write_with(&mut lookup, &registry, si_spec, &mut valid_doc)
+            .await
+            .unwrap();
         assert_eq!(
             valid_doc.get("customer_name"),
             Some(&json!("PT Sumber Rejeki"))

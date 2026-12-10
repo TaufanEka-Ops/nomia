@@ -131,10 +131,11 @@ pub fn extract_authorization_metrics(
     existing_doc: Option<&Map<String, Value>>,
 ) -> (Option<String>, Option<Decimal>, Option<Decimal>) {
     let lookup = |field: &str| -> Option<&Value> {
-        payload
-            .get(field)
-            .filter(|v| !v.is_null())
-            .or_else(|| existing_doc.and_then(|d| d.get(field)).filter(|v| !v.is_null()))
+        payload.get(field).filter(|v| !v.is_null()).or_else(|| {
+            existing_doc
+                .and_then(|d| d.get(field))
+                .filter(|v| !v.is_null())
+        })
     };
 
     let company = lookup("company")
@@ -180,8 +181,7 @@ pub async fn enforce_authorization_rules(
     if rules.is_empty() {
         return Ok(());
     }
-    let (company, grand_total, discount_pct) =
-        extract_authorization_metrics(payload, existing_doc);
+    let (company, grand_total, discount_pct) = extract_authorization_metrics(payload, existing_doc);
     PolicyGate::check_authorization_rules(
         principal,
         &spec.name,
@@ -240,8 +240,7 @@ mod tests {
         let submit_only_payload: Map<String, Value> =
             serde_json::from_value(json!({ "docstatus": 1 })).unwrap();
 
-        let (comp, gt, disc) =
-            extract_authorization_metrics(&submit_only_payload, Some(&existing));
+        let (comp, gt, disc) = extract_authorization_metrics(&submit_only_payload, Some(&existing));
         assert_eq!(comp.as_deref(), Some("PT Lama"));
         assert_eq!(gt, Some(Decimal::from(15_000_000)));
         assert_eq!(disc, Some(Decimal::from_str("5.5").unwrap()));

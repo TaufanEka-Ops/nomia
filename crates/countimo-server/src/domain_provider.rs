@@ -83,9 +83,8 @@ impl DomainProvider for ServerDomainProvider {
             let needle = target.to_ascii_lowercase();
             let found = PHASE2_DOMAIN_ACTIONS.iter().find(|(m, src, dst, _)| {
                 m.to_ascii_lowercase() == needle
-                    || doctype.is_some_and(|d| {
-                        src.eq_ignore_ascii_case(d) || dst.eq_ignore_ascii_case(d)
-                    })
+                    || doctype
+                        .is_some_and(|d| src.eq_ignore_ascii_case(d) || dst.eq_ignore_ascii_case(d))
             });
             if let Some((method, src, dst, desc)) = found {
                 Ok(json!({

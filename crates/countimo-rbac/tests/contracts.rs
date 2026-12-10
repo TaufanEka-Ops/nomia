@@ -1,9 +1,7 @@
 use countimo_rbac::{
     AuthService, InMemoryAuthStore, PolicyGate, RbacError, SessionGate, SessionStatus, SystemClock,
 };
-use countimo_types::{
-    AiAccountPolicy, AuthPrincipal, CountimoError, KillSwitchState, UserTier,
-};
+use countimo_types::{AiAccountPolicy, AuthPrincipal, CountimoError, KillSwitchState, UserTier};
 
 fn sample_principal(tier: UserTier) -> AuthPrincipal {
     AuthPrincipal {
@@ -31,9 +29,18 @@ fn tier0_loopback_and_governance_guards_enforce_403_for_tier1() {
         Err(RbacError::Forbidden(_))
     ));
 
-    assert!(AuthService::<InMemoryAuthStore, SystemClock>::tier0_requires_loopback(UserTier::Tier0AdminServer, true).is_ok());
+    assert!(
+        AuthService::<InMemoryAuthStore, SystemClock>::tier0_requires_loopback(
+            UserTier::Tier0AdminServer,
+            true
+        )
+        .is_ok()
+    );
     assert!(matches!(
-        AuthService::<InMemoryAuthStore, SystemClock>::tier0_requires_loopback(UserTier::Tier0AdminServer, false),
+        AuthService::<InMemoryAuthStore, SystemClock>::tier0_requires_loopback(
+            UserTier::Tier0AdminServer,
+            false
+        ),
         Err(RbacError::Forbidden(_))
     ));
 
@@ -90,7 +97,8 @@ fn collect_unquoted_sql_words(sql: &str) -> Vec<String> {
 }
 
 #[test]
-fn pg_auth_store_sys_rbac_sql_quotes_all_table_and_column_identifiers_including_create_and_select() {
+fn pg_auth_store_sys_rbac_sql_quotes_all_table_and_column_identifiers_including_create_and_select()
+{
     use countimo_rbac::store::{
         SQL_GET_MODULE_PROFILE, SQL_LIST_AUTHORIZATION_RULES_ALL,
         SQL_LIST_AUTHORIZATION_RULES_BY_DOCTYPE, SQL_LIST_CUSTOM_DOCPERMS_ALL,
@@ -105,7 +113,10 @@ fn pg_auth_store_sys_rbac_sql_quotes_all_table_and_column_identifiers_including_
     ];
 
     let rbac_queries = [
-        ("SQL_LIST_CUSTOM_DOCPERMS_BY_PARENT", SQL_LIST_CUSTOM_DOCPERMS_BY_PARENT),
+        (
+            "SQL_LIST_CUSTOM_DOCPERMS_BY_PARENT",
+            SQL_LIST_CUSTOM_DOCPERMS_BY_PARENT,
+        ),
         ("SQL_LIST_CUSTOM_DOCPERMS_ALL", SQL_LIST_CUSTOM_DOCPERMS_ALL),
         ("SQL_UPSERT_CUSTOM_DOCPERM", SQL_UPSERT_CUSTOM_DOCPERM),
         ("SQL_GET_MODULE_PROFILE", SQL_GET_MODULE_PROFILE),
@@ -120,7 +131,10 @@ fn pg_auth_store_sys_rbac_sql_quotes_all_table_and_column_identifiers_including_
             "SQL_LIST_AUTHORIZATION_RULES_ALL",
             SQL_LIST_AUTHORIZATION_RULES_ALL,
         ),
-        ("SQL_UPSERT_AUTHORIZATION_RULE", SQL_UPSERT_AUTHORIZATION_RULE),
+        (
+            "SQL_UPSERT_AUTHORIZATION_RULE",
+            SQL_UPSERT_AUTHORIZATION_RULE,
+        ),
     ];
 
     for (name, sql) in rbac_queries {
@@ -137,7 +151,10 @@ fn pg_auth_store_sys_rbac_sql_quotes_all_table_and_column_identifiers_including_
     }
 
     for (name, sql) in [
-        ("SQL_LIST_CUSTOM_DOCPERMS_BY_PARENT", SQL_LIST_CUSTOM_DOCPERMS_BY_PARENT),
+        (
+            "SQL_LIST_CUSTOM_DOCPERMS_BY_PARENT",
+            SQL_LIST_CUSTOM_DOCPERMS_BY_PARENT,
+        ),
         ("SQL_LIST_CUSTOM_DOCPERMS_ALL", SQL_LIST_CUSTOM_DOCPERMS_ALL),
         ("SQL_UPSERT_CUSTOM_DOCPERM", SQL_UPSERT_CUSTOM_DOCPERM),
     ] {

@@ -16,8 +16,8 @@ pub use registry::MetadataRegistry;
 pub use safe_expr::{EvalContext, ExprKind, SafeExpr, ValueRef};
 pub use spec::{
     AreaNav, AutonameMode, AutonameRule, DocPermSpec, DoctypeIndex, DoctypeIndexEntry, DoctypeSpec,
-    EntityKind, FetchFromRule, FieldOptions, FieldSpec, SidebarItemSpec, SidebarSpec,
-    SidebarsFile, WorkspaceLinkSpec, WorkspaceShortcutSpec, WorkspaceSpec, WorkspacesFile,
+    EntityKind, FetchFromRule, FieldOptions, FieldSpec, SidebarItemSpec, SidebarSpec, SidebarsFile,
+    WorkspaceLinkSpec, WorkspaceShortcutSpec, WorkspaceSpec, WorkspacesFile,
 };
 pub use ui_schema::{
     UiColumnSchema, UiDoctypeSchema, UiFieldSchema, UiListColumn, UiManifestEntry, UiSectionSchema,

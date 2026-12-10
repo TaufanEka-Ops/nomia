@@ -208,9 +208,16 @@ async fn s1a_1_tier0_bootstrap_loopback_totp_recovery_and_lock_invariants() {
     let store = Arc::new(InMemoryAuthStore::new());
     let auth = AuthService::new(store.clone(), clock.clone());
 
-    let setup_token = auth.issue_setup_token(None).await.expect("issue setup token");
+    let setup_token = auth
+        .issue_setup_token(None)
+        .await
+        .expect("issue setup token");
     let enrollment = auth.generate_totp_enrollment("admin_server").unwrap();
-    let code = totp_code_at(&enrollment.secret_base32, "admin_server", fixed_now.timestamp());
+    let code = totp_code_at(
+        &enrollment.secret_base32,
+        "admin_server",
+        fixed_now.timestamp(),
+    );
     let (server_sk, server_pk_b64) = new_device_keypair();
 
     // 1. Non-loopback or proxy header MUST fail
@@ -314,7 +321,11 @@ async fn s1a_1_tier0_bootstrap_loopback_totp_recovery_and_lock_invariants() {
     // 5. Daily Tier 0 login requires loopback + no proxy + TOTP/recovery + Server Device Key signature
     let challenge = "countimo-login:admin_server:srv-dev-1";
     let sig = sign_challenge(&server_sk, challenge);
-    let totp_now = totp_code_at(&enrollment.secret_base32, "admin_server", fixed_now.timestamp());
+    let totp_now = totp_code_at(
+        &enrollment.secret_base32,
+        "admin_server",
+        fixed_now.timestamp(),
+    );
 
     // Missing device signature fails
     let err_nosig = auth
@@ -531,11 +542,16 @@ async fn s1a_1_lockout_backoff_jwt_expiry_and_refresh_reuse_detection() {
     assert!(matches!(family_dead, RbacError::Unauthorized(_)));
 
     let logs = store.list_audit_logs(20).await.unwrap();
-    assert!(logs.iter().any(|l| l.event_type == "REFRESH_REUSE_DETECTED"));
+    assert!(
+        logs.iter()
+            .any(|l| l.event_type == "REFRESH_REUSE_DETECTED")
+    );
 
     // JWT expiry check (15 minutes TTL)
     clock.advance(Duration::seconds((ACCESS_TOKEN_TTL_SECONDS + 1) as i64));
-    let expired = auth.verify_access_token(&rotated.tokens.access_token).unwrap_err();
+    let expired = auth
+        .verify_access_token(&rotated.tokens.access_token)
+        .unwrap_err();
     assert!(matches!(expired, RbacError::Unauthorized(_)));
 }
 

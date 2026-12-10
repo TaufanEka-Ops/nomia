@@ -721,7 +721,11 @@ fn sales_invoice_inclusive_chained_taxes_credit_note_and_pos_split_payment() {
         .iter()
         .map(|p| p.amount)
         .sum();
-    assert_eq!(pos_net_ple, Decimal::ZERO, "POS paid in full must net to 0 AR");
+    assert_eq!(
+        pos_net_ple,
+        Decimal::ZERO,
+        "POS paid in full must net to 0 AR"
+    );
 }
 
 #[test]
@@ -813,9 +817,9 @@ fn purchase_invoice_srnb_ppn_masukan_pph23_and_debit_note() {
         PartyLedgerAccountType::Payable
     );
     assert!(
-        plan.gl_entries
-            .iter()
-            .any(|g| g.account == "2120 - Hutang Belum Ditagih (SRNB)" && g.debit == dec("10000000"))
+        plan.gl_entries.iter().any(
+            |g| g.account == "2120 - Hutang Belum Ditagih (SRNB)" && g.debit == dec("10000000")
+        )
     );
 
     // Debit Note (`is_return = true`) returning 10 units of SRNB line + proportional PPN
@@ -1403,10 +1407,19 @@ fn account_guards_frozen_dates_and_dual_mark_symmetric_cancel() {
 
     // 1. Frozen period violation (`<= 2026-02-28`) -> Forbidden CountimoError
     let err_frozen_date = engine
-        .plan_submit(&make_je(d(2026, 2, 28), "5210 - Beban Operasional Umum", None), &ctx)
+        .plan_submit(
+            &make_je(d(2026, 2, 28), "5210 - Beban Operasional Umum", None),
+            &ctx,
+        )
         .unwrap_err();
-    assert!(matches!(err_frozen_date, LedgerError::FrozenPeriodViolation { .. }));
-    assert!(matches!(CountimoError::from(err_frozen_date), CountimoError::Forbidden(_)));
+    assert!(matches!(
+        err_frozen_date,
+        LedgerError::FrozenPeriodViolation { .. }
+    ));
+    assert!(matches!(
+        CountimoError::from(err_frozen_date),
+        CountimoError::Forbidden(_)
+    ));
 
     // Allowed when `frozen_accounts_modifier_allowed = true`
     let mut ctx_override = ctx.clone();
@@ -1448,7 +1461,10 @@ fn account_guards_frozen_dates_and_dual_mark_symmetric_cancel() {
 
     // 5. Receivable without party rejected
     assert!(matches!(
-        engine.plan_submit(&make_je(d(2026, 3, 5), "1130 - Piutang Usaha IDR", None), &ctx),
+        engine.plan_submit(
+            &make_je(d(2026, 3, 5), "1130 - Piutang Usaha IDR", None),
+            &ctx
+        ),
         Err(LedgerError::MissingPartyForReceivablePayable { .. })
     ));
 
@@ -1483,11 +1499,19 @@ fn account_guards_frozen_dates_and_dual_mark_symmetric_cancel() {
         .expect("cancel plan");
     assert_eq!(cancel_plan.mark_cancelled_gl_ids, vec!["GL-0", "GL-1"]);
     assert_eq!(cancel_plan.mark_delinked_ple_ids, vec!["PLE-0"]);
-    assert!(cancel_plan.reverse_gl_entries.iter().all(|g| g.is_cancelled));
+    assert!(
+        cancel_plan
+            .reverse_gl_entries
+            .iter()
+            .all(|g| g.is_cancelled)
+    );
     assert!(cancel_plan.reverse_ple_entries.iter().all(|p| p.delinked));
 
     // Net raw voucher total (original + reverse) == 0 across every account
-    for (orig, rev) in existing_gl.iter().zip(cancel_plan.reverse_gl_entries.iter()) {
+    for (orig, rev) in existing_gl
+        .iter()
+        .zip(cancel_plan.reverse_gl_entries.iter())
+    {
         assert_eq!(
             (orig.entry.debit - orig.entry.credit) + (rev.debit - rev.credit),
             Decimal::ZERO
@@ -1828,7 +1852,10 @@ fn six_financial_reports_and_period_closing_voucher_end_to_end() {
     assert_eq!(bs_before.total_assets, dec("122000000"));
     assert_eq!(bs_before.total_equity, dec("100000000"));
     assert_eq!(bs_before.provisional_profit_or_loss, dec("22000000"));
-    assert_eq!(bs_before.total_assets, bs_before.total_liabilities_and_equity);
+    assert_eq!(
+        bs_before.total_assets,
+        bs_before.total_liabilities_and_equity
+    );
 
     // --- Period Closing Voucher on 2026-12-31 ---
     let pcv_plan = engine
@@ -2006,7 +2033,12 @@ fn arb_generated_case() -> impl Strategy<Value = GeneratedCase> {
             0_u32..15_u32,
             0_u32..10_u32,
             prop::collection::vec(
-                (1_u32..25_u32, 100_i64..5_000_000_i64, 0_u32..2_000_u32, 0_i64..500_000_i64),
+                (
+                    1_u32..25_u32,
+                    100_i64..5_000_000_i64,
+                    0_u32..2_000_u32,
+                    0_i64..500_000_i64
+                ),
                 1..=6
             ),
         )
@@ -2040,7 +2072,15 @@ fn arb_generated_case() -> impl Strategy<Value = GeneratedCase> {
             any::<bool>(),
             0_u32..15_u32,
             0_u32..5_u32,
-            prop::collection::vec((1_u32..25_u32, 100_i64..5_000_000_i64, 0_u32..2_000_u32, any::<bool>()), 1..=6),
+            prop::collection::vec(
+                (
+                    1_u32..25_u32,
+                    100_i64..5_000_000_i64,
+                    0_u32..2_000_u32,
+                    any::<bool>()
+                ),
+                1..=6
+            ),
         )
             .prop_map(
                 |(is_usd, rate_cents, is_return, inclusive_vat, vat_rate_pct, pph23_pct, lines)| {

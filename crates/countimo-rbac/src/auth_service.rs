@@ -248,8 +248,8 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
             let salt = SaltString::generate(&mut OsRng);
-            let params = Params::new(19_456, 2, 1, None)
-                .map_err(|e| RbacError::Storage(e.to_string()))?;
+            let params =
+                Params::new(19_456, 2, 1, None).map_err(|e| RbacError::Storage(e.to_string()))?;
             let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
             argon2
                 .hash_password(secret.as_bytes(), &salt)
@@ -275,9 +275,7 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
                 return Ok(false);
             };
             let argon2 = Argon2::default();
-            Ok(argon2
-                .verify_password(secret.as_bytes(), &parsed)
-                .is_ok())
+            Ok(argon2.verify_password(secret.as_bytes(), &parsed).is_ok())
         })
         .await
         .map_err(|e| RbacError::Storage(e.to_string()))?
@@ -434,15 +432,17 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
             ));
         }
 
-        let secret_b32 = req
-            .totp_secret_b32
-            .as_deref()
-            .ok_or_else(|| RbacError::Validation("totp_secret_b32 wajib diisi saat bootstrap".to_owned()))?;
+        let secret_b32 = req.totp_secret_b32.as_deref().ok_or_else(|| {
+            RbacError::Validation("totp_secret_b32 wajib diisi saat bootstrap".to_owned())
+        })?;
         if !self.verify_totp_code(secret_b32, &req.username, &req.totp_code) {
-            return Err(RbacError::Unauthorized("kode 2FA TOTP tidak valid".to_owned()));
+            return Err(RbacError::Unauthorized(
+                "kode 2FA TOTP tidak valid".to_owned(),
+            ));
         }
 
-        let fingerprint = validate_ed25519_pubkey_and_fingerprint(&req.device_public_key_ed25519_b64)?;
+        let fingerprint =
+            validate_ed25519_pubkey_and_fingerprint(&req.device_public_key_ed25519_b64)?;
         let password_hash = self.hash_password(&req.password).await?;
         let (recovery_plain, recovery_hashes) = self.generate_recovery_codes();
         let now = self.clock.now();
@@ -597,7 +597,10 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
             ));
         }
 
-        if !self.verify_password(&req.password, &account.password_hash).await? {
+        if !self
+            .verify_password(&req.password, &account.password_hash)
+            .await?
+        {
             let next_failures = account.failed_attempts.saturating_add(1);
             let locked_until = if next_failures >= MAX_FAILED_LOGIN_ATTEMPTS {
                 let exp = (next_failures - MAX_FAILED_LOGIN_ATTEMPTS).min(7);
@@ -635,14 +638,13 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
         let mut updated_recovery_hashes: Option<Vec<String>> = None;
         if account.tier.is_admin_server() || account.totp_enabled {
             let mut mfa_ok = false;
-            if let (Some(secret), Some(code)) = (account.totp_secret_enc.as_deref(), req.totp_code.as_deref())
+            if let (Some(secret), Some(code)) =
+                (account.totp_secret_enc.as_deref(), req.totp_code.as_deref())
                 && self.verify_totp_code(secret, &account.username, code)
             {
                 mfa_ok = true;
             }
-            if !mfa_ok
-                && let Some(ref rec_code) = req.recovery_code
-            {
+            if !mfa_ok && let Some(ref rec_code) = req.recovery_code {
                 let candidate_hash = sha256_hex(rec_code.trim().to_uppercase().as_bytes());
                 if let Some(pos) = account
                     .recovery_code_hashes
@@ -679,14 +681,19 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
                 ));
             }
             let sig_b64 = req.device_signature_b64.as_deref().ok_or_else(|| {
-                RbacError::Unauthorized("tanda tangan Server Device Key Ed25519 wajib disertakan".to_owned())
+                RbacError::Unauthorized(
+                    "tanda tangan Server Device Key Ed25519 wajib disertakan".to_owned(),
+                )
             })?;
             let msg = req
                 .challenge
                 .clone()
                 .unwrap_or_else(|| format!("countimo-login:{}:{}", req.username, req.device_id));
-            self.device_verifier
-                .verify_ed25519(&dev.public_key_ed25519_b64, msg.as_bytes(), sig_b64)?;
+            self.device_verifier.verify_ed25519(
+                &dev.public_key_ed25519_b64,
+                msg.as_bytes(),
+                sig_b64,
+            )?;
         }
 
         let device_session = match existing_device {
@@ -697,32 +704,30 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
                     ));
                 }
                 if let Some(sig_b64) = req.device_signature_b64.as_deref() {
-                    let msg = req
-                        .challenge
-                        .clone()
-                        .unwrap_or_else(|| format!("countimo-login:{}:{}", req.username, req.device_id));
-                    self.device_verifier
-                        .verify_ed25519(&dev.public_key_ed25519_b64, msg.as_bytes(), sig_b64)?;
+                    let msg = req.challenge.clone().unwrap_or_else(|| {
+                        format!("countimo-login:{}:{}", req.username, req.device_id)
+                    });
+                    self.device_verifier.verify_ed25519(
+                        &dev.public_key_ed25519_b64,
+                        msg.as_bytes(),
+                        sig_b64,
+                    )?;
                 }
                 dev.last_ip = ctx.remote_ip.map(|ip| ip.to_string());
                 dev.last_seen_at = Some(now);
                 self.store.upsert_device_session(dev).await?
             }
             None => {
-                let pubkey = req
-                    .device_public_key_ed25519_b64
-                    .clone()
-                    .ok_or_else(|| {
-                        RbacError::Unauthorized(
-                            "perangkat belum terdaftar; sertakan public key Ed25519 desktop".to_owned(),
-                        )
-                    })?;
+                let pubkey = req.device_public_key_ed25519_b64.clone().ok_or_else(|| {
+                    RbacError::Unauthorized(
+                        "perangkat belum terdaftar; sertakan public key Ed25519 desktop".to_owned(),
+                    )
+                })?;
                 let fingerprint = validate_ed25519_pubkey_and_fingerprint(&pubkey)?;
                 if let Some(sig_b64) = req.device_signature_b64.as_deref() {
-                    let msg = req
-                        .challenge
-                        .clone()
-                        .unwrap_or_else(|| format!("countimo-login:{}:{}", req.username, req.device_id));
+                    let msg = req.challenge.clone().unwrap_or_else(|| {
+                        format!("countimo-login:{}:{}", req.username, req.device_id)
+                    });
                     self.device_verifier
                         .verify_ed25519(&pubkey, msg.as_bytes(), sig_b64)?;
                 }
@@ -730,9 +735,7 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
                     session_id: Uuid::new_v4().to_string(),
                     auth_account_id: account.auth_account_id.clone(),
                     device_id: req.device_id.clone(),
-                    device_name: req
-                        .device_name
-                        .unwrap_or_else(|| req.device_id.clone()),
+                    device_name: req.device_name.unwrap_or_else(|| req.device_id.clone()),
                     public_key_ed25519_b64: pubkey,
                     fingerprint_sha256: fingerprint,
                     is_server_device: false,
@@ -746,7 +749,8 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
             }
         };
 
-        self.session_gate.restore_session(&device_session.session_id);
+        self.session_gate
+            .restore_session(&device_session.session_id);
         self.store
             .record_login_success(&account.auth_account_id, now, updated_recovery_hashes)
             .await?;
@@ -781,7 +785,9 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
         let now = self.clock.now();
         let token_hash = sha256_hex(raw_refresh_token.trim().as_bytes());
         let Some(stored) = self.store.get_refresh_token_by_hash(&token_hash).await? else {
-            return Err(RbacError::Unauthorized("refresh token tidak valid".to_owned()));
+            return Err(RbacError::Unauthorized(
+                "refresh token tidak valid".to_owned(),
+            ));
         };
 
         if stored.revoked_at.is_some() || stored.replaced_by.is_some() {
@@ -835,7 +841,11 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
             }
         }
 
-        let Some(account) = self.store.get_account_by_id(&stored.auth_account_id).await? else {
+        let Some(account) = self
+            .store
+            .get_account_by_id(&stored.auth_account_id)
+            .await?
+        else {
             return Err(RbacError::Unauthorized("akun tidak ditemukan".to_owned()));
         };
         if !account.is_active {
@@ -852,10 +862,14 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
             .get_device_session_by_id(&stored.session_id)
             .await?
         else {
-            return Err(RbacError::Unauthorized("sesi perangkat tidak ditemukan".to_owned()));
+            return Err(RbacError::Unauthorized(
+                "sesi perangkat tidak ditemukan".to_owned(),
+            ));
         };
         if device.revoked {
-            return Err(RbacError::Unauthorized("perangkat telah dicabut".to_owned()));
+            return Err(RbacError::Unauthorized(
+                "perangkat telah dicabut".to_owned(),
+            ));
         }
 
         let new_raw = generate_random_token();
@@ -939,16 +953,18 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
         let sig_bytes = B64_URL
             .decode(sig_b64)
             .map_err(|_| RbacError::Unauthorized("tanda tangan JWT tidak valid".to_owned()))?;
-        let sig_arr: [u8; 64] = sig_bytes
-            .try_into()
-            .map_err(|_| RbacError::Unauthorized("panjang tanda tangan JWT tidak valid".to_owned()))?;
+        let sig_arr: [u8; 64] = sig_bytes.try_into().map_err(|_| {
+            RbacError::Unauthorized("panjang tanda tangan JWT tidak valid".to_owned())
+        })?;
         let signature = Signature::from_bytes(&sig_arr);
         let signing_input = format!("{header_b64}.{claims_b64}");
 
         self.signing_key
             .verifying_key()
             .verify(signing_input.as_bytes(), &signature)
-            .map_err(|_| RbacError::Unauthorized("verifikasi tanda tangan Ed25519 JWT gagal".to_owned()))?;
+            .map_err(|_| {
+                RbacError::Unauthorized("verifikasi tanda tangan Ed25519 JWT gagal".to_owned())
+            })?;
 
         let claims_bytes = B64_URL
             .decode(claims_b64)
@@ -958,13 +974,16 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
 
         let now_ts = self.clock.now().timestamp();
         if claims.exp <= now_ts {
-            return Err(RbacError::Unauthorized("access token telah kedaluwarsa".to_owned()));
+            return Err(RbacError::Unauthorized(
+                "access token telah kedaluwarsa".to_owned(),
+            ));
         }
 
-        match self
-            .session_gate
-            .check_with_generation(&claims.session_id, &claims.sub, claims.generation)
-        {
+        match self.session_gate.check_with_generation(
+            &claims.session_id,
+            &claims.sub,
+            claims.generation,
+        ) {
             SessionStatus::Active => {}
             SessionStatus::Revoked => {
                 return Err(RbacError::Unauthorized(
@@ -1043,19 +1062,26 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
             module_profile: principal.module_profile.clone(),
             allowed_companies: principal.allowed_companies.clone(),
             ai_policy: principal.ai_policy.clone(),
-            generation: self.session_gate.current_generation(&principal.auth_account_id),
+            generation: self
+                .session_gate
+                .current_generation(&principal.auth_account_id),
             iat: now.timestamp(),
             exp: (now + Duration::seconds(ACCESS_TOKEN_TTL_SECONDS as i64)).timestamp(),
         };
-        let header_json = serde_json::to_vec(&header).map_err(|e| RbacError::Storage(e.to_string()))?;
-        let claims_json = serde_json::to_vec(&claims).map_err(|e| RbacError::Storage(e.to_string()))?;
+        let header_json =
+            serde_json::to_vec(&header).map_err(|e| RbacError::Storage(e.to_string()))?;
+        let claims_json =
+            serde_json::to_vec(&claims).map_err(|e| RbacError::Storage(e.to_string()))?;
         let signing_input = format!(
             "{}.{}",
             B64_URL.encode(header_json),
             B64_URL.encode(claims_json)
         );
         let sig = self.signing_key.sign(signing_input.as_bytes());
-        Ok(format!("{signing_input}.{}", B64_URL.encode(sig.to_bytes())))
+        Ok(format!(
+            "{signing_input}.{}",
+            B64_URL.encode(sig.to_bytes())
+        ))
     }
 
     #[allow(clippy::too_many_arguments)]

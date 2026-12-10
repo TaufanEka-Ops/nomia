@@ -73,7 +73,9 @@ impl FromRequestParts<AppState> for AuthenticatedUser {
         let token = auth_hdr
             .strip_prefix("Bearer ")
             .or_else(|| auth_hdr.strip_prefix("bearer "))
-            .ok_or_else(|| ServerError::Unauthorized("skema Authorization harus Bearer".to_owned()))?;
+            .ok_or_else(|| {
+                ServerError::Unauthorized("skema Authorization harus Bearer".to_owned())
+            })?;
 
         let principal = state.auth_service.verify_access_token(token)?;
         Ok(Self { principal, net })
@@ -104,7 +106,10 @@ impl FromRequestParts<AppState> for ApiV1Principal {
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/auth/bootstrap/status", get(bootstrap_status))
-        .route("/api/v1/auth/bootstrap/totp-enroll", post(bootstrap_totp_enroll))
+        .route(
+            "/api/v1/auth/bootstrap/totp-enroll",
+            post(bootstrap_totp_enroll),
+        )
         .route("/api/v1/auth/bootstrap", post(bootstrap))
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/totp/enroll", post(totp_enroll))

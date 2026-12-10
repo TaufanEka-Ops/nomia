@@ -121,7 +121,9 @@ fn extract_bearer_token(parts: &Parts) -> Result<&str, ServerError> {
         .headers
         .get(AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .ok_or_else(|| ServerError::Unauthorized("header Authorization Bearer wajib diisi".to_owned()))?;
+        .ok_or_else(|| {
+            ServerError::Unauthorized("header Authorization Bearer wajib diisi".to_owned())
+        })?;
     raw.strip_prefix("Bearer ")
         .or_else(|| raw.strip_prefix("bearer "))
         .map(str::trim)
@@ -156,7 +158,10 @@ impl FromRequestParts<AppState> for AuthenticatedAiPrincipal {
             })?;
             (p, envelope.generation)
         } else {
-            match state.auth_service.verify_access_token_with_generation(token) {
+            match state
+                .auth_service
+                .verify_access_token_with_generation(token)
+            {
                 Ok(res) => res,
                 Err(auth_err) => {
                     if std::env::var("COUNTIMO_JWT_PUBLIC_KEY_B64")
@@ -450,9 +455,8 @@ fn validate_allowed_web_url(
     allowed_web_domains: &[String],
 ) -> Result<reqwest::Url, ServerError> {
     let trimmed = raw_url.trim();
-    let parsed = reqwest::Url::parse(trimmed).map_err(|e| {
-        ServerError::Validation(format!("URL '{trimmed}' tidak valid: {e}"))
-    })?;
+    let parsed = reqwest::Url::parse(trimmed)
+        .map_err(|e| ServerError::Validation(format!("URL '{trimmed}' tidak valid: {e}")))?;
     if !matches!(parsed.scheme(), "https" | "http") {
         return Err(ServerError::Forbidden(format!(
             "skema URL '{}' ditolak (hanya http/https yang diizinkan)",
@@ -483,7 +487,10 @@ fn validate_allowed_web_url(
         )));
     }
     if let Ok(ip) = host.parse::<IpAddr>()
-        && (is_disallowed_ip(ip) || !allowed_web_domains.iter().any(|d| d.eq_ignore_ascii_case(&host)))
+        && (is_disallowed_ip(ip)
+            || !allowed_web_domains
+                .iter()
+                .any(|d| d.eq_ignore_ascii_case(&host)))
     {
         return Err(ServerError::Forbidden(format!(
             "alamat IP '{host}' ditolak oleh proteksi SSRF/whitelist"
@@ -498,7 +505,10 @@ fn validate_allowed_web_url(
     }
 
     let domain_ok = allowed_web_domains.iter().any(|raw_domain| {
-        let d = raw_domain.trim().trim_start_matches('.').to_ascii_lowercase();
+        let d = raw_domain
+            .trim()
+            .trim_start_matches('.')
+            .to_ascii_lowercase();
         !d.is_empty() && (host == d || host.ends_with(&format!(".{d}")))
     });
     if !domain_ok {
@@ -518,13 +528,9 @@ async fn fetch_bounded_web_page(parsed: &reqwest::Url) -> Result<Value, ServerEr
     let port = parsed.port_or_known_default().unwrap_or(443);
 
     if host.parse::<IpAddr>().is_err() {
-        let resolved = tokio::net::lookup_host((host, port))
-            .await
-            .map_err(|e| {
-                ServerError::Validation(format!(
-                    "gagal menyelesaikan DNS untuk host '{host}': {e}"
-                ))
-            })?;
+        let resolved = tokio::net::lookup_host((host, port)).await.map_err(|e| {
+            ServerError::Validation(format!("gagal menyelesaikan DNS untuk host '{host}': {e}"))
+        })?;
         let mut any_ip = false;
         for addr in resolved {
             any_ip = true;
@@ -549,7 +555,10 @@ async fn fetch_bounded_web_page(parsed: &reqwest::Url) -> Result<Value, ServerEr
         .map_err(|e| ServerError::Internal(format!("gagal inisialisasi klien HTTP: {e}")))?;
 
     let resp = client.get(parsed.clone()).send().await.map_err(|e| {
-        ServerError::Validation(format!("gagal mengambil halaman web '{}': {e}", parsed.as_str()))
+        ServerError::Validation(format!(
+            "gagal mengambil halaman web '{}': {e}",
+            parsed.as_str()
+        ))
     })?;
     let status = resp.status();
     if !status.is_success() {
@@ -561,7 +570,10 @@ async fn fetch_bounded_web_page(parsed: &reqwest::Url) -> Result<Value, ServerEr
     }
 
     let bytes = resp.bytes().await.map_err(|e| {
-        ServerError::Validation(format!("gagal membaca respons HTTP '{}': {e}", parsed.as_str()))
+        ServerError::Validation(format!(
+            "gagal membaca respons HTTP '{}': {e}",
+            parsed.as_str()
+        ))
     })?;
     const MAX_WEB_BYTES: usize = 65_536;
     let slice = if bytes.len() > MAX_WEB_BYTES {
@@ -596,7 +608,10 @@ async fn verify_account_pin_or_totp<S: AuthStore, C: Clock>(
             "kode 2FA TOTP tidak valid untuk persetujuan transaksi AI".to_owned(),
         ));
     }
-    if auth_service.verify_password(code, &account.password_hash).await? {
+    if auth_service
+        .verify_password(code, &account.password_hash)
+        .await?
+    {
         return Ok(());
     }
     Err(ServerError::Forbidden(
@@ -752,15 +767,12 @@ fn required_permission_for_tool(canonical_tool: &str, args: &Value) -> Permissio
 
 fn build_changed_fields_preview(args: &Value) -> Vec<FieldDiffPreview> {
     let mut diffs = Vec::new();
-    let obj = args
-        .get("fields")
-        .and_then(Value::as_object)
-        .or_else(|| {
-            args.get("records")
-                .and_then(Value::as_array)
-                .and_then(|arr| arr.first())
-                .and_then(Value::as_object)
-        });
+    let obj = args.get("fields").and_then(Value::as_object).or_else(|| {
+        args.get("records")
+            .and_then(Value::as_array)
+            .and_then(|arr| arr.first())
+            .and_then(Value::as_object)
+    });
     if let Some(map) = obj {
         for (k, v) in map {
             let masked = if k.to_ascii_lowercase().contains("password") {
@@ -918,7 +930,9 @@ pub async fn read_tool_handler(
                 .unwrap_or_default()
                 .trim()
                 .to_ascii_lowercase();
-            let module_filter = req.arguments["module"].as_str().map(|s| s.to_ascii_lowercase());
+            let module_filter = req.arguments["module"]
+                .as_str()
+                .map(|s| s.to_ascii_lowercase());
             let blocked_modules = load_blocked_modules(&state, principal).await?;
             let mut matches = Vec::new();
             for spec in state.registry.doctypes() {
@@ -1012,10 +1026,7 @@ pub async fn read_tool_handler(
             json!({ "matches": matches, "citations": ["meta:registry"] })
         }
         "baca_dokumen_referensi" => {
-            let path = req.arguments["path"]
-                .as_str()
-                .unwrap_or_default()
-                .trim();
+            let path = req.arguments["path"].as_str().unwrap_or_default().trim();
             if path.is_empty() || path.contains("..") {
                 return Err(ServerError::Validation(
                     "argumen 'path' wajib diisi dan tidak boleh mengandung '..'".to_owned(),
@@ -1154,10 +1165,7 @@ pub async fn read_tool_handler(
         }
         "cari_basis_pengetahuan" | "cari_panduan_countimo" => {
             let q = req.arguments["query"].as_str().unwrap_or_default();
-            state
-                .domain_provider
-                .search_knowledge(principal, q)
-                .await?
+            state.domain_provider.search_knowledge(principal, q).await?
         }
         "baca_lampiran"
         | "cari_lampiran"
@@ -1228,8 +1236,10 @@ async fn query_authorized_records(
     }
 
     let limit = args["limit"].as_i64().unwrap_or(50).clamp(1, 200);
-    let mut qb: QueryBuilder<'_, Postgres> =
-        QueryBuilder::new(format!("SELECT {} FROM \"{table}\" WHERE 1=1", cols.join(", ")));
+    let mut qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(format!(
+        "SELECT {} FROM \"{table}\" WHERE 1=1",
+        cols.join(", ")
+    ));
 
     if !decision.bypass_rls {
         if spec_has_company_column(spec) && !principal.allowed_companies.is_empty() {
@@ -1270,7 +1280,10 @@ async fn query_authorized_records(
     for row in rows {
         let mut obj = Map::new();
         obj.insert("name".to_owned(), json!(row.try_get::<String, _>("name")?));
-        obj.insert("owner".to_owned(), json!(row.try_get::<String, _>("owner")?));
+        obj.insert(
+            "owner".to_owned(),
+            json!(row.try_get::<String, _>("owner")?),
+        );
         obj.insert(
             "docstatus".to_owned(),
             json!(row.try_get::<i16, _>("docstatus")?),
@@ -1350,8 +1363,7 @@ pub async fn prepare_tool_handler(
                 spec,
                 decision.max_writable_permlevel,
             )?;
-            authz::enforce_authorization_rules(&state, principal, spec, &payload_map, None)
-                .await?;
+            authz::enforce_authorization_rules(&state, principal, spec, &payload_map, None).await?;
         }
     }
 
@@ -1366,7 +1378,8 @@ pub async fn prepare_tool_handler(
         )));
     }
 
-    let requires_pin_or_totp = match (monetary_total, principal.ai_policy.require_pin_above_amount) {
+    let requires_pin_or_totp = match (monetary_total, principal.ai_policy.require_pin_above_amount)
+    {
         (Some(total), Some(threshold)) => total >= threshold,
         _ => false,
     };
@@ -1461,9 +1474,8 @@ pub async fn execute_tool_handler(
         ));
     }
 
-    let challenge_uuid = Uuid::parse_str(&approval.challenge_id).map_err(|_| {
-        ServerError::Validation("challenge_id harus berupa UUID valid".to_owned())
-    })?;
+    let challenge_uuid = Uuid::parse_str(&approval.challenge_id)
+        .map_err(|_| ServerError::Validation("challenge_id harus berupa UUID valid".to_owned()))?;
     let account_uuid = Uuid::parse_str(&principal.auth_account_id).map_err(|_| {
         ServerError::Validation("auth_account_id harus berupa UUID valid".to_owned())
     })?;
@@ -1483,10 +1495,8 @@ pub async fn execute_tool_handler(
         .ok_or_else(|| {
             ServerError::Forbidden("tanda tangan server_signature_b64 wajib disertakan".to_owned())
         })?;
-    let msg = challenge_signing_message(
-        &approval.challenge_id,
-        &approval.canonical_payload_hash_hex,
-    );
+    let msg =
+        challenge_signing_message(&approval.challenge_id, &approval.canonical_payload_hash_hex);
     verify_ed25519_b64(&auth.runtime.server_keypair.public_key_b64(), &msg, srv_sig)?;
 
     // Look up enrolled desktop Ed25519 Device Key & verify Device signature
@@ -1510,10 +1520,8 @@ pub async fn execute_tool_handler(
         ));
     }
     let device_pk_b64: String = device_row.try_get("public_key_ed25519_b64")?;
-    let signing_msg = challenge_signing_message(
-        &approval.challenge_id,
-        &approval.canonical_payload_hash_hex,
-    );
+    let signing_msg =
+        challenge_signing_message(&approval.challenge_id, &approval.canonical_payload_hash_hex);
     verify_ed25519_b64(&device_pk_b64, &signing_msg, &approval.device_signature_b64)?;
 
     // Fetch stored challenge to determine canonical tool name & check payload hash before consuming
@@ -1605,9 +1613,7 @@ pub async fn execute_tool_handler(
             .get_account_by_id(&principal.auth_account_id)
             .await?
             .ok_or_else(|| {
-                ServerError::Forbidden(
-                    "akun tidak ditemukan untuk verifikasi PIN/TOTP".to_owned(),
-                )
+                ServerError::Forbidden("akun tidak ditemukan untuk verifikasi PIN/TOTP".to_owned())
             })?;
         verify_account_pin_or_totp(&state.auth_service, &account, code).await?;
     }
@@ -1894,9 +1900,7 @@ async fn insert_draft_row(
     FetchFromResolver::resolve_for_write(tx, &state.registry, spec, &mut payload).await?;
 
     let doc_name = generate_doc_name(tx, spec, &payload).await?;
-    if spec.kind == EntityKind::Tree
-        && !payload.contains_key("lft")
-        && !payload.contains_key("rgt")
+    if spec.kind == EntityKind::Tree && !payload.contains_key("lft") && !payload.contains_key("rgt")
     {
         let p_col = TreeEngine::parent_column(spec);
         let parent_val = payload
@@ -1930,7 +1934,16 @@ async fn insert_draft_row(
     }
 
     insert_physical_row(tx, spec, &doc_name, &payload, &principal.user_id, None).await?;
-    replace_children(tx, state, spec, &doc_name, &payload, &principal.user_id, false).await?;
+    replace_children(
+        tx,
+        state,
+        spec,
+        &doc_name,
+        &payload,
+        &principal.user_id,
+        false,
+    )
+    .await?;
 
     authz::verify_row_rls_access(
         tx,
@@ -1969,7 +1982,9 @@ async fn update_draft_row(
     .bind(doc_name)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| ServerError::NotFound(format!("{} '{doc_name}' tidak ditemukan", spec.label_id)))?;
+    .ok_or_else(|| {
+        ServerError::NotFound(format!("{} '{doc_name}' tidak ditemukan", spec.label_id))
+    })?;
 
     let ds: i16 = existing.try_get("docstatus")?;
     if ds != 0 {
@@ -2059,7 +2074,9 @@ async fn delete_draft_row(
     .bind(doc_name)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| ServerError::NotFound(format!("{} '{doc_name}' tidak ditemukan", spec.label_id)))?;
+    .ok_or_else(|| {
+        ServerError::NotFound(format!("{} '{doc_name}' tidak ditemukan", spec.label_id))
+    })?;
 
     authz::verify_row_rls_access(
         tx,
@@ -2133,7 +2150,9 @@ async fn transition_doc_status(
     .bind(doc_name)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| ServerError::NotFound(format!("{} '{doc_name}' tidak ditemukan", spec.label_id)))?;
+    .ok_or_else(|| {
+        ServerError::NotFound(format!("{} '{doc_name}' tidak ditemukan", spec.label_id))
+    })?;
 
     authz::verify_row_rls_access(
         tx,
@@ -2317,9 +2336,7 @@ pub async fn get_kill_switch_handler(
     auth: AuthenticatedAiPrincipal,
     State(state): State<AppState>,
 ) -> Result<Json<KillSwitchState>, ServerError> {
-    let ks = load_db_kill_switch(&state.pool)
-        .await?
-        .unwrap_or_default();
+    let ks = load_db_kill_switch(&state.pool).await?.unwrap_or_default();
     let _ = auth;
     Ok(Json(ks))
 }
@@ -2457,10 +2474,7 @@ mod tests {
                 ]
             }]
         });
-        assert_eq!(
-            extract_monetary_total(&items),
-            Some(Decimal::new(75000, 0))
-        );
+        assert_eq!(extract_monetary_total(&items), Some(Decimal::new(75000, 0)));
     }
 
     #[tokio::test]
@@ -2470,7 +2484,10 @@ mod tests {
         let provider = ServerDomainProvider::new(registry);
         let principal = test_principal(UserTier::Tier2Head, AiMode::FullWithConfirmation);
 
-        let actions = provider.find_domain_actions(&principal, "sales").await.unwrap();
+        let actions = provider
+            .find_domain_actions(&principal, "sales")
+            .await
+            .unwrap();
         assert!(!actions["actions"].as_array().unwrap().is_empty());
 
         let desc = provider
@@ -2524,7 +2541,11 @@ mod tests {
                 .body(Body::from("{}"))
                 .unwrap();
             let resp = app.clone().oneshot(req).await.unwrap();
-            assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "{uri} should return 401");
+            assert_eq!(
+                resp.status(),
+                StatusCode::UNAUTHORIZED,
+                "{uri} should return 401"
+            );
         }
 
         // 2. JWT signed by injected `with_ai_runtime` passes signature verification (reaches SessionGate -> 403),
@@ -2561,7 +2582,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sales_invoice_accounts_user_permits_read_create_submit_while_draft_only_blocks_submit() {
+    async fn sales_invoice_accounts_user_permits_read_create_submit_while_draft_only_blocks_submit()
+    {
         let specs_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs");
         let registry = MetadataRegistry::load_from_dir(&specs_dir).unwrap();
         let spec = registry.get("sales_invoice").expect("sales_invoice spec");
@@ -2578,8 +2600,9 @@ mod tests {
             PermissionAction::Create,
             PermissionAction::Submit,
         ] {
-            let decision = PolicyGate::evaluate_doctype_with_context(&staff, spec, action, &[], None)
-                .expect("PolicyGate evaluate_doctype_with_context offline");
+            let decision =
+                PolicyGate::evaluate_doctype_with_context(&staff, spec, action, &[], None)
+                    .expect("PolicyGate evaluate_doctype_with_context offline");
             assert!(
                 decision.allowed,
                 "Accounts User role must grant {action:?} on Sales Invoice"
@@ -2707,20 +2730,36 @@ mod tests {
             updated_at: fixed_now,
         };
 
-        assert!(verify_account_pin_or_totp(&auth_svc, &account, "bypass").await.is_err());
-        assert!(verify_account_pin_or_totp(&auth_svc, &account, "000000").await.is_err());
+        assert!(
+            verify_account_pin_or_totp(&auth_svc, &account, "bypass")
+                .await
+                .is_err()
+        );
+        assert!(
+            verify_account_pin_or_totp(&auth_svc, &account, "000000")
+                .await
+                .is_err()
+        );
         let valid_totp = generate_totp_code(
             &enrollment.secret_base32,
             "kasir",
             fixed_now.timestamp().max(0) as u64,
         )
         .unwrap();
-        assert!(verify_account_pin_or_totp(&auth_svc, &account, &valid_totp).await.is_ok());
+        assert!(
+            verify_account_pin_or_totp(&auth_svc, &account, &valid_totp)
+                .await
+                .is_ok()
+        );
 
         // When TOTP is disabled, Argon2id password/PIN is verified
         account.totp_enabled = false;
         account.totp_secret_enc = None;
-        assert!(verify_account_pin_or_totp(&auth_svc, &account, "bypass").await.is_err());
+        assert!(
+            verify_account_pin_or_totp(&auth_svc, &account, "bypass")
+                .await
+                .is_err()
+        );
         assert!(
             verify_account_pin_or_totp(&auth_svc, &account, "PinRahasia#2026")
                 .await
@@ -2769,13 +2808,14 @@ mod tests {
                 let _ = sock.write_all(resp.as_bytes()).await;
             }
         });
-        let local_url = reqwest::Url::parse(&format!("http://127.0.0.1:{}/kurs", addr.port())).unwrap();
+        let local_url =
+            reqwest::Url::parse(&format!("http://127.0.0.1:{}/kurs", addr.port())).unwrap();
         let fetched = fetch_bounded_web_page(&local_url).await.unwrap();
         assert_eq!(fetched["tainted"], json!(true));
         assert!(
-            fetched["content"]
-                .as_str()
-                .is_some_and(|s| s.contains("Kurs Tengah BI: 16000") && s.contains("<untrusted_data"))
+            fetched["content"].as_str().is_some_and(
+                |s| s.contains("Kurs Tengah BI: 16000") && s.contains("<untrusted_data")
+            )
         );
     }
 

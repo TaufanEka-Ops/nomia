@@ -7,7 +7,9 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64_STD;
 use chrono::{DateTime, Duration, Utc};
 use countimo_metadata::DocPermSpec;
-use countimo_types::{AiAccountPolicy, AuthPrincipal, DevicePublicKeyInfo, KillSwitchState, UserTier};
+use countimo_types::{
+    AiAccountPolicy, AuthPrincipal, DevicePublicKeyInfo, KillSwitchState, UserTier,
+};
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -85,26 +87,26 @@ impl DeviceKeyVerifier for Ed25519DeviceKeyVerifier {
         message: &[u8],
         signature_b64: &str,
     ) -> Result<(), RbacError> {
-        let pk_bytes = B64_STD
-            .decode(public_key_b64.trim())
-            .map_err(|_| RbacError::Unauthorized("format public key perangkat tidak valid".into()))?;
-        let pk_arr: [u8; 32] = pk_bytes
-            .try_into()
-            .map_err(|_| RbacError::Unauthorized("panjang public key Ed25519 harus 32 byte".into()))?;
+        let pk_bytes = B64_STD.decode(public_key_b64.trim()).map_err(|_| {
+            RbacError::Unauthorized("format public key perangkat tidak valid".into())
+        })?;
+        let pk_arr: [u8; 32] = pk_bytes.try_into().map_err(|_| {
+            RbacError::Unauthorized("panjang public key Ed25519 harus 32 byte".into())
+        })?;
         let verifying_key = VerifyingKey::from_bytes(&pk_arr)
             .map_err(|_| RbacError::Unauthorized("public key Ed25519 tidak valid".into()))?;
 
-        let sig_bytes = B64_STD
-            .decode(signature_b64.trim())
-            .map_err(|_| RbacError::Unauthorized("format tanda tangan perangkat tidak valid".into()))?;
-        let sig_arr: [u8; 64] = sig_bytes
-            .try_into()
-            .map_err(|_| RbacError::Unauthorized("panjang tanda tangan Ed25519 harus 64 byte".into()))?;
+        let sig_bytes = B64_STD.decode(signature_b64.trim()).map_err(|_| {
+            RbacError::Unauthorized("format tanda tangan perangkat tidak valid".into())
+        })?;
+        let sig_arr: [u8; 64] = sig_bytes.try_into().map_err(|_| {
+            RbacError::Unauthorized("panjang tanda tangan Ed25519 harus 64 byte".into())
+        })?;
         let sig = Signature::from_bytes(&sig_arr);
 
-        verifying_key
-            .verify(message, &sig)
-            .map_err(|_| RbacError::Unauthorized("tanda tangan Device Key Ed25519 gagal diverifikasi".into()))
+        verifying_key.verify(message, &sig).map_err(|_| {
+            RbacError::Unauthorized("tanda tangan Device Key Ed25519 gagal diverifikasi".into())
+        })
     }
 }
 
@@ -290,13 +292,19 @@ pub trait AuthStore: Send + Sync {
         consumed_recovery_hashes: Option<Vec<String>>,
     ) -> BoxFuture<'_, ()>;
 
-    fn upsert_device_session(&self, session: DeviceSessionRecord) -> BoxFuture<'_, DeviceSessionRecord>;
+    fn upsert_device_session(
+        &self,
+        session: DeviceSessionRecord,
+    ) -> BoxFuture<'_, DeviceSessionRecord>;
     fn get_device_session(
         &self,
         auth_account_id: &str,
         device_id: &str,
     ) -> BoxFuture<'_, Option<DeviceSessionRecord>>;
-    fn get_device_session_by_id(&self, session_id: &str) -> BoxFuture<'_, Option<DeviceSessionRecord>>;
+    fn get_device_session_by_id(
+        &self,
+        session_id: &str,
+    ) -> BoxFuture<'_, Option<DeviceSessionRecord>>;
     fn revoke_device_session(
         &self,
         session_id: &str,
@@ -336,13 +344,19 @@ pub trait AuthStore: Send + Sync {
     fn append_audit_log(&self, entry: AuditLogEntry) -> BoxFuture<'_, ()>;
     fn list_audit_logs(&self, limit: usize) -> BoxFuture<'_, Vec<AuditLogEntry>>;
 
-    fn list_custom_docperms(&self, doctype: Option<&str>) -> BoxFuture<'_, Vec<CustomDocPermRecord>>;
+    fn list_custom_docperms(
+        &self,
+        doctype: Option<&str>,
+    ) -> BoxFuture<'_, Vec<CustomDocPermRecord>>;
     fn upsert_custom_docperm(&self, rec: CustomDocPermRecord) -> BoxFuture<'_, ()>;
     fn get_module_profile(&self, name: &str) -> BoxFuture<'_, Option<ModuleProfileRecord>>;
     fn upsert_module_profile(&self, profile: ModuleProfileRecord) -> BoxFuture<'_, ()>;
     fn list_user_permissions(&self, user_id: &str) -> BoxFuture<'_, Vec<StoredUserPermission>>;
     fn upsert_user_permission(&self, perm: StoredUserPermission) -> BoxFuture<'_, ()>;
-    fn list_authorization_rules(&self, doctype: Option<&str>) -> BoxFuture<'_, Vec<AuthorizationRuleRecord>>;
+    fn list_authorization_rules(
+        &self,
+        doctype: Option<&str>,
+    ) -> BoxFuture<'_, Vec<AuthorizationRuleRecord>>;
     fn upsert_authorization_rule(&self, rule: AuthorizationRuleRecord) -> BoxFuture<'_, ()>;
 }
 
@@ -438,9 +452,7 @@ impl AuthStore for InMemoryAuthStore {
     ) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             let mut g = self.inner.write().expect("mem store lock");
-            if g.bootstrap.is_locked
-                || g.accounts.values().any(|a| a.tier.is_admin_server())
-            {
+            if g.bootstrap.is_locked || g.accounts.values().any(|a| a.tier.is_admin_server()) {
                 return Err(RbacError::Conflict(
                     "bootstrap Admin Server (Tier 0) sudah terkunci permanen".into(),
                 ));
@@ -461,10 +473,7 @@ impl AuthStore for InMemoryAuthStore {
         let uname = username.to_owned();
         Box::pin(async move {
             let g = self.inner.read().expect("mem store lock");
-            Ok(g.accounts
-                .values()
-                .find(|a| a.username == uname)
-                .cloned())
+            Ok(g.accounts.values().find(|a| a.username == uname).cloned())
         })
     }
 
@@ -549,7 +558,10 @@ impl AuthStore for InMemoryAuthStore {
         })
     }
 
-    fn upsert_device_session(&self, session: DeviceSessionRecord) -> BoxFuture<'_, DeviceSessionRecord> {
+    fn upsert_device_session(
+        &self,
+        session: DeviceSessionRecord,
+    ) -> BoxFuture<'_, DeviceSessionRecord> {
         Box::pin(async move {
             let mut g = self.inner.write().expect("mem store lock");
             if let Some(existing_id) = g
@@ -565,7 +577,8 @@ impl AuthStore for InMemoryAuthStore {
                 g.sessions.insert(existing_id, updated.clone());
                 return Ok(updated);
             }
-            g.sessions.insert(session.session_id.clone(), session.clone());
+            g.sessions
+                .insert(session.session_id.clone(), session.clone());
             Ok(session)
         })
     }
@@ -586,7 +599,10 @@ impl AuthStore for InMemoryAuthStore {
         })
     }
 
-    fn get_device_session_by_id(&self, session_id: &str) -> BoxFuture<'_, Option<DeviceSessionRecord>> {
+    fn get_device_session_by_id(
+        &self,
+        session_id: &str,
+    ) -> BoxFuture<'_, Option<DeviceSessionRecord>> {
         let sid = session_id.to_owned();
         Box::pin(async move {
             let g = self.inner.read().expect("mem store lock");
@@ -673,7 +689,8 @@ impl AuthStore for InMemoryAuthStore {
                 old.revoked_at = Some(revoked_at);
                 old.replaced_by = Some(new_token.token_id.clone());
             }
-            g.refresh_tokens.insert(new_token.token_id.clone(), new_token);
+            g.refresh_tokens
+                .insert(new_token.token_id.clone(), new_token);
             Ok(())
         })
     }
@@ -737,7 +754,10 @@ impl AuthStore for InMemoryAuthStore {
         })
     }
 
-    fn list_custom_docperms(&self, doctype: Option<&str>) -> BoxFuture<'_, Vec<CustomDocPermRecord>> {
+    fn list_custom_docperms(
+        &self,
+        doctype: Option<&str>,
+    ) -> BoxFuture<'_, Vec<CustomDocPermRecord>> {
         let dt = doctype.map(str::to_owned);
         Box::pin(async move {
             let g = self.inner.read().expect("mem store lock");
@@ -794,7 +814,10 @@ impl AuthStore for InMemoryAuthStore {
         })
     }
 
-    fn list_authorization_rules(&self, doctype: Option<&str>) -> BoxFuture<'_, Vec<AuthorizationRuleRecord>> {
+    fn list_authorization_rules(
+        &self,
+        doctype: Option<&str>,
+    ) -> BoxFuture<'_, Vec<AuthorizationRuleRecord>> {
         let dt = doctype.map(str::to_owned);
         Box::pin(async move {
             let g = self.inner.read().expect("mem store lock");
@@ -815,10 +838,8 @@ impl AuthStore for InMemoryAuthStore {
     }
 }
 
-pub const SQL_LIST_CUSTOM_DOCPERMS_BY_PARENT: &str =
-    "SELECT \"id\", \"parent\", \"role\", \"permlevel\", \"if_owner\", \"read\", \"write\", \"create\", \"delete\", \"submit\", \"cancel\", \"amend\", \"report\", \"export\", \"import\", \"print\", \"email\", \"select\", \"share\" FROM \"sys_rbac_custom_docperm\" WHERE \"parent\" = $1";
-pub const SQL_LIST_CUSTOM_DOCPERMS_ALL: &str =
-    "SELECT \"id\", \"parent\", \"role\", \"permlevel\", \"if_owner\", \"read\", \"write\", \"create\", \"delete\", \"submit\", \"cancel\", \"amend\", \"report\", \"export\", \"import\", \"print\", \"email\", \"select\", \"share\" FROM \"sys_rbac_custom_docperm\"";
+pub const SQL_LIST_CUSTOM_DOCPERMS_BY_PARENT: &str = "SELECT \"id\", \"parent\", \"role\", \"permlevel\", \"if_owner\", \"read\", \"write\", \"create\", \"delete\", \"submit\", \"cancel\", \"amend\", \"report\", \"export\", \"import\", \"print\", \"email\", \"select\", \"share\" FROM \"sys_rbac_custom_docperm\" WHERE \"parent\" = $1";
+pub const SQL_LIST_CUSTOM_DOCPERMS_ALL: &str = "SELECT \"id\", \"parent\", \"role\", \"permlevel\", \"if_owner\", \"read\", \"write\", \"create\", \"delete\", \"submit\", \"cancel\", \"amend\", \"report\", \"export\", \"import\", \"print\", \"email\", \"select\", \"share\" FROM \"sys_rbac_custom_docperm\"";
 pub const SQL_UPSERT_CUSTOM_DOCPERM: &str =
     "INSERT INTO \"sys_rbac_custom_docperm\" (\"id\", \"parent\", \"role\", \"permlevel\", \"if_owner\", \"read\", \"write\", \"create\", \"delete\", \"submit\", \"cancel\", \"amend\", \"report\", \"export\", \"import\", \"print\", \"email\", \"select\", \"share\")
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
@@ -828,22 +849,17 @@ pub const SQL_UPSERT_CUSTOM_DOCPERM: &str =
        \"submit\" = EXCLUDED.\"submit\", \"cancel\" = EXCLUDED.\"cancel\", \"amend\" = EXCLUDED.\"amend\", \"report\" = EXCLUDED.\"report\",
        \"export\" = EXCLUDED.\"export\", \"import\" = EXCLUDED.\"import\", \"print\" = EXCLUDED.\"print\", \"email\" = EXCLUDED.\"email\",
        \"select\" = EXCLUDED.\"select\", \"share\" = EXCLUDED.\"share\"";
-pub const SQL_GET_MODULE_PROFILE: &str =
-    "SELECT \"module_profile_name\", \"blocked_modules\" FROM \"sys_rbac_module_profile\" WHERE \"module_profile_name\" = $1";
-pub const SQL_UPSERT_MODULE_PROFILE: &str =
-    "INSERT INTO \"sys_rbac_module_profile\" (\"module_profile_name\", \"blocked_modules\", \"updated_at\") VALUES ($1, $2, NOW()) ON CONFLICT (\"module_profile_name\") DO UPDATE SET \"blocked_modules\" = EXCLUDED.\"blocked_modules\", \"updated_at\" = NOW()";
-pub const SQL_LIST_USER_PERMISSIONS: &str =
-    "SELECT \"id\"::text AS \"id\", \"user_id\", \"allow_doctype\", \"for_value\", \"applicable_for\", \"hide_descendants\", \"is_default\" FROM \"sys_rbac_user_permission\" WHERE \"user_id\" = $1";
+pub const SQL_GET_MODULE_PROFILE: &str = "SELECT \"module_profile_name\", \"blocked_modules\" FROM \"sys_rbac_module_profile\" WHERE \"module_profile_name\" = $1";
+pub const SQL_UPSERT_MODULE_PROFILE: &str = "INSERT INTO \"sys_rbac_module_profile\" (\"module_profile_name\", \"blocked_modules\", \"updated_at\") VALUES ($1, $2, NOW()) ON CONFLICT (\"module_profile_name\") DO UPDATE SET \"blocked_modules\" = EXCLUDED.\"blocked_modules\", \"updated_at\" = NOW()";
+pub const SQL_LIST_USER_PERMISSIONS: &str = "SELECT \"id\"::text AS \"id\", \"user_id\", \"allow_doctype\", \"for_value\", \"applicable_for\", \"hide_descendants\", \"is_default\" FROM \"sys_rbac_user_permission\" WHERE \"user_id\" = $1";
 pub const SQL_UPSERT_USER_PERMISSION: &str =
     "INSERT INTO \"sys_rbac_user_permission\" (\"id\", \"user_id\", \"allow_doctype\", \"for_value\", \"applicable_for\", \"hide_descendants\", \"is_default\")
      VALUES ($1::uuid, $2, $3, $4, $5, $6, $7)
      ON CONFLICT (\"id\") DO UPDATE SET
        \"user_id\" = EXCLUDED.\"user_id\", \"allow_doctype\" = EXCLUDED.\"allow_doctype\", \"for_value\" = EXCLUDED.\"for_value\",
        \"applicable_for\" = EXCLUDED.\"applicable_for\", \"hide_descendants\" = EXCLUDED.\"hide_descendants\", \"is_default\" = EXCLUDED.\"is_default\"";
-pub const SQL_LIST_AUTHORIZATION_RULES_BY_DOCTYPE: &str =
-    "SELECT \"id\"::text AS \"id\", \"transaction\", \"based_on\", \"company\", \"value\", \"system_role\", \"system_user\", \"approving_role\", \"approving_user\" FROM \"sys_rbac_authorization_rule\" WHERE \"transaction\" = $1";
-pub const SQL_LIST_AUTHORIZATION_RULES_ALL: &str =
-    "SELECT \"id\"::text AS \"id\", \"transaction\", \"based_on\", \"company\", \"value\", \"system_role\", \"system_user\", \"approving_role\", \"approving_user\" FROM \"sys_rbac_authorization_rule\"";
+pub const SQL_LIST_AUTHORIZATION_RULES_BY_DOCTYPE: &str = "SELECT \"id\"::text AS \"id\", \"transaction\", \"based_on\", \"company\", \"value\", \"system_role\", \"system_user\", \"approving_role\", \"approving_user\" FROM \"sys_rbac_authorization_rule\" WHERE \"transaction\" = $1";
+pub const SQL_LIST_AUTHORIZATION_RULES_ALL: &str = "SELECT \"id\"::text AS \"id\", \"transaction\", \"based_on\", \"company\", \"value\", \"system_role\", \"system_user\", \"approving_role\", \"approving_user\" FROM \"sys_rbac_authorization_rule\"";
 pub const SQL_UPSERT_AUTHORIZATION_RULE: &str =
     "INSERT INTO \"sys_rbac_authorization_rule\" (\"id\", \"transaction\", \"based_on\", \"company\", \"value\", \"system_role\", \"system_user\", \"approving_role\", \"approving_user\")
      VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -874,9 +890,10 @@ fn validate_uuid_str<'a>(val: &'a str, label: &str) -> Result<&'a str, RbacError
 }
 
 fn map_account_row(row: &sqlx::postgres::PgRow) -> Result<AuthAccountRecord, RbacError> {
-    let tier_i16: i16 = row.try_get("tier").map_err(|e| RbacError::Storage(e.to_string()))?;
-    let tier = UserTier::try_from(tier_i16 as u8)
+    let tier_i16: i16 = row
+        .try_get("tier")
         .map_err(|e| RbacError::Storage(e.to_string()))?;
+    let tier = UserTier::try_from(tier_i16 as u8).map_err(|e| RbacError::Storage(e.to_string()))?;
     let recovery_val: Value = row
         .try_get("recovery_code_hashes")
         .map_err(|e| RbacError::Storage(e.to_string()))?;
@@ -887,9 +904,7 @@ fn map_account_row(row: &sqlx::postgres::PgRow) -> Result<AuthAccountRecord, Rba
         .try_get("allowed_companies")
         .map_err(|e| RbacError::Storage(e.to_string()))?;
 
-    let ai_enabled: bool = row
-        .try_get("ai_enabled")
-        .unwrap_or(false);
+    let ai_enabled: bool = row.try_get("ai_enabled").unwrap_or(false);
     let ai_mode_str: String = row
         .try_get("ai_mode")
         .unwrap_or_else(|_| "disabled".to_owned());
@@ -1020,12 +1035,11 @@ LEFT JOIN "sys_ai_account_policy" p ON p."auth_account_id" = a."auth_account_id"
 impl AuthStore for PgAuthStore {
     fn count_tier0_accounts(&self) -> BoxFuture<'_, usize> {
         Box::pin(async move {
-            let count: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM \"sys_auth_account\" WHERE \"tier\" = 0",
-            )
-            .fetch_one(&self.pool)
-            .await
-            .map_err(|e| RbacError::Storage(e.to_string()))?;
+            let count: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM \"sys_auth_account\" WHERE \"tier\" = 0")
+                    .fetch_one(&self.pool)
+                    .await
+                    .map_err(|e| RbacError::Storage(e.to_string()))?;
             Ok(count.max(0) as usize)
         })
     }
@@ -1044,7 +1058,9 @@ impl AuthStore for PgAuthStore {
                 .await
                 .map_err(|e| RbacError::Storage(e.to_string()))?;
             match row {
-                Some(r) => Ok(Some(map_account_row(&r)?.to_principal(String::new(), String::new()))),
+                Some(r) => Ok(Some(
+                    map_account_row(&r)?.to_principal(String::new(), String::new()),
+                )),
                 None => Ok(None),
             }
         })
@@ -1060,7 +1076,9 @@ impl AuthStore for PgAuthStore {
             .map_err(|e| RbacError::Storage(e.to_string()))?;
             match row {
                 Some(r) => {
-                    let disabled_val: Value = r.try_get("disabled_accounts").unwrap_or_else(|_| Value::Array(vec![]));
+                    let disabled_val: Value = r
+                        .try_get("disabled_accounts")
+                        .unwrap_or_else(|_| Value::Array(vec![]));
                     Ok(KillSwitchState {
                         global_disabled: r.try_get("global_disabled").unwrap_or(false),
                         disabled_accounts: serde_json::from_value(disabled_val).unwrap_or_default(),
@@ -1106,10 +1124,7 @@ impl AuthStore for PgAuthStore {
                 Some(r) => Ok(BootstrapState {
                     is_locked: r.try_get("is_locked").unwrap_or(false),
                     setup_token_hash_hex: r.try_get("setup_token_hash_hex").ok().flatten(),
-                    bootstrapped_account_id: r
-                        .try_get("bootstrapped_account_id")
-                        .ok()
-                        .flatten(),
+                    bootstrapped_account_id: r.try_get("bootstrapped_account_id").ok().flatten(),
                 }),
                 None => Ok(BootstrapState::default()),
             }
@@ -1154,12 +1169,11 @@ impl AuthStore for PgAuthStore {
                     "bootstrap Admin Server (Tier 0) sudah terkunci permanen".into(),
                 ));
             }
-            let tier0_count: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM \"sys_auth_account\" WHERE \"tier\" = 0",
-            )
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|e| RbacError::Storage(e.to_string()))?;
+            let tier0_count: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM \"sys_auth_account\" WHERE \"tier\" = 0")
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(|e| RbacError::Storage(e.to_string()))?;
             if tier0_count > 0 {
                 return Err(RbacError::Conflict(
                     "akun Admin Server (Tier 0) sudah ada".into(),
@@ -1193,7 +1207,8 @@ impl AuthStore for PgAuthStore {
             .await
             .map_err(|e| RbacError::Storage(e.to_string()))?;
 
-            let ai_mode_json = serde_json::to_value(account.ai_policy.ai_mode).unwrap_or_else(|_| Value::String("full_with_confirmation".into()));
+            let ai_mode_json = serde_json::to_value(account.ai_policy.ai_mode)
+                .unwrap_or_else(|_| Value::String("full_with_confirmation".into()));
             let ai_mode_str = ai_mode_json.as_str().unwrap_or("full_with_confirmation");
             sqlx::query(
                 "INSERT INTO \"sys_ai_account_policy\" (\"auth_account_id\", \"ai_enabled\", \"ai_mode\", \"allowed_llm_providers\", \"max_transaction_amount_ai\", \"blocked_tools\", \"require_pin_above_amount\", \"updated_at\") VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8)",
@@ -1286,7 +1301,11 @@ impl AuthStore for PgAuthStore {
     fn create_account(&self, account: AuthAccountRecord) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             let acc_id = validate_uuid_str(&account.auth_account_id, "auth_account_id")?;
-            let mut tx = self.pool.begin().await.map_err(|e| RbacError::Storage(e.to_string()))?;
+            let mut tx = self
+                .pool
+                .begin()
+                .await
+                .map_err(|e| RbacError::Storage(e.to_string()))?;
             sqlx::query(
                 "INSERT INTO \"sys_auth_account\" (\"auth_account_id\", \"user_id\", \"username\", \"password_hash\", \"tier\", \"totp_secret_enc\", \"totp_enabled\", \"recovery_code_hashes\", \"failed_attempts\", \"locked_until\", \"is_active\", \"roles\", \"module_profile\", \"allowed_companies\", \"last_login_at\", \"created_at\", \"updated_at\") VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
             )
@@ -1318,7 +1337,8 @@ impl AuthStore for PgAuthStore {
                 RbacError::Storage(e.to_string())
             })?;
 
-            let ai_mode_json = serde_json::to_value(account.ai_policy.ai_mode).unwrap_or_else(|_| Value::String("disabled".into()));
+            let ai_mode_json = serde_json::to_value(account.ai_policy.ai_mode)
+                .unwrap_or_else(|_| Value::String("disabled".into()));
             let ai_mode_str = ai_mode_json.as_str().unwrap_or("disabled");
             sqlx::query(
                 "INSERT INTO \"sys_ai_account_policy\" (\"auth_account_id\", \"ai_enabled\", \"ai_mode\", \"allowed_llm_providers\", \"max_transaction_amount_ai\", \"blocked_tools\", \"require_pin_above_amount\", \"updated_at\") VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8)",
@@ -1335,7 +1355,9 @@ impl AuthStore for PgAuthStore {
             .await
             .map_err(|e| RbacError::Storage(e.to_string()))?;
 
-            tx.commit().await.map_err(|e| RbacError::Storage(e.to_string()))?;
+            tx.commit()
+                .await
+                .map_err(|e| RbacError::Storage(e.to_string()))?;
             Ok(())
         })
     }
@@ -1419,7 +1441,10 @@ impl AuthStore for PgAuthStore {
         })
     }
 
-    fn upsert_device_session(&self, session: DeviceSessionRecord) -> BoxFuture<'_, DeviceSessionRecord> {
+    fn upsert_device_session(
+        &self,
+        session: DeviceSessionRecord,
+    ) -> BoxFuture<'_, DeviceSessionRecord> {
         Box::pin(async move {
             let acc_id = validate_uuid_str(&session.auth_account_id, "auth_account_id")?;
             let sess_id = validate_uuid_str(&session.session_id, "session_id")?;
@@ -1477,7 +1502,10 @@ impl AuthStore for PgAuthStore {
         })
     }
 
-    fn get_device_session_by_id(&self, session_id: &str) -> BoxFuture<'_, Option<DeviceSessionRecord>> {
+    fn get_device_session_by_id(
+        &self,
+        session_id: &str,
+    ) -> BoxFuture<'_, Option<DeviceSessionRecord>> {
         let sid = session_id.to_owned();
         Box::pin(async move {
             let sid = validate_uuid_str(&sid, "session_id")?;
@@ -1500,7 +1528,11 @@ impl AuthStore for PgAuthStore {
         let sid = session_id.to_owned();
         Box::pin(async move {
             let sid = validate_uuid_str(&sid, "session_id")?;
-            let mut tx = self.pool.begin().await.map_err(|e| RbacError::Storage(e.to_string()))?;
+            let mut tx = self
+                .pool
+                .begin()
+                .await
+                .map_err(|e| RbacError::Storage(e.to_string()))?;
             sqlx::query("UPDATE \"sys_device_session\" SET \"revoked\" = TRUE, \"revoked_at\" = $2 WHERE \"session_id\" = $1::uuid")
                 .bind(sid)
                 .bind(revoked_at)
@@ -1513,7 +1545,9 @@ impl AuthStore for PgAuthStore {
                 .execute(&mut *tx)
                 .await
                 .map_err(|e| RbacError::Storage(e.to_string()))?;
-            tx.commit().await.map_err(|e| RbacError::Storage(e.to_string()))?;
+            tx.commit()
+                .await
+                .map_err(|e| RbacError::Storage(e.to_string()))?;
             Ok(())
         })
     }
@@ -1526,7 +1560,11 @@ impl AuthStore for PgAuthStore {
         let acc_id = auth_account_id.to_owned();
         Box::pin(async move {
             let acc_id = validate_uuid_str(&acc_id, "auth_account_id")?;
-            let mut tx = self.pool.begin().await.map_err(|e| RbacError::Storage(e.to_string()))?;
+            let mut tx = self
+                .pool
+                .begin()
+                .await
+                .map_err(|e| RbacError::Storage(e.to_string()))?;
             sqlx::query("UPDATE \"sys_device_session\" SET \"revoked\" = TRUE, \"revoked_at\" = $2 WHERE \"auth_account_id\" = $1::uuid")
                 .bind(acc_id)
                 .bind(revoked_at)
@@ -1539,7 +1577,9 @@ impl AuthStore for PgAuthStore {
                 .execute(&mut *tx)
                 .await
                 .map_err(|e| RbacError::Storage(e.to_string()))?;
-            tx.commit().await.map_err(|e| RbacError::Storage(e.to_string()))?;
+            tx.commit()
+                .await
+                .map_err(|e| RbacError::Storage(e.to_string()))?;
             Ok(())
         })
     }
@@ -1589,15 +1629,33 @@ impl AuthStore for PgAuthStore {
             .map_err(|e| RbacError::Storage(e.to_string()))?;
             match row {
                 Some(r) => Ok(Some(RefreshTokenRecord {
-                    token_id: r.try_get("token_id").map_err(|e| RbacError::Storage(e.to_string()))?,
-                    family_id: r.try_get("family_id").map_err(|e| RbacError::Storage(e.to_string()))?,
-                    session_id: r.try_get("session_id").map_err(|e| RbacError::Storage(e.to_string()))?,
-                    auth_account_id: r.try_get("auth_account_id").map_err(|e| RbacError::Storage(e.to_string()))?,
-                    token_hash_hex: r.try_get("token_hash_hex").map_err(|e| RbacError::Storage(e.to_string()))?,
-                    expires_at: r.try_get("expires_at").map_err(|e| RbacError::Storage(e.to_string()))?,
-                    revoked_at: r.try_get("revoked_at").map_err(|e| RbacError::Storage(e.to_string()))?,
-                    replaced_by: r.try_get("replaced_by").map_err(|e| RbacError::Storage(e.to_string()))?,
-                    created_at: r.try_get("created_at").map_err(|e| RbacError::Storage(e.to_string()))?,
+                    token_id: r
+                        .try_get("token_id")
+                        .map_err(|e| RbacError::Storage(e.to_string()))?,
+                    family_id: r
+                        .try_get("family_id")
+                        .map_err(|e| RbacError::Storage(e.to_string()))?,
+                    session_id: r
+                        .try_get("session_id")
+                        .map_err(|e| RbacError::Storage(e.to_string()))?,
+                    auth_account_id: r
+                        .try_get("auth_account_id")
+                        .map_err(|e| RbacError::Storage(e.to_string()))?,
+                    token_hash_hex: r
+                        .try_get("token_hash_hex")
+                        .map_err(|e| RbacError::Storage(e.to_string()))?,
+                    expires_at: r
+                        .try_get("expires_at")
+                        .map_err(|e| RbacError::Storage(e.to_string()))?,
+                    revoked_at: r
+                        .try_get("revoked_at")
+                        .map_err(|e| RbacError::Storage(e.to_string()))?,
+                    replaced_by: r
+                        .try_get("replaced_by")
+                        .map_err(|e| RbacError::Storage(e.to_string()))?,
+                    created_at: r
+                        .try_get("created_at")
+                        .map_err(|e| RbacError::Storage(e.to_string()))?,
                 })),
                 None => Ok(None),
             }
@@ -1617,7 +1675,11 @@ impl AuthStore for PgAuthStore {
             let fid = validate_uuid_str(&new_token.family_id, "family_id")?;
             let sid = validate_uuid_str(&new_token.session_id, "session_id")?;
             let aid = validate_uuid_str(&new_token.auth_account_id, "auth_account_id")?;
-            let mut tx = self.pool.begin().await.map_err(|e| RbacError::Storage(e.to_string()))?;
+            let mut tx = self
+                .pool
+                .begin()
+                .await
+                .map_err(|e| RbacError::Storage(e.to_string()))?;
 
             sqlx::query("UPDATE \"sys_refresh_token\" SET \"revoked_at\" = $2, \"replaced_by\" = $3::uuid WHERE \"token_id\" = $1::uuid")
                 .bind(old_id)
@@ -1641,7 +1703,9 @@ impl AuthStore for PgAuthStore {
             .await
             .map_err(|e| RbacError::Storage(e.to_string()))?;
 
-            tx.commit().await.map_err(|e| RbacError::Storage(e.to_string()))?;
+            tx.commit()
+                .await
+                .map_err(|e| RbacError::Storage(e.to_string()))?;
             Ok(())
         })
     }
@@ -1673,7 +1737,8 @@ impl AuthStore for PgAuthStore {
         let id = auth_account_id.to_owned();
         Box::pin(async move {
             let id = validate_uuid_str(&id, "auth_account_id")?;
-            let ai_mode_json = serde_json::to_value(policy.ai_mode).unwrap_or_else(|_| Value::String("disabled".into()));
+            let ai_mode_json = serde_json::to_value(policy.ai_mode)
+                .unwrap_or_else(|_| Value::String("disabled".into()));
             let ai_mode_str = ai_mode_json.as_str().unwrap_or("disabled");
             sqlx::query(
                 "INSERT INTO \"sys_ai_account_policy\" (\"auth_account_id\", \"ai_enabled\", \"ai_mode\", \"allowed_llm_providers\", \"max_transaction_amount_ai\", \"blocked_tools\", \"require_pin_above_amount\", \"updated_at\")
@@ -1772,9 +1837,15 @@ impl AuthStore for PgAuthStore {
                     .flatten()
                     .and_then(|t| UserTier::try_from(t as u8).ok());
                 out.push(AuditLogEntry {
-                    audit_id: r.try_get("audit_id").map_err(|e| RbacError::Storage(e.to_string()))?,
-                    event_time: r.try_get("event_time").map_err(|e| RbacError::Storage(e.to_string()))?,
-                    event_type: r.try_get("event_type").map_err(|e| RbacError::Storage(e.to_string()))?,
+                    audit_id: r
+                        .try_get("audit_id")
+                        .map_err(|e| RbacError::Storage(e.to_string()))?,
+                    event_time: r
+                        .try_get("event_time")
+                        .map_err(|e| RbacError::Storage(e.to_string()))?,
+                    event_type: r
+                        .try_get("event_type")
+                        .map_err(|e| RbacError::Storage(e.to_string()))?,
                     actor_account_id: r.try_get("actor_account_id").ok().flatten(),
                     actor_username: r.try_get("actor_username").ok().flatten(),
                     actor_tier: tier_opt,
@@ -1783,14 +1854,19 @@ impl AuthStore for PgAuthStore {
                     remote_addr: r.try_get("remote_addr").ok().flatten(),
                     success: r.try_get("success").unwrap_or(false),
                     reason: r.try_get("reason").ok().flatten(),
-                    metadata: r.try_get("metadata").unwrap_or_else(|_| Value::Object(Default::default())),
+                    metadata: r
+                        .try_get("metadata")
+                        .unwrap_or_else(|_| Value::Object(Default::default())),
                 });
             }
             Ok(out)
         })
     }
 
-    fn list_custom_docperms(&self, doctype: Option<&str>) -> BoxFuture<'_, Vec<CustomDocPermRecord>> {
+    fn list_custom_docperms(
+        &self,
+        doctype: Option<&str>,
+    ) -> BoxFuture<'_, Vec<CustomDocPermRecord>> {
         let dt = doctype.map(str::to_owned);
         Box::pin(async move {
             let rows = match dt {
@@ -1807,10 +1883,16 @@ impl AuthStore for PgAuthStore {
             let mut out = Vec::with_capacity(rows.len());
             for r in rows {
                 out.push(CustomDocPermRecord {
-                    id: r.try_get("id").map_err(|e| RbacError::Storage(e.to_string()))?,
-                    parent: r.try_get("parent").map_err(|e| RbacError::Storage(e.to_string()))?,
+                    id: r
+                        .try_get("id")
+                        .map_err(|e| RbacError::Storage(e.to_string()))?,
+                    parent: r
+                        .try_get("parent")
+                        .map_err(|e| RbacError::Storage(e.to_string()))?,
                     perm: DocPermSpec {
-                        role: r.try_get("role").map_err(|e| RbacError::Storage(e.to_string()))?,
+                        role: r
+                            .try_get("role")
+                            .map_err(|e| RbacError::Storage(e.to_string()))?,
                         permlevel: r.try_get::<i32, _>("permlevel").unwrap_or(0) as u32,
                         if_owner: r.try_get("if_owner").unwrap_or(false),
                         read: r.try_get("read").unwrap_or(false),
@@ -1838,27 +1920,27 @@ impl AuthStore for PgAuthStore {
         Box::pin(async move {
             sqlx::query(SQL_UPSERT_CUSTOM_DOCPERM)
                 .bind(&rec.id)
-            .bind(&rec.parent)
-            .bind(&rec.perm.role)
-            .bind(rec.perm.permlevel as i32)
-            .bind(rec.perm.if_owner)
-            .bind(rec.perm.read)
-            .bind(rec.perm.write)
-            .bind(rec.perm.create)
-            .bind(rec.perm.delete)
-            .bind(rec.perm.submit)
-            .bind(rec.perm.cancel)
-            .bind(rec.perm.amend)
-            .bind(rec.perm.report)
-            .bind(rec.perm.export)
-            .bind(rec.perm.import)
-            .bind(rec.perm.print)
-            .bind(rec.perm.email)
-            .bind(rec.perm.select)
-            .bind(rec.perm.share)
-            .execute(&self.pool)
-            .await
-            .map_err(|e| RbacError::Storage(e.to_string()))?;
+                .bind(&rec.parent)
+                .bind(&rec.perm.role)
+                .bind(rec.perm.permlevel as i32)
+                .bind(rec.perm.if_owner)
+                .bind(rec.perm.read)
+                .bind(rec.perm.write)
+                .bind(rec.perm.create)
+                .bind(rec.perm.delete)
+                .bind(rec.perm.submit)
+                .bind(rec.perm.cancel)
+                .bind(rec.perm.amend)
+                .bind(rec.perm.report)
+                .bind(rec.perm.export)
+                .bind(rec.perm.import)
+                .bind(rec.perm.print)
+                .bind(rec.perm.email)
+                .bind(rec.perm.select)
+                .bind(rec.perm.share)
+                .execute(&self.pool)
+                .await
+                .map_err(|e| RbacError::Storage(e.to_string()))?;
             Ok(())
         })
     }
@@ -1873,9 +1955,13 @@ impl AuthStore for PgAuthStore {
                 .map_err(|e| RbacError::Storage(e.to_string()))?;
             match row {
                 Some(r) => {
-                    let blocked_val: Value = r.try_get("blocked_modules").unwrap_or_else(|_| Value::Array(vec![]));
+                    let blocked_val: Value = r
+                        .try_get("blocked_modules")
+                        .unwrap_or_else(|_| Value::Array(vec![]));
                     Ok(Some(ModuleProfileRecord {
-                        module_profile_name: r.try_get("module_profile_name").map_err(|e| RbacError::Storage(e.to_string()))?,
+                        module_profile_name: r
+                            .try_get("module_profile_name")
+                            .map_err(|e| RbacError::Storage(e.to_string()))?,
                         blocked_modules: serde_json::from_value(blocked_val).unwrap_or_default(),
                     }))
                 }
@@ -1907,10 +1993,18 @@ impl AuthStore for PgAuthStore {
             let mut out = Vec::with_capacity(rows.len());
             for r in rows {
                 out.push(StoredUserPermission {
-                    id: r.try_get("id").map_err(|e| RbacError::Storage(e.to_string()))?,
-                    user_id: r.try_get("user_id").map_err(|e| RbacError::Storage(e.to_string()))?,
-                    allow_doctype: r.try_get("allow_doctype").map_err(|e| RbacError::Storage(e.to_string()))?,
-                    for_value: r.try_get("for_value").map_err(|e| RbacError::Storage(e.to_string()))?,
+                    id: r
+                        .try_get("id")
+                        .map_err(|e| RbacError::Storage(e.to_string()))?,
+                    user_id: r
+                        .try_get("user_id")
+                        .map_err(|e| RbacError::Storage(e.to_string()))?,
+                    allow_doctype: r
+                        .try_get("allow_doctype")
+                        .map_err(|e| RbacError::Storage(e.to_string()))?,
+                    for_value: r
+                        .try_get("for_value")
+                        .map_err(|e| RbacError::Storage(e.to_string()))?,
                     applicable_for: r.try_get("applicable_for").ok().flatten(),
                     hide_descendants: r.try_get("hide_descendants").unwrap_or(false),
                     is_default: r.try_get("is_default").unwrap_or(false),
@@ -1938,7 +2032,10 @@ impl AuthStore for PgAuthStore {
         })
     }
 
-    fn list_authorization_rules(&self, doctype: Option<&str>) -> BoxFuture<'_, Vec<AuthorizationRuleRecord>> {
+    fn list_authorization_rules(
+        &self,
+        doctype: Option<&str>,
+    ) -> BoxFuture<'_, Vec<AuthorizationRuleRecord>> {
         let dt = doctype.map(str::to_owned);
         Box::pin(async move {
             let rows = match dt {
@@ -1955,9 +2052,15 @@ impl AuthStore for PgAuthStore {
             let mut out = Vec::with_capacity(rows.len());
             for r in rows {
                 out.push(AuthorizationRuleRecord {
-                    id: r.try_get("id").map_err(|e| RbacError::Storage(e.to_string()))?,
-                    transaction: r.try_get("transaction").map_err(|e| RbacError::Storage(e.to_string()))?,
-                    based_on: r.try_get("based_on").map_err(|e| RbacError::Storage(e.to_string()))?,
+                    id: r
+                        .try_get("id")
+                        .map_err(|e| RbacError::Storage(e.to_string()))?,
+                    transaction: r
+                        .try_get("transaction")
+                        .map_err(|e| RbacError::Storage(e.to_string()))?,
+                    based_on: r
+                        .try_get("based_on")
+                        .map_err(|e| RbacError::Storage(e.to_string()))?,
                     company: r.try_get("company").ok().flatten(),
                     value: r.try_get("value").unwrap_or(Decimal::ZERO),
                     system_role: r.try_get("system_role").ok().flatten(),
@@ -1975,17 +2078,17 @@ impl AuthStore for PgAuthStore {
             let id = validate_uuid_str(&rule.id, "authorization_rule_id")?;
             sqlx::query(SQL_UPSERT_AUTHORIZATION_RULE)
                 .bind(id)
-            .bind(&rule.transaction)
-            .bind(&rule.based_on)
-            .bind(&rule.company)
-            .bind(rule.value)
-            .bind(&rule.system_role)
-            .bind(&rule.system_user)
-            .bind(&rule.approving_role)
-            .bind(&rule.approving_user)
-            .execute(&self.pool)
-            .await
-            .map_err(|e| RbacError::Storage(e.to_string()))?;
+                .bind(&rule.transaction)
+                .bind(&rule.based_on)
+                .bind(&rule.company)
+                .bind(rule.value)
+                .bind(&rule.system_role)
+                .bind(&rule.system_user)
+                .bind(&rule.approving_role)
+                .bind(&rule.approving_user)
+                .execute(&self.pool)
+                .await
+                .map_err(|e| RbacError::Storage(e.to_string()))?;
             Ok(())
         })
     }

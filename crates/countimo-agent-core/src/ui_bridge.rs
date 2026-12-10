@@ -109,8 +109,7 @@ pub fn validate_ui_action_isolation(action: &UiAction) -> Result<(), CountimoErr
             for key in filters.keys() {
                 if contains_forbidden_dialog_target(key) {
                     return Err(CountimoError::Forbidden(
-                        "AiConfirmationDialog terisolasi dari ui.terapkan_filter_daftar"
-                            .to_owned(),
+                        "AiConfirmationDialog terisolasi dari ui.terapkan_filter_daftar".to_owned(),
                     ));
                 }
             }
@@ -168,19 +167,17 @@ pub fn parse_ui_action_call(name: &str, args: &Value) -> Result<UiAction, Counti
     match name {
         "ui.baca_layar_aktif" | "frappe/read_screen" => Ok(UiAction::BacaLayarAktif),
         "ui.navigasi_menu" => {
-            let rute = args
-                .get("rute")
-                .and_then(Value::as_str)
-                .ok_or_else(|| CountimoError::ValidationFailed("parameter 'rute' wajib diisi".to_owned()))?;
+            let rute = args.get("rute").and_then(Value::as_str).ok_or_else(|| {
+                CountimoError::ValidationFailed("parameter 'rute' wajib diisi".to_owned())
+            })?;
             Ok(UiAction::NavigasiMenu {
                 rute: rute.to_owned(),
             })
         }
         "ui.buka_formulir_baru" => {
-            let doctype = args
-                .get("doctype")
-                .and_then(Value::as_str)
-                .ok_or_else(|| CountimoError::ValidationFailed("parameter 'doctype' wajib diisi".to_owned()))?;
+            let doctype = args.get("doctype").and_then(Value::as_str).ok_or_else(|| {
+                CountimoError::ValidationFailed("parameter 'doctype' wajib diisi".to_owned())
+            })?;
             Ok(UiAction::BukaFormulirBaru {
                 doctype: doctype.to_owned(),
             })
@@ -190,25 +187,27 @@ pub fn parse_ui_action_call(name: &str, args: &Value) -> Result<UiAction, Counti
                 .get("peta_field")
                 .and_then(Value::as_object)
                 .ok_or_else(|| {
-                    CountimoError::ValidationFailed("parameter 'peta_field' wajib berupa objek".to_owned())
+                    CountimoError::ValidationFailed(
+                        "parameter 'peta_field' wajib berupa objek".to_owned(),
+                    )
                 })?;
             let peta_field: BTreeMap<String, Value> =
                 obj.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
             Ok(UiAction::IsiFieldFormulir { peta_field })
         }
         "ui.isi_baris_tabel_anak" => {
-            let tabel = args
-                .get("tabel")
-                .and_then(Value::as_str)
-                .ok_or_else(|| CountimoError::ValidationFailed("parameter 'tabel' wajib diisi".to_owned()))?;
-            let rows_val = args
-                .get("baris")
-                .and_then(Value::as_array)
-                .ok_or_else(|| CountimoError::ValidationFailed("parameter 'baris' wajib berupa array".to_owned()))?;
+            let tabel = args.get("tabel").and_then(Value::as_str).ok_or_else(|| {
+                CountimoError::ValidationFailed("parameter 'tabel' wajib diisi".to_owned())
+            })?;
+            let rows_val = args.get("baris").and_then(Value::as_array).ok_or_else(|| {
+                CountimoError::ValidationFailed("parameter 'baris' wajib berupa array".to_owned())
+            })?;
             let mut baris = Vec::with_capacity(rows_val.len());
             for row in rows_val {
                 let map = row.as_object().ok_or_else(|| {
-                    CountimoError::ValidationFailed("setiap elemen 'baris' harus berupa objek".to_owned())
+                    CountimoError::ValidationFailed(
+                        "setiap elemen 'baris' harus berupa objek".to_owned(),
+                    )
                 })?;
                 baris.push(map.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
             }
@@ -222,7 +221,9 @@ pub fn parse_ui_action_call(name: &str, args: &Value) -> Result<UiAction, Counti
                 CountimoError::ValidationFailed("parameter 'fields' wajib diisi".to_owned())
             })?;
             let fields: Vec<ReviewHighlight> = serde_json::from_value(fields_val).map_err(|e| {
-                CountimoError::ValidationFailed(format!("format 'fields' sorot review tidak valid: {e}"))
+                CountimoError::ValidationFailed(format!(
+                    "format 'fields' sorot review tidak valid: {e}"
+                ))
             })?;
             Ok(UiAction::SorotFieldButuhReview { fields })
         }
@@ -231,18 +232,22 @@ pub fn parse_ui_action_call(name: &str, args: &Value) -> Result<UiAction, Counti
                 .get("filters")
                 .and_then(Value::as_object)
                 .ok_or_else(|| {
-                    CountimoError::ValidationFailed("parameter 'filters' wajib berupa objek".to_owned())
+                    CountimoError::ValidationFailed(
+                        "parameter 'filters' wajib berupa objek".to_owned(),
+                    )
                 })?;
             let filters: BTreeMap<String, Value> =
                 obj.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
             Ok(UiAction::TerapkanFilterDaftar { filters })
         }
         "ui.simpan_draf" => {
-            let doctype = args
-                .get("doctype")
+            let doctype = args.get("doctype").and_then(Value::as_str).ok_or_else(|| {
+                CountimoError::ValidationFailed("parameter 'doctype' wajib diisi".to_owned())
+            })?;
+            let doc_name = args
+                .get("doc_name")
                 .and_then(Value::as_str)
-                .ok_or_else(|| CountimoError::ValidationFailed("parameter 'doctype' wajib diisi".to_owned()))?;
-            let doc_name = args.get("doc_name").and_then(Value::as_str).map(str::to_owned);
+                .map(str::to_owned);
             Ok(UiAction::SimpanAtauSubmit {
                 kind: UiSubmitKind::SimpanDraf,
                 doctype: doctype.to_owned(),
@@ -250,11 +255,13 @@ pub fn parse_ui_action_call(name: &str, args: &Value) -> Result<UiAction, Counti
             })
         }
         "ui.jalankan_submit" => {
-            let doctype = args
-                .get("doctype")
+            let doctype = args.get("doctype").and_then(Value::as_str).ok_or_else(|| {
+                CountimoError::ValidationFailed("parameter 'doctype' wajib diisi".to_owned())
+            })?;
+            let doc_name = args
+                .get("doc_name")
                 .and_then(Value::as_str)
-                .ok_or_else(|| CountimoError::ValidationFailed("parameter 'doctype' wajib diisi".to_owned()))?;
-            let doc_name = args.get("doc_name").and_then(Value::as_str).map(str::to_owned);
+                .map(str::to_owned);
             Ok(UiAction::SimpanAtauSubmit {
                 kind: UiSubmitKind::JalankanSubmit,
                 doctype: doctype.to_owned(),
@@ -263,14 +270,19 @@ pub fn parse_ui_action_call(name: &str, args: &Value) -> Result<UiAction, Counti
         }
         "ui.simpan_atau_submit" => {
             let params = args.get("params").unwrap_or(args);
-            let kind: UiSubmitKind = serde_json::from_value(
-                params.get("kind").cloned().unwrap_or(Value::Null),
-            )
-            .map_err(|e| CountimoError::ValidationFailed(format!("kind simpan/submit tidak valid: {e}")))?;
+            let kind: UiSubmitKind =
+                serde_json::from_value(params.get("kind").cloned().unwrap_or(Value::Null))
+                    .map_err(|e| {
+                        CountimoError::ValidationFailed(format!(
+                            "kind simpan/submit tidak valid: {e}"
+                        ))
+                    })?;
             let doctype = params
                 .get("doctype")
                 .and_then(Value::as_str)
-                .ok_or_else(|| CountimoError::ValidationFailed("parameter 'doctype' wajib diisi".to_owned()))?;
+                .ok_or_else(|| {
+                    CountimoError::ValidationFailed("parameter 'doctype' wajib diisi".to_owned())
+                })?;
             let doc_name = params
                 .get("doc_name")
                 .and_then(Value::as_str)
@@ -311,16 +323,14 @@ impl UiBridge for InMemoryUiBridge {
     fn dispatch_ui_action(&self, action: UiAction) -> BoxFuture<'_, Value> {
         Box::pin(async move {
             validate_ui_action_isolation(&action)?;
-            let mut log = self
-                .actions
-                .lock()
-                .map_err(|_| CountimoError::ValidationFailed("ui bridge lock poisoned".to_owned()))?;
+            let mut log = self.actions.lock().map_err(|_| {
+                CountimoError::ValidationFailed("ui bridge lock poisoned".to_owned())
+            })?;
             log.push(action.clone());
             if matches!(action, UiAction::BacaLayarAktif) {
-                let snap = self
-                    .screen_snapshot
-                    .lock()
-                    .map_err(|_| CountimoError::ValidationFailed("snapshot lock poisoned".to_owned()))?;
+                let snap = self.screen_snapshot.lock().map_err(|_| {
+                    CountimoError::ValidationFailed("snapshot lock poisoned".to_owned())
+                })?;
                 return Ok(redact_screen_snapshot(snap.clone()));
             }
             Ok(serde_json::json!({ "ok": true, "action": action.action_name() }))
@@ -362,9 +372,9 @@ impl PendingUiActionHub {
         let payload = if ok {
             Ok(result)
         } else {
-            Err(CountimoError::Forbidden(
-                error.unwrap_or_else(|| "aksi UI ditolak oleh SemanticActionRegistry".to_owned()),
-            ))
+            Err(CountimoError::Forbidden(error.unwrap_or_else(|| {
+                "aksi UI ditolak oleh SemanticActionRegistry".to_owned()
+            })))
         };
         let _ = tx.send(payload);
         Ok(())

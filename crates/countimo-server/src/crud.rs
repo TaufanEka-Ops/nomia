@@ -118,7 +118,10 @@ pub(crate) fn select_column_list(spec: &DoctypeSpec) -> String {
     cols.join(", ")
 }
 
-pub(crate) fn row_to_json(row: &PgRow, spec: &DoctypeSpec) -> Result<Map<String, Value>, ServerError> {
+pub(crate) fn row_to_json(
+    row: &PgRow,
+    spec: &DoctypeSpec,
+) -> Result<Map<String, Value>, ServerError> {
     let mut map = Map::new();
     map.insert("name".to_owned(), json!(row.try_get::<String, _>("name")?));
     map.insert(
@@ -466,8 +469,9 @@ pub(crate) async fn insert_physical_row(
         .map(|f| (f.fieldname.as_str(), f))
         .collect();
 
-    let mut qb: QueryBuilder<'_, Postgres> =
-        QueryBuilder::new(format!("INSERT INTO \"{table}\" (\"name\", \"owner\", \"modified_by\""));
+    let mut qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(format!(
+        "INSERT INTO \"{table}\" (\"name\", \"owner\", \"modified_by\""
+    ));
     let mut vals: Vec<(String, BindValue)> = vec![
         (
             "owner".to_owned(),
@@ -796,7 +800,8 @@ async fn v1_list_docs_inner(
     principal: &AuthPrincipal,
 ) -> Result<Json<Value>, ServerError> {
     let spec = resolve_spec(state, slug)?;
-    let perm = authz::authorize_doctype_action(state, principal, spec, PermissionAction::Read).await?;
+    let perm =
+        authz::authorize_doctype_action(state, principal, spec, PermissionAction::Read).await?;
 
     if spec.kind == EntityKind::Single {
         let mut auth_tx = AuthorizedTx::begin(&state.pool, principal).await?;
@@ -865,7 +870,11 @@ async fn v1_list_docs_inner(
     qb.push_bind(offset);
 
     let rows = qb.build().fetch_all(&mut **auth_tx.tx_mut()).await?;
-    let total: i64 = count_qb.build().fetch_one(&mut **auth_tx.tx_mut()).await?.get(0);
+    let total: i64 = count_qb
+        .build()
+        .fetch_one(&mut **auth_tx.tx_mut())
+        .await?
+        .get(0);
     auth_tx.commit().await?;
 
     let mut items = Vec::with_capacity(rows.len());
@@ -892,7 +901,8 @@ async fn v1_get_doc_inner(
     principal: &AuthPrincipal,
 ) -> Result<Json<Value>, ServerError> {
     let spec = resolve_spec(state, slug)?;
-    let perm = authz::authorize_doctype_action(state, principal, spec, PermissionAction::Read).await?;
+    let perm =
+        authz::authorize_doctype_action(state, principal, spec, PermissionAction::Read).await?;
 
     if spec.kind == EntityKind::Single {
         let mut auth_tx = AuthorizedTx::begin(&state.pool, principal).await?;
@@ -956,7 +966,8 @@ async fn v1_create_doc_inner(
     body: Value,
 ) -> Result<(StatusCode, Json<Value>), ServerError> {
     let spec = resolve_spec(state, slug)?;
-    let perm = authz::authorize_doctype_action(state, principal, spec, PermissionAction::Create).await?;
+    let perm =
+        authz::authorize_doctype_action(state, principal, spec, PermissionAction::Create).await?;
     if spec.kind == EntityKind::Virtual {
         return Err(ServerError::Validation(
             "dokumen Virtual bersifat baca-saja dan tidak dapat dibuat".to_owned(),
@@ -973,20 +984,10 @@ async fn v1_create_doc_inner(
 
     if spec.kind == EntityKind::Single {
         let mut auth_tx = AuthorizedTx::begin(&state.pool, principal).await?;
-        FetchFromResolver::resolve_for_write(
-            auth_tx.tx_mut(),
-            &state.registry,
-            spec,
-            &mut payload,
-        )
-        .await?;
-        let mut saved = upsert_single_doc(
-            auth_tx.tx_mut(),
-            spec,
-            &payload,
-            &principal.user_id,
-        )
-        .await?;
+        FetchFromResolver::resolve_for_write(auth_tx.tx_mut(), &state.registry, spec, &mut payload)
+            .await?;
+        let mut saved =
+            upsert_single_doc(auth_tx.tx_mut(), spec, &payload, &principal.user_id).await?;
         auth_tx.commit().await?;
         RlsCompiler::redact_document_fields(&mut saved, spec, perm.max_readable_permlevel);
         return Ok((StatusCode::CREATED, Json(Value::Object(saved))));
@@ -1021,9 +1022,7 @@ async fn v1_create_doc_inner(
         None
     };
 
-    if spec.kind == EntityKind::Tree
-        && !payload.contains_key("lft")
-        && !payload.contains_key("rgt")
+    if spec.kind == EntityKind::Tree && !payload.contains_key("lft") && !payload.contains_key("rgt")
     {
         let p_col = TreeEngine::parent_column(spec);
         let parent_val = payload
@@ -1115,7 +1114,8 @@ async fn v1_update_doc_inner(
     body: Value,
 ) -> Result<Json<Value>, ServerError> {
     let spec = resolve_spec(state, slug)?;
-    let perm = authz::authorize_doctype_action(state, principal, spec, PermissionAction::Write).await?;
+    let perm =
+        authz::authorize_doctype_action(state, principal, spec, PermissionAction::Write).await?;
     if spec.kind == EntityKind::Virtual {
         return Err(ServerError::Validation(
             "dokumen Virtual bersifat baca-saja dan tidak dapat diubah".to_owned(),
@@ -1140,20 +1140,10 @@ async fn v1_update_doc_inner(
             Some(&existing_single),
         )
         .await?;
-        FetchFromResolver::resolve_for_write(
-            auth_tx.tx_mut(),
-            &state.registry,
-            spec,
-            &mut payload,
-        )
-        .await?;
-        let mut saved = upsert_single_doc(
-            auth_tx.tx_mut(),
-            spec,
-            &payload,
-            &principal.user_id,
-        )
-        .await?;
+        FetchFromResolver::resolve_for_write(auth_tx.tx_mut(), &state.registry, spec, &mut payload)
+            .await?;
+        let mut saved =
+            upsert_single_doc(auth_tx.tx_mut(), spec, &payload, &principal.user_id).await?;
         auth_tx.commit().await?;
         RlsCompiler::redact_document_fields(&mut saved, spec, perm.max_readable_permlevel);
         return Ok(Json(Value::Object(saved)));
@@ -1199,22 +1189,12 @@ async fn v1_update_doc_inner(
             DocStatus::try_from(req_i16).map_err(|e| ServerError::Validation(e.to_string()))?;
         if requested != current_status {
             if requested == DocStatus::Submitted {
-                authz::authorize_doctype_action(
-                    state,
-                    principal,
-                    spec,
-                    PermissionAction::Submit,
-                )
-                .await?;
+                authz::authorize_doctype_action(state, principal, spec, PermissionAction::Submit)
+                    .await?;
             }
             if requested == DocStatus::Cancelled {
-                authz::authorize_doctype_action(
-                    state,
-                    principal,
-                    spec,
-                    PermissionAction::Cancel,
-                )
-                .await?;
+                authz::authorize_doctype_action(state, principal, spec, PermissionAction::Cancel)
+                    .await?;
             }
             next_status = current_status
                 .transition(requested)
@@ -1222,7 +1202,8 @@ async fn v1_update_doc_inner(
         }
     }
 
-    authz::enforce_authorization_rules(state, principal, spec, &payload, Some(&existing_doc)).await?;
+    authz::enforce_authorization_rules(state, principal, spec, &payload, Some(&existing_doc))
+        .await?;
 
     let all_fields_by_name: BTreeMap<&str, &FieldSpec> = spec
         .fields
@@ -1250,13 +1231,8 @@ async fn v1_update_doc_inner(
     }
 
     if current_status == DocStatus::Draft {
-        FetchFromResolver::resolve_for_write(
-            auth_tx.tx_mut(),
-            &state.registry,
-            spec,
-            &mut payload,
-        )
-        .await?;
+        FetchFromResolver::resolve_for_write(auth_tx.tx_mut(), &state.registry, spec, &mut payload)
+            .await?;
     }
 
     let physical_map: BTreeMap<&str, &FieldSpec> = physical_field_specs(spec)
@@ -1310,13 +1286,7 @@ async fn v1_update_doc_inner(
     qb.build().execute(&mut **auth_tx.tx_mut()).await?;
 
     if let Some(new_parent_opt) = tree_parent_to_move {
-        TreeEngine::move_node(
-            auth_tx.tx_mut(),
-            spec,
-            name,
-            new_parent_opt.as_deref(),
-        )
-        .await?;
+        TreeEngine::move_node(auth_tx.tx_mut(), spec, name, new_parent_opt.as_deref()).await?;
     }
 
     replace_children(
@@ -1361,7 +1331,8 @@ async fn v1_delete_doc_inner(
     principal: &AuthPrincipal,
 ) -> Result<Json<Value>, ServerError> {
     let spec = resolve_spec(state, slug)?;
-    let perm = authz::authorize_doctype_action(state, principal, spec, PermissionAction::Delete).await?;
+    let perm =
+        authz::authorize_doctype_action(state, principal, spec, PermissionAction::Delete).await?;
     if matches!(spec.kind, EntityKind::Single | EntityKind::Virtual) {
         return Err(ServerError::Validation(
             "dokumen Single/Virtual tidak dapat dihapus".to_owned(),

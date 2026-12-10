@@ -131,7 +131,9 @@ impl fmt::Display for PartyLedgerAccountType {
 }
 
 /// Semantic behavior of an account matching `doc_account.account_type`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
 pub enum LedgerAccountKind {
     Receivable,
     Payable,
@@ -220,11 +222,7 @@ pub enum YesNoFlag {
 
 impl YesNoFlag {
     pub const fn from_bool(flag: bool) -> Self {
-        if flag {
-            Self::Yes
-        } else {
-            Self::No
-        }
+        if flag { Self::Yes } else { Self::No }
     }
 
     pub const fn is_yes(self) -> bool {

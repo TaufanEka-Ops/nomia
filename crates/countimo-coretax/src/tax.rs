@@ -210,12 +210,14 @@ pub(crate) fn calculate_invoice_tax_impl(
                 line.line_no
             ))
         })?;
-        total_other_tax_base = total_other_tax_base.checked_add(other_tax_base).ok_or_else(|| {
-            CoreTaxError::InvalidTaxInput(format!(
-                "baris {}: overflow penjumlahan total DPP Nilai Lain (OtherTaxBase)",
-                line.line_no
-            ))
-        })?;
+        total_other_tax_base = total_other_tax_base
+            .checked_add(other_tax_base)
+            .ok_or_else(|| {
+                CoreTaxError::InvalidTaxInput(format!(
+                    "baris {}: overflow penjumlahan total DPP Nilai Lain (OtherTaxBase)",
+                    line.line_no
+                ))
+            })?;
         total_vat_amount = total_vat_amount.checked_add(vat_amount).ok_or_else(|| {
             CoreTaxError::InvalidTaxInput(format!(
                 "baris {}: overflow penjumlahan total PPN (VAT)",

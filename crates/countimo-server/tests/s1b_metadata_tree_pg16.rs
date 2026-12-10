@@ -118,7 +118,10 @@ async fn s1b2_migrations_create_760_physical_tables_826_manifest_and_rls() {
         .fetch_one(&pool)
         .await
         .unwrap();
-        assert!(row.get::<bool, _>("relrowsecurity"), "{rls_tbl} RLS enabled");
+        assert!(
+            row.get::<bool, _>("relrowsecurity"),
+            "{rls_tbl} RLS enabled"
+        );
         assert!(
             row.get::<bool, _>("relforcerowsecurity"),
             "{rls_tbl} FORCE RLS enabled"
@@ -202,13 +205,13 @@ async fn s1b2_boot_and_meta_doctype_support_etag_304_overlays_and_virtual_provid
     )
     .await;
     assert_eq!(st_after, StatusCode::OK);
-    let new_etag = headers_after
-        .get(header::ETAG)
-        .unwrap()
-        .to_str()
-        .unwrap();
+    let new_etag = headers_after.get(header::ETAG).unwrap().to_str().unwrap();
     assert_ne!(new_etag, etag);
-    assert!(meta_after.to_string().contains(&format!("custom_code_{tag}")));
+    assert!(
+        meta_after
+            .to_string()
+            .contains(&format!("custom_code_{tag}"))
+    );
 
     sqlx::query(r#"DELETE FROM "meta_custom_field" WHERE "name" = $1"#)
         .bind(&cf_name)
@@ -309,7 +312,11 @@ async fn s1b2_tree_engine_10_way_concurrent_insert_cycle_detection_and_rebuild()
         .unwrap();
     let root_lft: i32 = root_row.get("lft");
     let root_rgt: i32 = root_row.get("rgt");
-    assert_eq!(root_rgt - root_lft + 1, 22, "root span must cover 11 nodes (22)");
+    assert_eq!(
+        root_rgt - root_lft + 1,
+        22,
+        "root span must cover 11 nodes (22)"
+    );
 
     let child_rows = sqlx::query(
         "SELECT \"name\", \"lft\", \"rgt\" FROM \"doc_account\" WHERE \"parent_account\" = $1",
@@ -477,7 +484,15 @@ async fn s1b2_tree_routes_enforce_rbac_and_user_permission_rls() {
     };
 
     // Tier 4 Auditor CAN read /trees/account, MUST get 403 on /nodes, /move, /rebuild
-    let (st_get, _, _) = send_req(&app, Method::GET, "/api/v1/trees/account", None, Some(auditor.clone()), &[]).await;
+    let (st_get, _, _) = send_req(
+        &app,
+        Method::GET,
+        "/api/v1/trees/account",
+        None,
+        Some(auditor.clone()),
+        &[],
+    )
+    .await;
     assert_eq!(st_get, StatusCode::OK);
 
     let (st_ins, _, _) = send_req(
@@ -577,7 +592,15 @@ async fn s1b2_tree_routes_enforce_rbac_and_user_permission_rls() {
         .await
         .unwrap();
 
-    let (st_tree, _, tree_json) = send_req(&app, Method::GET, "/api/v1/trees/warehouse", None, Some(stock_mgr.clone()), &[]).await;
+    let (st_tree, _, tree_json) = send_req(
+        &app,
+        Method::GET,
+        "/api/v1/trees/warehouse",
+        None,
+        Some(stock_mgr.clone()),
+        &[],
+    )
+    .await;
     assert_eq!(st_tree, StatusCode::OK);
     let node_names: Vec<&str> = tree_json["nodes"]
         .as_array()

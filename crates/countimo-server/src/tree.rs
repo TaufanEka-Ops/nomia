@@ -55,10 +55,9 @@ impl TreeEngine {
     ) -> Result<(&'a DoctypeSpec, String), ServerError> {
         let slug =
             DoctypeSlug::parse(slug_str).map_err(|e| ServerError::NotFound(e.to_string()))?;
-        let spec = state
-            .registry
-            .get(slug.as_str())
-            .ok_or_else(|| ServerError::NotFound(format!("DocType '{slug_str}' tidak ditemukan")))?;
+        let spec = state.registry.get(slug.as_str()).ok_or_else(|| {
+            ServerError::NotFound(format!("DocType '{slug_str}' tidak ditemukan"))
+        })?;
         if spec.kind != EntityKind::Tree {
             return Err(ServerError::Validation(format!(
                 "DocType '{}' bukan entitas pohon (Nested-Set Tree)",
@@ -308,7 +307,10 @@ impl TreeEngine {
                     "siklus pohon terdeteksi pada '{name}'"
                 )));
             }
-            children_of.entry(parent_key).or_default().push(name.clone());
+            children_of
+                .entry(parent_key)
+                .or_default()
+                .push(name.clone());
         }
 
         // Cycle detection across parent pointers
@@ -712,7 +714,13 @@ mod tests {
             let spec = reg.get(slug).expect(slug);
             assert!(
                 matches!(
-                    PolicyGate::enforce_doctype(&auditor, spec, PermissionAction::Create, &[], None),
+                    PolicyGate::enforce_doctype(
+                        &auditor,
+                        spec,
+                        PermissionAction::Create,
+                        &[],
+                        None
+                    ),
                     Err(RbacError::Forbidden(_))
                 ),
                 "Tier 4 Auditor must be denied Create on {slug}"

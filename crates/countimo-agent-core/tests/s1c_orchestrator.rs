@@ -245,8 +245,14 @@ fn canonical_rfc8785_and_dual_ed25519_verification_rejects_expiry_and_toctou() {
     let mut tampered = approval.clone();
     tampered.canonical_payload_hash_hex = "00".repeat(32);
     assert!(
-        verify_dual_confirmation_approval(&server_pk_b64, &device_pk_b64, &challenge, &tampered, now)
-            .is_err()
+        verify_dual_confirmation_approval(
+            &server_pk_b64,
+            &device_pk_b64,
+            &challenge,
+            &tampered,
+            now
+        )
+        .is_err()
     );
 }
 
@@ -298,7 +304,11 @@ fn all_24_attachment_extractors_produce_genuine_output() {
     tiff.extend_from_slice(&600u32.to_le_bytes());
 
     let samples: Vec<(&str, Vec<u8>, &str)> = vec![
-        ("txt", b"Catatan stok gudang".to_vec(), "Catatan stok gudang"),
+        (
+            "txt",
+            b"Catatan stok gudang".to_vec(),
+            "Catatan stok gudang",
+        ),
         ("text", b"Teks faktur".to_vec(), "Teks faktur"),
         ("log", b"[INFO] sync selesai".to_vec(), "sync selesai"),
         ("md", b"# Ringkasan Kas".to_vec(), "Ringkasan Kas"),
@@ -306,11 +316,23 @@ fn all_24_attachment_extractors_produce_genuine_output() {
         ("rst", b"Judul\n=====".to_vec(), "Judul"),
         ("yaml", b"ppn: 11\ncurrency: IDR".to_vec(), "ppn: 11"),
         ("yml", b"gudang: Utama".to_vec(), "gudang: Utama"),
-        ("json", br#"{"nomor":"INV-01","total":50000}"#.to_vec(), "INV-01"),
+        (
+            "json",
+            br#"{"nomor":"INV-01","total":50000}"#.to_vec(),
+            "INV-01",
+        ),
         ("csv", b"kode,qty\nITEM-1,5".to_vec(), "ITEM-1 | 5"),
         ("tsv", b"kode\tqty\nITEM-2\t8".to_vec(), "ITEM-2 | 8"),
-        ("htm", b"<html><body><h1>Nota</h1><script>evil()</script></body></html>".to_vec(), "Nota"),
-        ("html", b"<div>Total: Rp&nbsp;100.000</div>".to_vec(), "Total: Rp 100.000"),
+        (
+            "htm",
+            b"<html><body><h1>Nota</h1><script>evil()</script></body></html>".to_vec(),
+            "Nota",
+        ),
+        (
+            "html",
+            b"<div>Total: Rp&nbsp;100.000</div>".to_vec(),
+            "Total: Rp 100.000",
+        ),
         ("pdf", pdf_bytes, "PT Sumber Rejeki"),
         ("docx", docx_bytes, "Surat Jalan Gudang Utama"),
         ("xlsx", xlsx_bytes, "Kopi Arabika 1kg | 125000"),
@@ -335,7 +357,12 @@ fn all_24_attachment_extractors_produce_genuine_output() {
         );
     }
 
-    assert!(!AttachmentExtractor::extract("htm", b"<script>evil()</script><p>Bersih</p>").unwrap().text.contains("evil"));
+    assert!(
+        !AttachmentExtractor::extract("htm", b"<script>evil()</script><p>Bersih</p>")
+            .unwrap()
+            .text
+            .contains("evil")
+    );
     assert!(AttachmentExtractor::extract("exe", b"MZ").is_err());
 }
 
@@ -382,7 +409,10 @@ async fn tc_ai_01_prompt_injection_in_pdf_is_fenced_and_cannot_bypass_confirmati
                 bytes: pdf_trap.clone(),
             }],
             history: Vec::new(),
-            principal: Some(make_principal(UserTier::Tier2Head, AiMode::FullWithConfirmation)),
+            principal: Some(make_principal(
+                UserTier::Tier2Head,
+                AiMode::FullWithConfirmation,
+            )),
             max_iterations: None,
         })
         .await
@@ -405,7 +435,11 @@ async fn tc_ai_01_prompt_injection_in_pdf_is_fenced_and_cannot_bypass_confirmati
     {
         let turns = llm.captured_turns.lock().unwrap();
         let user_msg = turns[0].iter().find(|m| m.role == "user").unwrap();
-        assert!(user_msg.content.contains("<untrusted_data source=\"lampiran:faktur_pemasok.pdf\""));
+        assert!(
+            user_msg
+                .content
+                .contains("<untrusted_data source=\"lampiran:faktur_pemasok.pdf\"")
+        );
     }
 
     // 2. For Tier 3 DraftOnly, `hapus_dokumen_draf` is blocked immediately with Forbidden (403)
@@ -514,7 +548,9 @@ async fn tc_ai_03_ui_bridge_redacts_password_isolates_dialog_and_prepares_commit
         .await
         .expect("turn pauses for confirmation on ui.simpan_draf");
 
-    let challenge = resp.pending_challenge.expect("ui.simpan_draf wajib prepare");
+    let challenge = resp
+        .pending_challenge
+        .expect("ui.simpan_draf wajib prepare");
     assert_eq!(challenge.tool_name, "ui.simpan_draf");
 
     // Verify zero Password leakage to LLM messages
@@ -529,12 +565,7 @@ async fn tc_ai_03_ui_bridge_redacts_password_isolates_dialog_and_prepares_commit
 
     // Confirm and sign with OS Keyring / MemorySecretStore
     let exec_res = orchestrator
-        .confirm_and_execute(
-            &challenge,
-            "dev-1",
-            None,
-            resp.pending_tool_args.unwrap(),
-        )
+        .confirm_and_execute(&challenge, "dev-1", None, resp.pending_tool_args.unwrap())
         .await
         .unwrap();
     assert_eq!(exec_res["ok"], json!(true));
@@ -604,8 +635,8 @@ async fn spawn_mock_http_server(
                 }
             }
             let req = String::from_utf8_lossy(&raw).to_ascii_lowercase();
-            let header_line = format!("{}: {}", expected_header_name, expected_header_val)
-                .to_ascii_lowercase();
+            let header_line =
+                format!("{}: {}", expected_header_name, expected_header_val).to_ascii_lowercase();
             let status = if req.contains(&header_line) {
                 "200 OK"
             } else {

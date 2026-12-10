@@ -27,8 +27,7 @@ async fn next_series_counter(
 }
 
 fn is_series_token(seg: &str) -> bool {
-    matches!(seg, "YYYY" | "YY" | "MM" | "DD")
-        || (!seg.is_empty() && seg.chars().all(|c| c == '#'))
+    matches!(seg, "YYYY" | "YY" | "MM" | "DD") || (!seg.is_empty() && seg.chars().all(|c| c == '#'))
 }
 
 fn expand_series_pattern(pattern: &str, counter: i64) -> String {
@@ -252,10 +251,7 @@ mod tests {
             expand_series_pattern_at("ACC-PT-LNK-.###.", 4, dt),
             "ACC-PT-LNK-004"
         );
-        assert_eq!(
-            expand_series_pattern_at("HR-EMP-", 2, dt),
-            "HR-EMP-00002"
-        );
+        assert_eq!(expand_series_pattern_at("HR-EMP-", 2, dt), "HR-EMP-00002");
         assert_eq!(
             expand_series_pattern_at("V1.0-.YYYY.-", 1, dt),
             "V1.0-2026-00001"

@@ -524,13 +524,41 @@ pub fn flow_tool_schemas_for_llm(principal: Option<&AuthPrincipal>) -> Vec<Value
 
     if allow_ui_draft {
         let extra_ui = [
-            ("ui.navigasi_menu", "Buka menu/rute Countimo yang diizinkan Module Profile.", json!({ "type": "object", "properties": { "rute": { "type": "string" } }, "required": ["rute"] })),
-            ("ui.buka_formulir_baru", "Buka form draf baru untuk DocType tertentu.", json!({ "type": "object", "properties": { "doctype": { "type": "string" } }, "required": ["doctype"] })),
-            ("ui.isi_field_formulir", "Isi field formulir aktif secara visual (belum tersimpan ke DB).", json!({ "type": "object", "properties": { "peta_field": { "type": "object" } }, "required": ["peta_field"] })),
-            ("ui.isi_baris_tabel_anak", "Tambahkan/isi baris pada tabel anak secara visual.", json!({ "type": "object", "properties": { "tabel": { "type": "string" }, "baris": { "type": "array", "items": { "type": "object" } } }, "required": ["tabel", "baris"] })),
-            ("ui.sorot_field_butuh_review", "Sorot field yang butuh verifikasi manusia.", json!({ "type": "object", "properties": { "fields": { "type": "array", "items": { "type": "object" } } }, "required": ["fields"] })),
-            ("ui.terapkan_filter_daftar", "Terapkan filter pada tampilan daftar/laporan.", json!({ "type": "object", "properties": { "filters": { "type": "object" } }, "required": ["filters"] })),
-            ("ui.simpan_draf", "Ajukan simpan draf ke server (wajib konfirmasi manusia).", json!({ "type": "object", "properties": { "doctype": { "type": "string" }, "doc_name": { "type": "string" } }, "required": ["doctype"] })),
+            (
+                "ui.navigasi_menu",
+                "Buka menu/rute Countimo yang diizinkan Module Profile.",
+                json!({ "type": "object", "properties": { "rute": { "type": "string" } }, "required": ["rute"] }),
+            ),
+            (
+                "ui.buka_formulir_baru",
+                "Buka form draf baru untuk DocType tertentu.",
+                json!({ "type": "object", "properties": { "doctype": { "type": "string" } }, "required": ["doctype"] }),
+            ),
+            (
+                "ui.isi_field_formulir",
+                "Isi field formulir aktif secara visual (belum tersimpan ke DB).",
+                json!({ "type": "object", "properties": { "peta_field": { "type": "object" } }, "required": ["peta_field"] }),
+            ),
+            (
+                "ui.isi_baris_tabel_anak",
+                "Tambahkan/isi baris pada tabel anak secara visual.",
+                json!({ "type": "object", "properties": { "tabel": { "type": "string" }, "baris": { "type": "array", "items": { "type": "object" } } }, "required": ["tabel", "baris"] }),
+            ),
+            (
+                "ui.sorot_field_butuh_review",
+                "Sorot field yang butuh verifikasi manusia.",
+                json!({ "type": "object", "properties": { "fields": { "type": "array", "items": { "type": "object" } } }, "required": ["fields"] }),
+            ),
+            (
+                "ui.terapkan_filter_daftar",
+                "Terapkan filter pada tampilan daftar/laporan.",
+                json!({ "type": "object", "properties": { "filters": { "type": "object" } }, "required": ["filters"] }),
+            ),
+            (
+                "ui.simpan_draf",
+                "Ajukan simpan draf ke server (wajib konfirmasi manusia).",
+                json!({ "type": "object", "properties": { "doctype": { "type": "string" }, "doc_name": { "type": "string" } }, "required": ["doctype"] }),
+            ),
         ];
         for (name, desc, params) in extra_ui {
             schemas.push(json!({

@@ -15,9 +15,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::canonical::{
-    CHALLENGE_TTL_SECONDS, canonical_payload_hash_hex, sign_challenge_payload,
-};
+use crate::canonical::{CHALLENGE_TTL_SECONDS, canonical_payload_hash_hex, sign_challenge_payload};
 use crate::domain_provider::BoxFuture;
 use crate::extractors::AttachmentExtractor;
 use crate::fence::{TaintTracker, UntrustedDataFence};
@@ -133,7 +131,10 @@ where
         &self.secrets
     }
 
-    pub async fn run_turn(&self, req: AgentTurnRequest) -> Result<AgentTurnResponse, CountimoError> {
+    pub async fn run_turn(
+        &self,
+        req: AgentTurnRequest,
+    ) -> Result<AgentTurnResponse, CountimoError> {
         if let Some(ref principal) = req.principal
             && (!principal.ai_policy.ai_enabled || principal.ai_policy.ai_mode == AiMode::Disabled)
         {
@@ -358,10 +359,15 @@ where
                         let fenced = fence.wrap(&format!("lampiran:{fname}"), txt);
                         json!({ "file": fname, "content": fenced.wrapped_text, "tainted": true })
                     } else {
-                        self.gateway.read_tool(tool_def.id, tc.arguments.clone()).await?
+                        self.gateway
+                            .read_tool(tool_def.id, tc.arguments.clone())
+                            .await?
                     }
                 } else {
-                    let raw_res = self.gateway.read_tool(tool_def.id, tc.arguments.clone()).await?;
+                    let raw_res = self
+                        .gateway
+                        .read_tool(tool_def.id, tc.arguments.clone())
+                        .await?;
                     if tool_def.id == "cari_web_referensi" {
                         taint.mark_tainted("web_search");
                         let fenced = fence.wrap("web_search", &raw_res.to_string());
@@ -447,7 +453,10 @@ fn enforce_policy_for_mutating_tool(
         AiMode::DraftOnly => {
             if matches!(
                 tool_name,
-                "jalankan_aksi_dokumen" | "hapus_dokumen_draf" | "ui.jalankan_submit" | "panggil_aksi_domain"
+                "jalankan_aksi_dokumen"
+                    | "hapus_dokumen_draf"
+                    | "ui.jalankan_submit"
+                    | "panggil_aksi_domain"
             ) {
                 return Err(CountimoError::Forbidden(format!(
                     "mode AI draft_only hanya mengizinkan pembuatan/ubah draf; '{tool_name}' ditolak"
@@ -523,10 +532,9 @@ impl ServerGateway for MockServerAdapter {
             {
                 return Err(e.clone());
             }
-            let map = self
-                .read_responses
-                .lock()
-                .map_err(|_| CountimoError::ValidationFailed("mock gateway lock poisoned".to_owned()))?;
+            let map = self.read_responses.lock().map_err(|_| {
+                CountimoError::ValidationFailed("mock gateway lock poisoned".to_owned())
+            })?;
             Ok(map
                 .get(tool_name)
                 .cloned()
@@ -557,7 +565,8 @@ impl ServerGateway for MockServerAdapter {
             let hash_hex = canonical_payload_hash_hex(&canonical_payload);
             let challenge_id = Uuid::new_v4().to_string();
             let now = Utc::now();
-            let sig_b64 = sign_challenge_payload(&self.server_signing_key, &challenge_id, &hash_hex);
+            let sig_b64 =
+                sign_challenge_payload(&self.server_signing_key, &challenge_id, &hash_hex);
             Ok(PreparedChallenge {
                 challenge_id,
                 session_id: session_id.to_owned(),
@@ -624,9 +633,9 @@ impl HttpServerGateway {
         if lower.contains("127.0.0.1") || lower.contains("localhost") || lower.contains("[::1]") {
             builder = builder.no_proxy();
         }
-        let client = builder
-            .build()
-            .map_err(|e| CountimoError::ValidationFailed(format!("gagal membuat HttpServerGateway: {e}")))?;
+        let client = builder.build().map_err(|e| {
+            CountimoError::ValidationFailed(format!("gagal membuat HttpServerGateway: {e}"))
+        })?;
         Ok(Self {
             base_url,
             access_token: Zeroizing::new(access_token.into()),
@@ -671,7 +680,9 @@ impl ServerGateway for HttpServerGateway {
                 }))
                 .send()
                 .await
-                .map_err(|e| CountimoError::ValidationFailed(format!("gagal menghubungi AI Gate /read: {e}")))?;
+                .map_err(|e| {
+                    CountimoError::ValidationFailed(format!("gagal menghubungi AI Gate /read: {e}"))
+                })?;
             let status = resp.status();
             let val: Value = resp.json().await.unwrap_or(Value::Null);
             if !status.is_success() {
@@ -702,14 +713,20 @@ impl ServerGateway for HttpServerGateway {
                 }))
                 .send()
                 .await
-                .map_err(|e| CountimoError::ValidationFailed(format!("gagal menghubungi AI Gate /prepare: {e}")))?;
+                .map_err(|e| {
+                    CountimoError::ValidationFailed(format!(
+                        "gagal menghubungi AI Gate /prepare: {e}"
+                    ))
+                })?;
             let status = resp.status();
             let val: Value = resp.json().await.unwrap_or(Value::Null);
             if !status.is_success() {
                 return Err(Self::map_http_error(status, &val));
             }
             let challenge: PreparedChallenge = serde_json::from_value(val).map_err(|e| {
-                CountimoError::ValidationFailed(format!("respons PreparedChallenge tidak valid: {e}"))
+                CountimoError::ValidationFailed(format!(
+                    "respons PreparedChallenge tidak valid: {e}"
+                ))
             })?;
             self.remember_server_signature(
                 &challenge.challenge_id,
@@ -742,7 +759,11 @@ impl ServerGateway for HttpServerGateway {
                 }))
                 .send()
                 .await
-                .map_err(|e| CountimoError::ValidationFailed(format!("gagal menghubungi AI Gate /execute: {e}")))?;
+                .map_err(|e| {
+                    CountimoError::ValidationFailed(format!(
+                        "gagal menghubungi AI Gate /execute: {e}"
+                    ))
+                })?;
             let status = resp.status();
             let val: Value = resp.json().await.unwrap_or(Value::Null);
             if !status.is_success() {

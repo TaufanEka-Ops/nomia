@@ -349,7 +349,9 @@ impl RlsCompiler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use countimo_metadata::{AutonameMode, AutonameRule, AreaNav, EntityKind, FieldOptions, FieldSpec};
+    use countimo_metadata::{
+        AreaNav, AutonameMode, AutonameRule, EntityKind, FieldOptions, FieldSpec,
+    };
     use countimo_types::{AiAccountPolicy, UserTier};
 
     fn test_spec() -> DoctypeSpec {
@@ -460,7 +462,8 @@ mod tests {
     }
 
     #[test]
-    fn query_builder_binds_multi_clause_rls_plus_search_limit_offset_without_placeholder_collision() {
+    fn query_builder_binds_multi_clause_rls_plus_search_limit_offset_without_placeholder_collision()
+    {
         let principal = AuthPrincipal {
             auth_account_id: "acc-1".to_owned(),
             user_id: "staf@umkm.id".to_owned(),

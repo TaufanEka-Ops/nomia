@@ -22,11 +22,11 @@ pub use tax::round_coretax_amount;
 pub use types::{
     BuyerDocumentType, CoreTaxBatch, CoreTaxBatchInvoice, CoreTaxBatchLine,
     CoreTaxInvoiceLineInput, CoreTaxInvoiceTaxInput, CoreTaxLineTaxCalculation, CoreTaxRounding,
-    CoreTaxSchemaVersion, CoreTaxStatus, CoreTaxTaxCalculation, CoreTaxTaxConfig,
-    CoreTaxXmlOutput, GoodsServiceOpt, NonDppNilaiLainOtherBasePolicy, NsfpAllocationCandidate,
-    NsfpAllocationPlan, NsfpAllocationPolicy, NsfpAssignment, NsfpCustomerFilter, NsfpPoolEntry,
-    NsfpSkipReason, ParsedTaxInvoice, ParsedTaxInvoiceBulk, SkippedNsfpCandidate, TaxInvoiceOpt,
-    TaxInvoiceNumberStatus, UnassignedNsfpCandidate, VatOutputStatus,
+    CoreTaxSchemaVersion, CoreTaxStatus, CoreTaxTaxCalculation, CoreTaxTaxConfig, CoreTaxXmlOutput,
+    GoodsServiceOpt, NonDppNilaiLainOtherBasePolicy, NsfpAllocationCandidate, NsfpAllocationPlan,
+    NsfpAllocationPolicy, NsfpAssignment, NsfpCustomerFilter, NsfpPoolEntry, NsfpSkipReason,
+    ParsedTaxInvoice, ParsedTaxInvoiceBulk, SkippedNsfpCandidate, TaxInvoiceNumberStatus,
+    TaxInvoiceOpt, UnassignedNsfpCandidate, VatOutputStatus,
 };
 pub use validate::{compose_nitku_22, is_all_zeros, is_exact_ascii_digits, normalize_npwp_16};
 

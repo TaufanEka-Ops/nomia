@@ -142,7 +142,9 @@ fn generated_sql_enforces_rls_grants_unique_columns_and_63_byte_idents() {
     assert!(setup_ddl.contains("ALTER TABLE \"doc_company\" ENABLE ROW LEVEL SECURITY;"));
     assert!(setup_ddl.contains("ALTER TABLE \"doc_company\" FORCE ROW LEVEL SECURITY;"));
     assert!(setup_ddl.contains("OR \"name\" = ANY("));
-    assert!(setup_ddl.contains("IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'countimo_app')"));
+    assert!(
+        setup_ddl.contains("IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'countimo_app')")
+    );
 }
 
 #[test]

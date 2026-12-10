@@ -68,7 +68,10 @@ impl BatchValidationReport {
 
     pub fn summary_message(&self) -> String {
         if self.issues.is_empty() {
-            return format!("batch '{}' valid ({} faktur)", self.batch_id, self.invoice_count);
+            return format!(
+                "batch '{}' valid ({} faktur)",
+                self.batch_id, self.invoice_count
+            );
         }
         let details: Vec<String> = self
             .issues

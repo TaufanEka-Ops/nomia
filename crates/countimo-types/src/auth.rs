@@ -268,9 +268,7 @@ pub enum UiAction {
     #[serde(rename = "ui.buka_formulir_baru")]
     BukaFormulirBaru { doctype: String },
     #[serde(rename = "ui.isi_field_formulir")]
-    IsiFieldFormulir {
-        peta_field: BTreeMap<String, Value>,
-    },
+    IsiFieldFormulir { peta_field: BTreeMap<String, Value> },
     #[serde(rename = "ui.isi_baris_tabel_anak")]
     IsiBarisTabelAnak {
         tabel: String,

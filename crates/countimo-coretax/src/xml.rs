@@ -123,86 +123,79 @@ fn write_v1_xml(batch: &CoreTaxBatch) -> Result<String, CoreTaxError> {
         .create_element("ListOfTaxInvoice")
         .write_inner_content(|w| {
             for inv in &batch.invoices {
-                w.create_element("TaxInvoice")
-                    .write_inner_content(|iw| {
-                        let date_str = inv.tax_invoice_date.format("%Y-%m-%d").to_string();
-                        write_scalar_io(iw, "TaxInvoiceDate", &date_str)?;
-                        write_scalar_io(iw, "TaxInvoiceOpt", inv.tax_invoice_opt.as_str())?;
-                        write_scalar_io(iw, "TrxCode", inv.transaction_code.as_str())?;
-                        write_opt_scalar_io(iw, "AddInfo", inv.add_info.as_deref())?;
-                        write_opt_scalar_io(iw, "CustomDoc", inv.custom_doc.as_deref())?;
-                        write_opt_scalar_io(
-                            iw,
-                            "CustomDocMonthYear",
-                            inv.custom_doc_month_year.as_deref(),
-                        )?;
-                        write_opt_scalar_io(iw, "RefDesc", inv.ref_desc.as_deref())?;
-                        write_opt_scalar_io(iw, "FacilityStamp", inv.facility_stamp.as_deref())?;
-                        write_scalar_io(iw, "SellerIDTKU", &inv.seller_idtku)?;
-                        write_scalar_io(iw, "BuyerTin", &inv.buyer_tin)?;
-                        write_scalar_io(iw, "BuyerDocument", inv.buyer_document.as_str())?;
-                        write_scalar_io(iw, "BuyerCountry", &inv.buyer_country)?;
-                        write_opt_scalar_io(
-                            iw,
-                            "BuyerDocumentNumber",
-                            inv.buyer_document_number.as_deref(),
-                        )?;
-                        write_scalar_io(iw, "BuyerName", &inv.buyer_name)?;
-                        write_scalar_io(iw, "BuyerAdress", &inv.buyer_address)?;
-                        write_opt_scalar_io(iw, "BuyerEmail", inv.buyer_email.as_deref())?;
-                        write_opt_scalar_io(iw, "BuyerIDTKU", inv.buyer_idtku.as_deref())?;
+                w.create_element("TaxInvoice").write_inner_content(|iw| {
+                    let date_str = inv.tax_invoice_date.format("%Y-%m-%d").to_string();
+                    write_scalar_io(iw, "TaxInvoiceDate", &date_str)?;
+                    write_scalar_io(iw, "TaxInvoiceOpt", inv.tax_invoice_opt.as_str())?;
+                    write_scalar_io(iw, "TrxCode", inv.transaction_code.as_str())?;
+                    write_opt_scalar_io(iw, "AddInfo", inv.add_info.as_deref())?;
+                    write_opt_scalar_io(iw, "CustomDoc", inv.custom_doc.as_deref())?;
+                    write_opt_scalar_io(
+                        iw,
+                        "CustomDocMonthYear",
+                        inv.custom_doc_month_year.as_deref(),
+                    )?;
+                    write_opt_scalar_io(iw, "RefDesc", inv.ref_desc.as_deref())?;
+                    write_opt_scalar_io(iw, "FacilityStamp", inv.facility_stamp.as_deref())?;
+                    write_scalar_io(iw, "SellerIDTKU", &inv.seller_idtku)?;
+                    write_scalar_io(iw, "BuyerTin", &inv.buyer_tin)?;
+                    write_scalar_io(iw, "BuyerDocument", inv.buyer_document.as_str())?;
+                    write_scalar_io(iw, "BuyerCountry", &inv.buyer_country)?;
+                    write_opt_scalar_io(
+                        iw,
+                        "BuyerDocumentNumber",
+                        inv.buyer_document_number.as_deref(),
+                    )?;
+                    write_scalar_io(iw, "BuyerName", &inv.buyer_name)?;
+                    write_scalar_io(iw, "BuyerAdress", &inv.buyer_address)?;
+                    write_opt_scalar_io(iw, "BuyerEmail", inv.buyer_email.as_deref())?;
+                    write_opt_scalar_io(iw, "BuyerIDTKU", inv.buyer_idtku.as_deref())?;
 
-                        iw.create_element("ListOfGoodService")
-                            .write_inner_content(|gw| {
-                                for line in &inv.lines {
-                                    gw.create_element("GoodService").write_inner_content(|lw| {
-                                        write_scalar_io(lw, "Opt", line.opt.as_str())?;
-                                        write_scalar_io(lw, "Code", &line.code)?;
-                                        write_scalar_io(lw, "Name", &line.name)?;
-                                        write_scalar_io(lw, "Unit", &line.unit_code)?;
-                                        write_scalar_io(lw, "Price", &format_decimal(line.price))?;
-                                        write_scalar_io(lw, "Qty", &format_decimal(line.qty))?;
-                                        write_scalar_io(
-                                            lw,
-                                            "TotalDiscount",
-                                            &format_decimal(line.total_discount),
-                                        )?;
-                                        write_scalar_io(
-                                            lw,
-                                            "TaxBase",
-                                            &format_decimal(line.tax_base),
-                                        )?;
-                                        write_scalar_io(
-                                            lw,
-                                            "OtherTaxBase",
-                                            &format_decimal(line.other_tax_base),
-                                        )?;
-                                        write_scalar_io(
-                                            lw,
-                                            "VATRate",
-                                            &format_decimal(line.vat_rate),
-                                        )?;
-                                        write_scalar_io(lw, "VAT", &format_decimal(line.vat))?;
-                                        write_scalar_io(
-                                            lw,
-                                            "STLGRate",
-                                            &format_decimal(line.stlg_rate),
-                                        )?;
-                                        write_scalar_io(lw, "STLG", &format_decimal(line.stlg))?;
-                                        Ok(())
-                                    })?;
-                                }
-                                Ok(())
-                            })?;
-                        Ok(())
-                    })?;
+                    iw.create_element("ListOfGoodService")
+                        .write_inner_content(|gw| {
+                            for line in &inv.lines {
+                                gw.create_element("GoodService").write_inner_content(|lw| {
+                                    write_scalar_io(lw, "Opt", line.opt.as_str())?;
+                                    write_scalar_io(lw, "Code", &line.code)?;
+                                    write_scalar_io(lw, "Name", &line.name)?;
+                                    write_scalar_io(lw, "Unit", &line.unit_code)?;
+                                    write_scalar_io(lw, "Price", &format_decimal(line.price))?;
+                                    write_scalar_io(lw, "Qty", &format_decimal(line.qty))?;
+                                    write_scalar_io(
+                                        lw,
+                                        "TotalDiscount",
+                                        &format_decimal(line.total_discount),
+                                    )?;
+                                    write_scalar_io(lw, "TaxBase", &format_decimal(line.tax_base))?;
+                                    write_scalar_io(
+                                        lw,
+                                        "OtherTaxBase",
+                                        &format_decimal(line.other_tax_base),
+                                    )?;
+                                    write_scalar_io(lw, "VATRate", &format_decimal(line.vat_rate))?;
+                                    write_scalar_io(lw, "VAT", &format_decimal(line.vat))?;
+                                    write_scalar_io(
+                                        lw,
+                                        "STLGRate",
+                                        &format_decimal(line.stlg_rate),
+                                    )?;
+                                    write_scalar_io(lw, "STLG", &format_decimal(line.stlg))?;
+                                    Ok(())
+                                })?;
+                            }
+                            Ok(())
+                        })?;
+                    Ok(())
+                })?;
             }
             Ok(())
         })
         .map_err(|e| CoreTaxError::XmlSerialization(e.to_string()))?;
 
     writer
-        .write_event(Event::End(quick_xml::events::BytesEnd::new("TaxInvoiceBulk")))
+        .write_event(Event::End(quick_xml::events::BytesEnd::new(
+            "TaxInvoiceBulk",
+        )))
         .map_err(|e| CoreTaxError::XmlSerialization(e.to_string()))?;
 
     String::from_utf8(writer.into_inner())
@@ -473,10 +466,7 @@ fn expect_open_tag(reader: &mut Reader<&[u8]>, expected_tag: &str) -> Result<(),
     }
 }
 
-fn expect_close_tag(
-    reader: &mut Reader<&[u8]>,
-    expected_tag: &str,
-) -> Result<(), CoreTaxError> {
+fn expect_close_tag(reader: &mut Reader<&[u8]>, expected_tag: &str) -> Result<(), CoreTaxError> {
     match next_structural_event(reader)? {
         Event::End(e) => {
             let name = e.name().into_inner();
@@ -643,7 +633,13 @@ fn parse_tax_invoice(reader: &mut Reader<&[u8]>) -> Result<ParsedTaxInvoice, Cor
     reject_whitespace_padding("BuyerDocument", &vals[10])?;
     let buyer_document = BuyerDocumentType::from_str(&vals[10])?;
 
-    let opt_str = |s: &str| if s.is_empty() { None } else { Some(s.to_owned()) };
+    let opt_str = |s: &str| {
+        if s.is_empty() {
+            None
+        } else {
+            Some(s.to_owned())
+        }
+    };
 
     Ok(ParsedTaxInvoice {
         tax_invoice_date,
@@ -817,7 +813,12 @@ fn verify_round_trip(
         )));
     }
 
-    for (idx, (orig, round)) in batch.invoices.iter().zip(parsed.invoices.iter()).enumerate() {
+    for (idx, (orig, round)) in batch
+        .invoices
+        .iter()
+        .zip(parsed.invoices.iter())
+        .enumerate()
+    {
         if !invoice_round_trip_matches(orig, round) {
             return Err(CoreTaxError::XmlRoundTripMismatch(format!(
                 "data faktur ke-{} ('{}') tidak identik setelah round-trip XML",

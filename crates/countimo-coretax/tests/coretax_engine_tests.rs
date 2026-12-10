@@ -124,7 +124,10 @@ fn calculate_tax_all_transaction_codes_01_to_09() {
         assert_eq!(calc.uses_dpp_nilai_lain, code == TaxTransactionCode::Code04);
         assert_eq!(
             calc.requires_facility_info,
-            matches!(code, TaxTransactionCode::Code07 | TaxTransactionCode::Code08)
+            matches!(
+                code,
+                TaxTransactionCode::Code07 | TaxTransactionCode::Code08
+            )
         );
         assert!(calc.has_complete_facility_info);
 
@@ -428,8 +431,16 @@ fn export_xml_v1_escapes_special_chars_uses_buyer_adress_and_round_trips() {
         .export_xml(&batch, CoreTaxSchemaVersion::V1)
         .expect("export_xml should succeed with built-in round-trip check");
 
-    assert!(output.xml.contains("<?xml version=\"1.0\" encoding=\"utf-8\"?>"));
-    assert!(output.xml.contains("xsi:noNamespaceSchemaLocation=\"TaxInvoice.xsd\""));
+    assert!(
+        output
+            .xml
+            .contains("<?xml version=\"1.0\" encoding=\"utf-8\"?>")
+    );
+    assert!(
+        output
+            .xml
+            .contains("xsi:noNamespaceSchemaLocation=\"TaxInvoice.xsd\"")
+    );
     assert!(output.xml.contains("<BuyerAdress>"));
     assert!(!output.xml.contains("<BuyerAddress>"));
     assert!(output.xml.contains("&amp;"));
@@ -708,7 +719,10 @@ fn plan_nsfp_allocation_deterministic_filtering_and_exhaustion() {
     assert_eq!(shared_plan.remaining_pool_count, 1);
 
     // Duplicate candidate invoice ID must fail
-    let dup_candidates = vec![same_cust_candidates[0].clone(), same_cust_candidates[0].clone()];
+    let dup_candidates = vec![
+        same_cust_candidates[0].clone(),
+        same_cust_candidates[0].clone(),
+    ];
     assert!(matches!(
         engine.plan_nsfp_allocation(&pool, &dup_candidates, &same_cust_policy),
         Err(CoreTaxError::NsfpAllocation(_))
@@ -1095,10 +1109,7 @@ fn xml_1_0_control_characters_rejected_in_export_and_parse() {
         );
     }
 
-    let bad_comment = valid_xml.replace(
-        "<TIN>",
-        "<!-- bad \x01 comment -->\n  <TIN>",
-    );
+    let bad_comment = valid_xml.replace("<TIN>", "<!-- bad \x01 comment -->\n  <TIN>");
     assert!(matches!(
         engine.parse_xml(&bad_comment, CoreTaxSchemaVersion::V1),
         Err(CoreTaxError::XmlParse(_))
@@ -1137,7 +1148,10 @@ fn parse_xml_rejects_non_strict_scalars_dates_enums_attributes_and_misplaced_dec
         ".50",
         "100.",
     ] {
-        let mutated = valid_xml.replace("<Price>1000000</Price>", &format!("<Price>{bad_dec}</Price>"));
+        let mutated = valid_xml.replace(
+            "<Price>1000000</Price>",
+            &format!("<Price>{bad_dec}</Price>"),
+        );
         assert!(
             matches!(
                 engine.parse_xml(&mutated, CoreTaxSchemaVersion::V1),
@@ -1164,9 +1178,15 @@ fn parse_xml_rejects_non_strict_scalars_dates_enums_attributes_and_misplaced_dec
 
     // 3. Padded enum/code scalars
     for (from, to) in [
-        ("<TaxInvoiceOpt>Normal</TaxInvoiceOpt>", "<TaxInvoiceOpt> Normal </TaxInvoiceOpt>"),
+        (
+            "<TaxInvoiceOpt>Normal</TaxInvoiceOpt>",
+            "<TaxInvoiceOpt> Normal </TaxInvoiceOpt>",
+        ),
         ("<TrxCode>04</TrxCode>", "<TrxCode> 04</TrxCode>"),
-        ("<BuyerDocument>TIN</BuyerDocument>", "<BuyerDocument>TIN </BuyerDocument>"),
+        (
+            "<BuyerDocument>TIN</BuyerDocument>",
+            "<BuyerDocument>TIN </BuyerDocument>",
+        ),
         ("<Opt>A</Opt>", "<Opt> A </Opt>"),
     ] {
         let mutated = valid_xml.replace(from, to);
@@ -1180,7 +1200,10 @@ fn parse_xml_rejects_non_strict_scalars_dates_enums_attributes_and_misplaced_dec
     }
 
     // 4. Root xmlns:xsi and unexpected attribute checks
-    let missing_xmlns = valid_xml.replace(r#" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance""#, "");
+    let missing_xmlns = valid_xml.replace(
+        r#" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance""#,
+        "",
+    );
     assert!(matches!(
         engine.parse_xml(&missing_xmlns, CoreTaxSchemaVersion::V1),
         Err(CoreTaxError::XmlParse(_))

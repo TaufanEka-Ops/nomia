@@ -119,9 +119,7 @@ pub fn parse_postgres_url(database_url: &str) -> Result<ParsedPgUrl, ServerError
         if let Some(end_bracket) = hostport.find(']') {
             let h = &hostport[1..end_bracket];
             let after = &hostport[end_bracket + 1..];
-            let p = after
-                .strip_prefix(':')
-                .and_then(|s| s.parse::<u16>().ok());
+            let p = after.strip_prefix(':').and_then(|s| s.parse::<u16>().ok());
             (Some(h.to_owned()).filter(|s| !s.is_empty()), p)
         } else {
             return Err(ServerError::Validation(
@@ -241,9 +239,7 @@ impl BackupBackend for HostPgCliBackend {
                 .args(&args)
                 .output()
                 .await
-                .map_err(|e| {
-                    ServerError::Internal(format!("gagal menjalankan pg_restore: {e}"))
-                })?;
+                .map_err(|e| ServerError::Internal(format!("gagal menjalankan pg_restore: {e}")))?;
 
             if !output.status.success() {
                 let stderr = String::from_utf8_lossy(&output.stderr);
@@ -345,10 +341,8 @@ impl Default for ContainerPgCliBackend {
                 .unwrap_or_else(|_| "podman".to_owned()),
             container_name: std::env::var("COUNTIMO_PG_CONTAINER")
                 .unwrap_or_else(|_| "countimo-pg16".to_owned()),
-            db_user: std::env::var("COUNTIMO_PG_USER")
-                .unwrap_or_else(|_| "countimo".to_owned()),
-            db_name: std::env::var("COUNTIMO_PG_DB")
-                .unwrap_or_else(|_| "countimo_dev".to_owned()),
+            db_user: std::env::var("COUNTIMO_PG_USER").unwrap_or_else(|_| "countimo".to_owned()),
+            db_name: std::env::var("COUNTIMO_PG_DB").unwrap_or_else(|_| "countimo_dev".to_owned()),
         }
     }
 }
@@ -618,7 +612,9 @@ mod tests {
     #[tokio::test]
     async fn fake_backup_and_sha256_verification_rejects_tampering() {
         let dir = std::env::temp_dir().join(format!("countimo_backup_test_{}", Uuid::new_v4()));
-        let backend = Arc::new(FakeBackupBackend::new(b"PGDMP-COUNTIMO-TEST-PAYLOAD".to_vec()));
+        let backend = Arc::new(FakeBackupBackend::new(
+            b"PGDMP-COUNTIMO-TEST-PAYLOAD".to_vec(),
+        ));
         let mgr = BackupManager::new(backend);
 
         let artifact = mgr

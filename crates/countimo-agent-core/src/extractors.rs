@@ -221,9 +221,8 @@ fn cell_to_string(cell: &Data) -> String {
 
 fn extract_xlsx_text(bytes: &[u8]) -> Result<String, CountimoError> {
     let cursor = Cursor::new(bytes);
-    let mut workbook = Xlsx::new(cursor).map_err(|e| {
-        CountimoError::ValidationFailed(format!("berkas XLSX tidak valid: {e}"))
-    })?;
+    let mut workbook = Xlsx::new(cursor)
+        .map_err(|e| CountimoError::ValidationFailed(format!("berkas XLSX tidak valid: {e}")))?;
     let sheet_names = workbook.sheet_names();
     let mut out = Vec::new();
 
@@ -252,9 +251,9 @@ fn extract_docx_text(bytes: &[u8]) -> Result<String, CountimoError> {
         CountimoError::ValidationFailed(format!("word/document.xml tidak ditemukan di DOCX: {e}"))
     })?;
     let mut xml = String::new();
-    doc_xml.read_to_string(&mut xml).map_err(|e| {
-        CountimoError::ValidationFailed(format!("gagal membaca isi XML DOCX: {e}"))
-    })?;
+    doc_xml
+        .read_to_string(&mut xml)
+        .map_err(|e| CountimoError::ValidationFailed(format!("gagal membaca isi XML DOCX: {e}")))?;
 
     Ok(extract_wordprocessing_xml_text(&xml))
 }

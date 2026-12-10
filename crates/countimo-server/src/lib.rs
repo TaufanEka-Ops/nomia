@@ -156,7 +156,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn router_removes_v0_docs_backdoor_and_requires_auth_for_v1_docs_and_tier0_for_tree_rebuild() {
+    async fn router_removes_v0_docs_backdoor_and_requires_auth_for_v1_docs_and_tier0_for_tree_rebuild()
+     {
         let app = lazy_app();
 
         // /api/v0/docs/* Tier 0 backdoor must NOT exist
@@ -190,7 +191,10 @@ mod tests {
         // /api/v1/trees/account/rebuild must return 403 for Tier 1 & Tier 4
         for (tier, roles) in [
             (UserTier::Tier1AdminOps, vec!["System Manager".to_owned()]),
-            (UserTier::Tier4Auditor, vec!["All".to_owned(), "Auditor".to_owned()]),
+            (
+                UserTier::Tier4Auditor,
+                vec!["All".to_owned(), "Auditor".to_owned()],
+            ),
         ] {
             let mut req = Request::builder()
                 .method(Method::POST)

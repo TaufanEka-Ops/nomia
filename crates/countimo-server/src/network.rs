@@ -147,7 +147,10 @@ impl NetworkProfileWizard {
     }
 
     pub async fn detect_tunnels(&self) -> TunnelDetectionStatus {
-        let cf = self.runner.run_version_cmd("cloudflared", &["--version"]).await;
+        let cf = self
+            .runner
+            .run_version_cmd("cloudflared", &["--version"])
+            .await;
         let ts = self.runner.run_version_cmd("tailscale", &["version"]).await;
         TunnelDetectionStatus {
             cloudflared_available: cf.is_some(),
@@ -167,66 +170,66 @@ impl NetworkProfileWizard {
             ));
         }
         let port = req.bind_port;
-        let hostname = req
-            .public_hostname
-            .clone()
-            .filter(|h| !h.trim().is_empty());
+        let hostname = req.public_hostname.clone().filter(|h| !h.trim().is_empty());
 
-        let (profile_id, bind_host, tunnel_provider, desktop_url, generated_config_text) =
-            match req.mode {
-                NetworkMode::LocalOnly => (
-                    "local_only".to_owned(),
-                    "127.0.0.1".to_owned(),
+        let (profile_id, bind_host, tunnel_provider, desktop_url, generated_config_text) = match req
+            .mode
+        {
+            NetworkMode::LocalOnly => (
+                "local_only".to_owned(),
+                "127.0.0.1".to_owned(),
+                None,
+                format!("http://127.0.0.1:{port}"),
+                format!("COUNTIMO_BIND=127.0.0.1:{port}\n# Hanya PC Server lokal"),
+            ),
+            NetworkMode::Lan => {
+                let lan_host = hostname
+                    .clone()
+                    .unwrap_or_else(|| "192.168.1.10".to_owned());
+                let scheme = if req.tls_enabled { "https" } else { "http" };
+                (
+                    "lan".to_owned(),
+                    "0.0.0.0".to_owned(),
                     None,
-                    format!("http://127.0.0.1:{port}"),
-                    format!("COUNTIMO_BIND=127.0.0.1:{port}\n# Hanya PC Server lokal"),
-                ),
-                NetworkMode::Lan => {
-                    let lan_host = hostname.clone().unwrap_or_else(|| "192.168.1.10".to_owned());
-                    let scheme = if req.tls_enabled { "https" } else { "http" };
-                    (
-                        "lan".to_owned(),
-                        "0.0.0.0".to_owned(),
-                        None,
-                        format!("{scheme}://{lan_host}:{port}"),
-                        format!(
-                            "COUNTIMO_BIND=0.0.0.0:{port}\n# Buka firewall TCP/{port} hanya untuk subnet LAN kantor"
-                        ),
+                    format!("{scheme}://{lan_host}:{port}"),
+                    format!(
+                        "COUNTIMO_BIND=0.0.0.0:{port}\n# Buka firewall TCP/{port} hanya untuk subnet LAN kantor"
+                    ),
+                )
+            }
+            NetworkMode::CloudflaredTunnel => {
+                let host = hostname.clone().ok_or_else(|| {
+                    ServerError::Validation(
+                        "public_hostname wajib diisi untuk mode Cloudflared Tunnel".to_owned(),
                     )
-                }
-                NetworkMode::CloudflaredTunnel => {
-                    let host = hostname.clone().ok_or_else(|| {
-                        ServerError::Validation(
-                            "public_hostname wajib diisi untuk mode Cloudflared Tunnel".to_owned(),
-                        )
-                    })?;
-                    let yaml = format!(
-                        "tunnel: countimo-umkm\ningress:\n  - hostname: {host}\n    service: http://127.0.0.1:{port}\n  - service: http_status:404\n"
-                    );
-                    (
-                        "cloudflared".to_owned(),
-                        "127.0.0.1".to_owned(),
-                        Some("cloudflared".to_owned()),
-                        format!("https://{host}"),
-                        yaml,
-                    )
-                }
-                NetworkMode::Tailscale => {
-                    let host = hostname
-                        .clone()
-                        .unwrap_or_else(|| "countimo-server.tailnet.ts.net".to_owned());
-                    let cmd = format!(
-                        "tailscale serve --bg https / http://127.0.0.1:{port}\n# URL Klien Desktop: https://{host}"
-                    );
-                    (
-                        "tailscale".to_owned(),
-                        "127.0.0.1".to_owned(),
-                        Some("tailscale".to_owned()),
-                        format!("https://{host}"),
-                        cmd,
-                    )
-                }
-            };
+                })?;
+                let yaml = format!(
+                    "tunnel: countimo-umkm\ningress:\n  - hostname: {host}\n    service: http://127.0.0.1:{port}\n  - service: http_status:404\n"
+                );
+                (
+                    "cloudflared".to_owned(),
+                    "127.0.0.1".to_owned(),
+                    Some("cloudflared".to_owned()),
+                    format!("https://{host}"),
+                    yaml,
+                )
+            }
+            NetworkMode::Tailscale => {
+                let host = hostname
+                    .clone()
+                    .unwrap_or_else(|| "countimo-server.tailnet.ts.net".to_owned());
+                let cmd = format!(
+                    "tailscale serve --bg https / http://127.0.0.1:{port}\n# URL Klien Desktop: https://{host}"
+                );
+                (
+                    "tailscale".to_owned(),
+                    "127.0.0.1".to_owned(),
+                    Some("tailscale".to_owned()),
+                    format!("https://{host}"),
+                    cmd,
+                )
+            }
+        };
 
         let security_note_id = "Login Admin Server (Tier 0) tetap terkunci eksklusif di loopback 127.0.0.1/::1 dan otomatis menolak permintaan yang membawa header proxy (X-Forwarded-For / Forwarded / CF-Connecting-IP).".to_owned();
 
@@ -279,14 +282,20 @@ mod tests {
         ) -> ProbeFuture<'a, Option<String>> {
             Box::pin(async move {
                 match bin {
-                    "cloudflared" if self.has_cloudflared => Some("cloudflared version 2026.1.0".into()),
+                    "cloudflared" if self.has_cloudflared => {
+                        Some("cloudflared version 2026.1.0".into())
+                    }
                     "tailscale" if self.has_tailscale => Some("1.80.0".into()),
                     _ => None,
                 }
             })
         }
 
-        fn probe_tcp<'a>(&'a self, host: &'a str, port: u16) -> ProbeFuture<'a, NetworkProbeResult> {
+        fn probe_tcp<'a>(
+            &'a self,
+            host: &'a str,
+            port: u16,
+        ) -> ProbeFuture<'a, NetworkProbeResult> {
             Box::pin(async move {
                 NetworkProbeResult {
                     target: format!("{host}:{port}"),

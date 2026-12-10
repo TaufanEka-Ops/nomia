@@ -305,15 +305,30 @@ pub(crate) fn validate_batch_impl(
             }
         }
 
-        check_opt_xml_chars(&mut issues, Some(inv_label), "add_info", inv.add_info.as_deref());
-        check_opt_xml_chars(&mut issues, Some(inv_label), "custom_doc", inv.custom_doc.as_deref());
+        check_opt_xml_chars(
+            &mut issues,
+            Some(inv_label),
+            "add_info",
+            inv.add_info.as_deref(),
+        );
+        check_opt_xml_chars(
+            &mut issues,
+            Some(inv_label),
+            "custom_doc",
+            inv.custom_doc.as_deref(),
+        );
         check_opt_xml_chars(
             &mut issues,
             Some(inv_label),
             "custom_doc_month_year",
             inv.custom_doc_month_year.as_deref(),
         );
-        check_opt_xml_chars(&mut issues, Some(inv_label), "ref_desc", inv.ref_desc.as_deref());
+        check_opt_xml_chars(
+            &mut issues,
+            Some(inv_label),
+            "ref_desc",
+            inv.ref_desc.as_deref(),
+        );
         check_opt_xml_chars(
             &mut issues,
             Some(inv_label),
@@ -326,9 +341,19 @@ pub(crate) fn validate_batch_impl(
             "buyer_document_number",
             inv.buyer_document_number.as_deref(),
         );
-        check_xml_chars(&mut issues, Some(inv_label), "buyer_country", &inv.buyer_country);
+        check_xml_chars(
+            &mut issues,
+            Some(inv_label),
+            "buyer_country",
+            &inv.buyer_country,
+        );
         check_xml_chars(&mut issues, Some(inv_label), "buyer_name", &inv.buyer_name);
-        check_xml_chars(&mut issues, Some(inv_label), "buyer_address", &inv.buyer_address);
+        check_xml_chars(
+            &mut issues,
+            Some(inv_label),
+            "buyer_address",
+            &inv.buyer_address,
+        );
         check_opt_xml_chars(
             &mut issues,
             Some(inv_label),
@@ -456,9 +481,7 @@ pub(crate) fn validate_batch_impl(
                         Some(inv_label),
                         "buyer_idtku",
                         ValidationIssueCode::InvalidBuyerIdtku,
-                        format!(
-                            "BuyerIDTKU bila diisi harus 22 digit angka (diterima: '{idtku}')"
-                        ),
+                        format!("BuyerIDTKU bila diisi harus 22 digit angka (diterima: '{idtku}')"),
                     );
                 }
             }
@@ -496,9 +519,7 @@ pub(crate) fn validate_batch_impl(
                         Some(inv_label),
                         "buyer_idtku",
                         ValidationIssueCode::InvalidBuyerIdtku,
-                        format!(
-                            "BuyerIDTKU bila diisi harus 22 digit angka (diterima: '{idtku}')"
-                        ),
+                        format!("BuyerIDTKU bila diisi harus 22 digit angka (diterima: '{idtku}')"),
                     );
                 }
             }
@@ -521,8 +542,18 @@ pub(crate) fn validate_batch_impl(
 
         for (idx, line) in inv.lines.iter().enumerate() {
             let line_prefix = format!("lines[{idx}]");
-            check_xml_chars(&mut issues, Some(inv_label), format!("{line_prefix}.code"), &line.code);
-            check_xml_chars(&mut issues, Some(inv_label), format!("{line_prefix}.name"), &line.name);
+            check_xml_chars(
+                &mut issues,
+                Some(inv_label),
+                format!("{line_prefix}.code"),
+                &line.code,
+            );
+            check_xml_chars(
+                &mut issues,
+                Some(inv_label),
+                format!("{line_prefix}.name"),
+                &line.name,
+            );
             check_xml_chars(
                 &mut issues,
                 Some(inv_label),
@@ -628,10 +659,8 @@ pub(crate) fn validate_batch_impl(
                 }
 
                 if let Some(other_numerator) = line.tax_base.checked_mul(eleven) {
-                    let expected_other_half_up = round_coretax_amount(
-                        other_numerator / twelve,
-                        CoreTaxRounding::HalfUpDp2,
-                    );
+                    let expected_other_half_up =
+                        round_coretax_amount(other_numerator / twelve, CoreTaxRounding::HalfUpDp2);
                     let expected_other_floor = round_coretax_amount(
                         other_numerator / twelve,
                         CoreTaxRounding::FloorRupiah,
@@ -670,14 +699,10 @@ pub(crate) fn validate_batch_impl(
                 }
 
                 if let Some(vat_numerator) = line.other_tax_base.checked_mul(line.vat_rate) {
-                    let expected_vat_half_up = round_coretax_amount(
-                        vat_numerator / hundred,
-                        CoreTaxRounding::HalfUpDp2,
-                    );
-                    let expected_vat_floor = round_coretax_amount(
-                        vat_numerator / hundred,
-                        CoreTaxRounding::FloorRupiah,
-                    );
+                    let expected_vat_half_up =
+                        round_coretax_amount(vat_numerator / hundred, CoreTaxRounding::HalfUpDp2);
+                    let expected_vat_floor =
+                        round_coretax_amount(vat_numerator / hundred, CoreTaxRounding::FloorRupiah);
                     let vat_ok = line
                         .vat
                         .checked_sub(expected_vat_half_up)
@@ -707,8 +732,7 @@ pub(crate) fn validate_batch_impl(
                         ValidationIssueCode::InvalidOtherTaxBaseMath,
                         format!(
                             "OtherTaxBase ({}) * VATRate ({}%) mengalami overflow",
-                            line.other_tax_base,
-                            line.vat_rate
+                            line.other_tax_base, line.vat_rate
                         ),
                     );
                 }

@@ -483,7 +483,11 @@ pub struct ParsedTaxInvoiceBulk {
 
 impl ParsedTaxInvoiceBulk {
     /// Converts parsed XML invoices back into a [`CoreTaxBatch`] by deriving header totals from lines.
-    pub fn to_batch(&self, batch_id: impl Into<String>, company: impl Into<String>) -> CoreTaxBatch {
+    pub fn to_batch(
+        &self,
+        batch_id: impl Into<String>,
+        company: impl Into<String>,
+    ) -> CoreTaxBatch {
         let invoices = self
             .invoices
             .iter()

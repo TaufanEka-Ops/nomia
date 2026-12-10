@@ -6,8 +6,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use countimo_metadata::{
-    DoctypeSpec, EntityKind, FieldSpec, FieldType, UiDoctypeSchema,
-    build_manifest_entries, build_ui_schema, compute_schema_etag, project_ui_schema_with_permlevel,
+    DoctypeSpec, EntityKind, FieldSpec, FieldType, UiDoctypeSchema, build_manifest_entries,
+    build_ui_schema, compute_schema_etag, project_ui_schema_with_permlevel,
 };
 use countimo_rbac::{
     AuthStore, AuthorizedTx, CustomDocPermRecord, ModuleProfileRecord, PolicyGate, RlsCompiler,
@@ -172,7 +172,11 @@ impl BootService {
             .registry
             .sidebars()
             .iter()
-            .filter(|sb| !blocked_modules.iter().any(|m| m.eq_ignore_ascii_case(&sb.module)))
+            .filter(|sb| {
+                !blocked_modules
+                    .iter()
+                    .any(|m| m.eq_ignore_ascii_case(&sb.module))
+            })
             .cloned()
             .collect();
 
@@ -180,7 +184,11 @@ impl BootService {
             .registry
             .workspaces()
             .iter()
-            .filter(|ws| !blocked_modules.iter().any(|m| m.eq_ignore_ascii_case(&ws.module)))
+            .filter(|ws| {
+                !blocked_modules
+                    .iter()
+                    .any(|m| m.eq_ignore_ascii_case(&ws.module))
+            })
             .cloned()
             .collect();
 
@@ -200,9 +208,8 @@ impl BootService {
         principal: &AuthPrincipal,
         spec: &DoctypeSpec,
     ) -> Result<(UiDoctypeSchema, String), ServerError> {
-        let perm =
-            authz::evaluate_doctype_decision(state, principal, spec, PermissionAction::Read)
-                .await?;
+        let perm = authz::evaluate_doctype_decision(state, principal, spec, PermissionAction::Read)
+            .await?;
         let module_blocked = match principal
             .module_profile
             .as_deref()
@@ -361,8 +368,7 @@ async fn http_get_meta_doctype(
         .get(slug.as_str())
         .ok_or_else(|| ServerError::NotFound(format!("DocType '{slug_str}' tidak ditemukan")))?;
 
-    let (ui_schema, etag) =
-        BootService::build_merged_ui_schema(&state, &principal, spec).await?;
+    let (ui_schema, etag) = BootService::build_merged_ui_schema(&state, &principal, spec).await?;
 
     if let Some(inm) = headers
         .get(header::IF_NONE_MATCH)

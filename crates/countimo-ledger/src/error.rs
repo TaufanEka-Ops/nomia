@@ -10,13 +10,17 @@ pub enum LedgerError {
     #[error("akun '{account}' tidak ditemukan pada bagan akun perusahaan")]
     AccountNotFound { account: String },
 
-    #[error("akun '{account}' adalah akun induk (is_group = true) dan tidak boleh diposting langsung")]
+    #[error(
+        "akun '{account}' adalah akun induk (is_group = true) dan tidak boleh diposting langsung"
+    )]
     GroupAccountPosting { account: String },
 
     #[error("akun '{account}' berstatus nonaktif (disabled = true) dan tidak boleh diposting")]
     DisabledAccountPosting { account: String },
 
-    #[error("akun '{account}' dibekukan (freeze_account = Yes) dan pengguna tidak memiliki izin pengubah akun beku")]
+    #[error(
+        "akun '{account}' dibekukan (freeze_account = Yes) dan pengguna tidak memiliki izin pengubah akun beku"
+    )]
     FrozenAccountPosting { account: String },
 
     #[error(
@@ -27,16 +31,16 @@ pub enum LedgerError {
         frozen_till_date: NaiveDate,
     },
 
-    #[error("ketidakcocokan perusahaan pada {context}: diharapkan '{expected}', ditemukan '{found}'")]
+    #[error(
+        "ketidakcocokan perusahaan pada {context}: diharapkan '{expected}', ditemukan '{found}'"
+    )]
     CompanyMismatch {
         expected: String,
         found: String,
         context: String,
     },
 
-    #[error(
-        "akun '{account}' bertipe {account_type} wajib menyertakan party_type dan party"
-    )]
+    #[error("akun '{account}' bertipe {account_type} wajib menyertakan party_type dan party")]
     MissingPartyForReceivablePayable {
         account: String,
         account_type: String,

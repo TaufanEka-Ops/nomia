@@ -9,12 +9,12 @@ use chrono::Utc;
 use countimo_metadata::MetadataRegistry;
 use countimo_rbac::auth_service::{ed25519_sign_with_seed, generate_totp_code};
 use countimo_rbac::store::{AuthorizationRuleRecord, ModuleProfileRecord, StoredUserPermission};
-use countimo_rbac::{AuthorizedTx, AuthStore, PolicyGate, RlsCompiler, UserPermissionScope};
+use countimo_rbac::{AuthStore, AuthorizedTx, PolicyGate, RlsCompiler, UserPermissionScope};
 use countimo_server::ServerError;
 use countimo_server::backup::BackupManager;
 use countimo_types::{AiAccountPolicy, AuthPrincipal, KillSwitchState, PermissionAction, UserTier};
-use rust_decimal::Decimal;
 use http_body_util::BodyExt;
+use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
@@ -110,7 +110,8 @@ async fn s1a_3_tc_sec_01_tier0_isolation_insert_only_audit_and_instant_revoke() 
         .await;
         assert_eq!(st_enr, StatusCode::OK);
         let secret_b32 = enr["secret_base32"].as_str().unwrap().to_owned();
-        let code = generate_totp_code(&secret_b32, "admin_server", Utc::now().timestamp() as u64).unwrap();
+        let code =
+            generate_totp_code(&secret_b32, "admin_server", Utc::now().timestamp() as u64).unwrap();
 
         let (st_boot, boot_resp) = send_json(
             &app,
@@ -479,10 +480,12 @@ async fn s1a_3_backup_manager_real_sha256_verification() {
         &Uuid::new_v4().simple().to_string()[..8]
     );
     let scratch_url = replace_db_name_in_url(&db_url, &scratch_db);
-    sqlx::query(&format!("DROP DATABASE IF EXISTS \"{scratch_db}\" WITH (FORCE)"))
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(&format!(
+        "DROP DATABASE IF EXISTS \"{scratch_db}\" WITH (FORCE)"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
     sqlx::query(&format!("CREATE DATABASE \"{scratch_db}\" OWNER countimo"))
         .execute(&pool)
         .await
@@ -520,10 +523,12 @@ async fn s1a_3_backup_manager_real_sha256_verification() {
         .await
     };
 
-    sqlx::query(&format!("DROP DATABASE IF EXISTS \"{scratch_db}\" WITH (FORCE)"))
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(&format!(
+        "DROP DATABASE IF EXISTS \"{scratch_db}\" WITH (FORCE)"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
     let _ = tokio::fs::remove_dir_all(&dir).await;
 
     let (manifest_cnt, role_cnt, cdp_cnt) = verify_res.expect("scratch restore verification");
@@ -570,8 +575,8 @@ async fn s1a_3_http_rbac_custom_docperm_user_perm_idor_auth_rule_and_boot_kill_s
     let se_allowed = format!("STE-OK-{tag}");
     let se_forbidden = format!("STE-NO-{tag}");
 
-    let make_principal = |user_id: &str, tier: UserTier, roles: Vec<&str>, mp: Option<String>| {
-        AuthPrincipal {
+    let make_principal =
+        |user_id: &str, tier: UserTier, roles: Vec<&str>, mp: Option<String>| AuthPrincipal {
             auth_account_id: format!("acc-{user_id}"),
             user_id: user_id.to_owned(),
             username: user_id.to_owned(),
@@ -582,16 +587,43 @@ async fn s1a_3_http_rbac_custom_docperm_user_perm_idor_auth_rule_and_boot_kill_s
             module_profile: mp,
             allowed_companies: vec![comp_a.clone()],
             ai_policy: AiAccountPolicy::default(),
-        }
-    };
+        };
 
     // 1. Seeded Custom DocPerm on Address (`sys_rbac_custom_docperm`)
-    let stock_only = make_principal(&format!("staf_stock_{tag}"), UserTier::Tier3Staff, vec!["Stock User"], None);
-    let (st, _) = send_json_with_principal(&app, Method::GET, "/api/v1/docs/address", stock_only.clone(), None).await;
-    assert_eq!(st, StatusCode::FORBIDDEN, "Stock User must be blocked by Address Custom DocPerm");
+    let stock_only = make_principal(
+        &format!("staf_stock_{tag}"),
+        UserTier::Tier3Staff,
+        vec!["Stock User"],
+        None,
+    );
+    let (st, _) = send_json_with_principal(
+        &app,
+        Method::GET,
+        "/api/v1/docs/address",
+        stock_only.clone(),
+        None,
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "Stock User must be blocked by Address Custom DocPerm"
+    );
 
-    let acc_mgr = make_principal(&format!("mgr_acc_{tag}"), UserTier::Tier2Head, vec!["Accounts Manager"], None);
-    let (st, _) = send_json_with_principal(&app, Method::GET, "/api/v1/docs/address", acc_mgr.clone(), None).await;
+    let acc_mgr = make_principal(
+        &format!("mgr_acc_{tag}"),
+        UserTier::Tier2Head,
+        vec!["Accounts Manager"],
+        None,
+    );
+    let (st, _) = send_json_with_principal(
+        &app,
+        Method::GET,
+        "/api/v1/docs/address",
+        acc_mgr.clone(),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "Accounts Manager can read Address");
     let (st, _) = send_json_with_principal(
         &app,
@@ -607,11 +639,25 @@ async fn s1a_3_http_rbac_custom_docperm_user_perm_idor_auth_rule_and_boot_kill_s
         })),
     )
     .await;
-    assert_eq!(st, StatusCode::FORBIDDEN, "Accounts Manager lacks Create in Address Custom DocPerm");
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "Accounts Manager lacks Create in Address Custom DocPerm"
+    );
 
     // `All` role has if_owner=true on Address: owner A creates & reads, owner B gets 403, Accounts Manager gets 403 on PUT
-    let all_a = make_principal(&format!("all_a_{tag}"), UserTier::Tier3Staff, vec!["All"], None);
-    let all_b = make_principal(&format!("all_b_{tag}"), UserTier::Tier3Staff, vec!["All"], None);
+    let all_a = make_principal(
+        &format!("all_a_{tag}"),
+        UserTier::Tier3Staff,
+        vec!["All"],
+        None,
+    );
+    let all_b = make_principal(
+        &format!("all_b_{tag}"),
+        UserTier::Tier3Staff,
+        vec!["All"],
+        None,
+    );
     let (st, created_addr) = send_json_with_principal(
         &app,
         Method::POST,
@@ -626,11 +672,29 @@ async fn s1a_3_http_rbac_custom_docperm_user_perm_idor_auth_rule_and_boot_kill_s
         })),
     )
     .await;
-    assert_eq!(st, StatusCode::CREATED, "All creates own Address: {created_addr}");
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "All creates own Address: {created_addr}"
+    );
     let addr_name = created_addr["name"].as_str().unwrap().to_owned();
-    let (st, _) = send_json_with_principal(&app, Method::GET, &format!("/api/v1/docs/address/{addr_name}"), all_a, None).await;
+    let (st, _) = send_json_with_principal(
+        &app,
+        Method::GET,
+        &format!("/api/v1/docs/address/{addr_name}"),
+        all_a,
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK);
-    let (st, _) = send_json_with_principal(&app, Method::GET, &format!("/api/v1/docs/address/{addr_name}"), all_b.clone(), None).await;
+    let (st, _) = send_json_with_principal(
+        &app,
+        Method::GET,
+        &format!("/api/v1/docs/address/{addr_name}"),
+        all_b.clone(),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::FORBIDDEN);
     let (st, _) = send_json_with_principal(
         &app,
@@ -649,7 +713,11 @@ async fn s1a_3_http_rbac_custom_docperm_user_perm_idor_auth_rule_and_boot_kill_s
         Some(json!({ "city": "Surabaya" })),
     )
     .await;
-    assert_eq!(st, StatusCode::FORBIDDEN, "permlevel 1 write must not grant doc-level Write");
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "permlevel 1 write must not grant doc-level Write"
+    );
 
     // 2. Module Profile (`sys_rbac_module_profile`) blocks Stock in /boot and /docs
     let mp_name = format!("NoStock-{tag}");
@@ -667,8 +735,14 @@ async fn s1a_3_http_rbac_custom_docperm_user_perm_idor_auth_rule_and_boot_kill_s
         vec!["Stock User"],
         Some(mp_name.clone()),
     );
-    let (st, boot_blocked) =
-        send_json_with_principal(&app, Method::GET, "/api/v1/boot", blocked_stock.clone(), None).await;
+    let (st, boot_blocked) = send_json_with_principal(
+        &app,
+        Method::GET,
+        "/api/v1/boot",
+        blocked_stock.clone(),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK);
     assert!(
         !boot_blocked["allowed_modules"]
@@ -677,8 +751,14 @@ async fn s1a_3_http_rbac_custom_docperm_user_perm_idor_auth_rule_and_boot_kill_s
             .iter()
             .any(|v| v == "Stock")
     );
-    let (st, _) =
-        send_json_with_principal(&app, Method::GET, "/api/v1/docs/stock_entry", blocked_stock, None).await;
+    let (st, _) = send_json_with_principal(
+        &app,
+        Method::GET,
+        "/api/v1/docs/stock_entry",
+        blocked_stock,
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::FORBIDDEN);
 
     // 3. User Permission (`sys_rbac_user_permission`) + RlsCompiler QueryBuilder + Single-Doc IDOR
@@ -783,7 +863,11 @@ async fn s1a_3_http_rbac_custom_docperm_user_perm_idor_auth_rule_and_boot_kill_s
         })),
     )
     .await;
-    assert_eq!(st, StatusCode::FORBIDDEN, "POST outside User Permission Warehouse must fail 403 and roll back");
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "POST outside User Permission Warehouse must fail 403 and roll back"
+    );
 
     // 4. Authorization Rule (`sys_rbac_authorization_rule`)
     let rule_id = Uuid::new_v4().to_string();
@@ -803,7 +887,12 @@ async fn s1a_3_http_rbac_custom_docperm_user_perm_idor_auth_rule_and_boot_kill_s
         .await
         .unwrap();
 
-    let acc_user = make_principal(&format!("acc_user_{tag}"), UserTier::Tier3Staff, vec!["Accounts User"], None);
+    let acc_user = make_principal(
+        &format!("acc_user_{tag}"),
+        UserTier::Tier3Staff,
+        vec!["Accounts User"],
+        None,
+    );
     let si_body = |gt: &str| {
         json!({
             "company": comp_a,
@@ -818,11 +907,33 @@ async fn s1a_3_http_rbac_custom_docperm_user_perm_idor_auth_rule_and_boot_kill_s
             "grand_total": gt
         })
     };
-    let (st, _) = send_json_with_principal(&app, Method::POST, "/api/v1/docs/sales_invoice", acc_user.clone(), Some(si_body("7500000"))).await;
-    assert_eq!(st, StatusCode::FORBIDDEN, "Accounts User exceeds Authorization Rule threshold");
+    let (st, _) = send_json_with_principal(
+        &app,
+        Method::POST,
+        "/api/v1/docs/sales_invoice",
+        acc_user.clone(),
+        Some(si_body("7500000")),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "Accounts User exceeds Authorization Rule threshold"
+    );
 
-    let (st, created_si) = send_json_with_principal(&app, Method::POST, "/api/v1/docs/sales_invoice", acc_user.clone(), Some(si_body("1000000"))).await;
-    assert_eq!(st, StatusCode::CREATED, "below threshold allowed: {created_si}");
+    let (st, created_si) = send_json_with_principal(
+        &app,
+        Method::POST,
+        "/api/v1/docs/sales_invoice",
+        acc_user.clone(),
+        Some(si_body("1000000")),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "below threshold allowed: {created_si}"
+    );
     let si_name = created_si["name"].as_str().unwrap().to_owned();
     let (st, _) = send_json_with_principal(
         &app,
@@ -842,7 +953,11 @@ async fn s1a_3_http_rbac_custom_docperm_user_perm_idor_auth_rule_and_boot_kill_s
         Some(json!({ "grand_total": "8000000", "docstatus": 1 })),
     )
     .await;
-    assert_eq!(st, StatusCode::OK, "Approving role Accounts Manager can submit above threshold: {submitted_si}");
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "Approving role Accounts Manager can submit above threshold: {submitted_si}"
+    );
 
     // 5. Live KillSwitch in /api/v1/boot
     state
@@ -856,10 +971,14 @@ async fn s1a_3_http_rbac_custom_docperm_user_perm_idor_auth_rule_and_boot_kill_s
         })
         .await
         .unwrap();
-    let (st, boot_ks) = send_json_with_principal(&app, Method::GET, "/api/v1/boot", acc_mgr, None).await;
+    let (st, boot_ks) =
+        send_json_with_principal(&app, Method::GET, "/api/v1/boot", acc_mgr, None).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(boot_ks["kill_switch"]["global_disabled"], true);
-    assert_eq!(boot_ks["kill_switch"]["disabled_accounts"][0], "acc-kill-test");
+    assert_eq!(
+        boot_ks["kill_switch"]["disabled_accounts"][0],
+        "acc-kill-test"
+    );
     state
         .auth_store
         .set_kill_switch(KillSwitchState::default())
@@ -867,11 +986,42 @@ async fn s1a_3_http_rbac_custom_docperm_user_perm_idor_auth_rule_and_boot_kill_s
         .unwrap();
 
     // Cleanup
-    sqlx::query("DELETE FROM \"sys_rbac_authorization_rule\" WHERE \"id\" = $1::uuid").bind(&rule_id).execute(&pool).await.unwrap();
-    sqlx::query("DELETE FROM \"sys_rbac_user_permission\" WHERE \"id\" = $1::uuid").bind(&up_id).execute(&pool).await.unwrap();
-    sqlx::query("DELETE FROM \"sys_rbac_module_profile\" WHERE \"module_profile_name\" = $1").bind(&mp_name).execute(&pool).await.unwrap();
-    sqlx::query("DELETE FROM \"doc_sales_invoice\" WHERE \"name\" = $1").bind(&si_name).execute(&pool).await.unwrap();
-    sqlx::query("DELETE FROM \"doc_stock_entry\" WHERE \"name\" IN ($1, $2)").bind(&se_allowed).bind(&se_forbidden).execute(&pool).await.unwrap();
-    sqlx::query("DELETE FROM \"doc_warehouse\" WHERE \"name\" IN ($1, $2, $3)").bind(&wh_parent).bind(&wh_child).bind(&wh_other).execute(&pool).await.unwrap();
-    sqlx::query("DELETE FROM \"doc_address\" WHERE \"name\" = $1").bind(&addr_name).execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM \"sys_rbac_authorization_rule\" WHERE \"id\" = $1::uuid")
+        .bind(&rule_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM \"sys_rbac_user_permission\" WHERE \"id\" = $1::uuid")
+        .bind(&up_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM \"sys_rbac_module_profile\" WHERE \"module_profile_name\" = $1")
+        .bind(&mp_name)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM \"doc_sales_invoice\" WHERE \"name\" = $1")
+        .bind(&si_name)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM \"doc_stock_entry\" WHERE \"name\" IN ($1, $2)")
+        .bind(&se_allowed)
+        .bind(&se_forbidden)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM \"doc_warehouse\" WHERE \"name\" IN ($1, $2, $3)")
+        .bind(&wh_parent)
+        .bind(&wh_child)
+        .bind(&wh_other)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM \"doc_address\" WHERE \"name\" = $1")
+        .bind(&addr_name)
+        .execute(&pool)
+        .await
+        .unwrap();
 }

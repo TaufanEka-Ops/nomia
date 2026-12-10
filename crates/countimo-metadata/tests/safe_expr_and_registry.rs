@@ -183,7 +183,14 @@ fn registry_loads_all_826_active_doctypes_navigation_and_glossary() {
     assert_eq!(virtuals, 4, "harus ada 4 standalone Virtual DocType");
     assert_eq!(physicals, 760, "harus ada 760 tabel fisik");
     assert_eq!(
-        (documents, submittables, trees, child_tables, singles, virtuals),
+        (
+            documents,
+            submittables,
+            trees,
+            child_tables,
+            singles,
+            virtuals
+        ),
         (312, 78, 14, 356, 62, 4)
     );
 
@@ -309,19 +316,11 @@ fn registry_loads_all_826_active_doctypes_navigation_and_glossary() {
         );
     }
     for required_key in [
-        "bom",
-        "wip",
-        "fifo",
-        "sku",
-        "coa",
-        "rfq",
-        "pos",
-        "routing",
-        "coretax",
+        "bom", "wip", "fifo", "sku", "coa", "rfq", "pos", "routing", "coretax",
     ] {
-        let term = reg
-            .get_term(required_key)
-            .unwrap_or_else(|| panic!("istilah wajib '{required_key}' hilang dari glossary_id.json"));
+        let term = reg.get_term(required_key).unwrap_or_else(|| {
+            panic!("istilah wajib '{required_key}' hilang dari glossary_id.json")
+        });
         assert!(!term.hint_awam.trim().is_empty());
     }
 

@@ -13,8 +13,7 @@ use countimo_rbac::{AuthService, InMemoryAuthStore, SessionGate, SystemClock};
 use countimo_server::ai_gate::AiGateRuntime;
 use countimo_server::{AppState, run_migrations};
 use countimo_types::{
-    AiAccountPolicy, AiMode, AuthPrincipal, PreparedChallenge, SignedConfirmationApproval,
-    UserTier,
+    AiAccountPolicy, AiMode, AuthPrincipal, PreparedChallenge, SignedConfirmationApproval, UserTier,
 };
 use http_body_util::BodyExt;
 use rust_decimal::Decimal;
@@ -29,7 +28,8 @@ async fn setup_ai_gate_pg16() -> (PgPool, axum::Router, Arc<AiGateRuntime>) {
     (pool, app, runtime)
 }
 
-async fn setup_ai_gate_pg16_with_gate() -> (PgPool, axum::Router, Arc<AiGateRuntime>, Arc<SessionGate>) {
+async fn setup_ai_gate_pg16_with_gate()
+-> (PgPool, axum::Router, Arc<AiGateRuntime>, Arc<SessionGate>) {
     let db_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
         "postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev".to_owned()
     });
@@ -69,7 +69,9 @@ async fn enroll_device(
     device_id: Uuid,
     device_secrets: &MemorySecretStore,
 ) {
-    let pk_b64 = device_secrets.get_or_create_device_public_key_b64().unwrap();
+    let pk_b64 = device_secrets
+        .get_or_create_device_public_key_b64()
+        .unwrap();
     let username = format!("ai_test_{}", account_id.simple());
     sqlx::query(
         r#"INSERT INTO "sys_auth_account" (
@@ -224,9 +226,7 @@ async fn tc_sec_02_ai_gate_enforces_branch_company_rls_zero_leakage() {
     let items = res["items"].as_array().unwrap();
     assert!(!items.is_empty(), "expected Cabang A Sales Invoice row");
     assert!(
-        items
-            .iter()
-            .any(|r| r["name"] == format!("SI-RLS-{tag}-1")),
+        items.iter().any(|r| r["name"] == format!("SI-RLS-{tag}-1")),
         "expected seeded Cabang A invoice SI-RLS-{tag}-1 in {items:?}"
     );
     assert!(items.iter().all(|r| r["company"] == company_a));
@@ -249,7 +249,8 @@ async fn tc_sec_02_ai_gate_enforces_branch_company_rls_zero_leakage() {
     )
     .await;
     assert_eq!(
-        st_forbid, StatusCode::FORBIDDEN,
+        st_forbid,
+        StatusCode::FORBIDDEN,
         "expected cross-company 403, got: {forbid_val}"
     );
     assert!(
@@ -307,7 +308,11 @@ async fn tc_ai_01_02_dual_ed25519_toctou_replay_expiry_and_kill_switch() {
     );
     let staff_jwt = issue_jwt(&runtime, &staff_principal);
 
-    for blocked_tool in ["jalankan_aksi_dokumen", "hapus_dokumen_draf", "ui.jalankan_submit"] {
+    for blocked_tool in [
+        "jalankan_aksi_dokumen",
+        "hapus_dokumen_draf",
+        "ui.jalankan_submit",
+    ] {
         let (st_blk, blk_val) = send_authed(
             &app,
             Method::POST,
@@ -321,7 +326,8 @@ async fn tc_ai_01_02_dual_ed25519_toctou_replay_expiry_and_kill_switch() {
         )
         .await;
         assert_eq!(
-            st_blk, StatusCode::FORBIDDEN,
+            st_blk,
+            StatusCode::FORBIDDEN,
             "{blocked_tool} harus ditolak untuk DraftOnly: {blk_val}"
         );
         assert!(
@@ -399,7 +405,10 @@ async fn tc_ai_01_02_dual_ed25519_toctou_replay_expiry_and_kill_switch() {
         }]
     });
     let sig_b64 = staff_secrets
-        .sign_challenge(&challenge.challenge_id, &challenge.canonical_payload_hash_hex)
+        .sign_challenge(
+            &challenge.challenge_id,
+            &challenge.canonical_payload_hash_hex,
+        )
         .unwrap();
     let approval = SignedConfirmationApproval {
         challenge_id: challenge.challenge_id.clone(),
@@ -500,7 +509,8 @@ async fn tc_ai_01_02_dual_ed25519_toctou_replay_expiry_and_kill_switch() {
     )
     .await;
     assert_eq!(
-        st_exp, StatusCode::UNPROCESSABLE_ENTITY,
+        st_exp,
+        StatusCode::UNPROCESSABLE_ENTITY,
         "expired challenge response: {exp_val}"
     );
     assert!(
@@ -572,14 +582,12 @@ async fn tc_ai_01_02_dual_ed25519_toctou_replay_expiry_and_kill_switch() {
     assert_eq!(st_after_ks, StatusCode::FORBIDDEN);
 
     // Verify audit entries exist in doc_flow_run
-    let run_count: i64 = sqlx::query(
-        r#"SELECT COUNT(*) FROM "doc_flow_run" WHERE "owner" = $1"#,
-    )
-    .bind(&staff_principal.user_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap()
-    .get(0);
+    let run_count: i64 = sqlx::query(r#"SELECT COUNT(*) FROM "doc_flow_run" WHERE "owner" = $1"#)
+        .bind(&staff_principal.user_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+        .get(0);
     assert!(run_count >= 1);
 }
 
@@ -656,7 +664,10 @@ async fn tc_ai_04_ten_concurrent_clients_sessions_reads_and_domain_metadata() {
             assert_eq!(st_prep, StatusCode::OK);
             let challenge: PreparedChallenge = serde_json::from_value(prep_val).unwrap();
             let sig = secrets
-                .sign_challenge(&challenge.challenge_id, &challenge.canonical_payload_hash_hex)
+                .sign_challenge(
+                    &challenge.challenge_id,
+                    &challenge.canonical_payload_hash_hex,
+                )
                 .unwrap();
             let (st_exec, _) = send_authed(
                 &app_c,
@@ -719,7 +730,9 @@ async fn tc_ai_remediation_totp_server_sig_rbac_rls_fetch_from_generation_and_no
 
     // Configure real Argon2id password + TOTP secret on sys_auth_account
     let auth_svc = AuthService::new(Arc::new(InMemoryAuthStore::new()), Arc::new(SystemClock));
-    let enrollment = auth_svc.generate_totp_enrollment(&principal.username).unwrap();
+    let enrollment = auth_svc
+        .generate_totp_enrollment(&principal.username)
+        .unwrap();
     let pw_hash = auth_svc.hash_password("PinUjiAI#2026").await.unwrap();
     sqlx::query(
         r#"UPDATE "sys_auth_account"
@@ -751,7 +764,12 @@ async fn tc_ai_remediation_totp_server_sig_rbac_rls_fetch_from_generation_and_no
         })),
     )
     .await;
-    assert_eq!(cust_prep.0, StatusCode::OK, "customer prepare: {}", cust_prep.1);
+    assert_eq!(
+        cust_prep.0,
+        StatusCode::OK,
+        "customer prepare: {}",
+        cust_prep.1
+    );
     let cust_chg: PreparedChallenge = serde_json::from_value(cust_prep.1).unwrap();
     let cust_sig = secrets
         .sign_challenge(&cust_chg.challenge_id, &cust_chg.canonical_payload_hash_hex)
@@ -778,8 +796,16 @@ async fn tc_ai_remediation_totp_server_sig_rbac_rls_fetch_from_generation_and_no
         })),
     )
     .await;
-    assert_eq!(cust_exec.0, StatusCode::OK, "customer exec: {}", cust_exec.1);
-    let created_cust_name = cust_exec.1["result"]["doc_name"].as_str().unwrap().to_owned();
+    assert_eq!(
+        cust_exec.0,
+        StatusCode::OK,
+        "customer exec: {}",
+        cust_exec.1
+    );
+    let created_cust_name = cust_exec.1["result"]["doc_name"]
+        .as_str()
+        .unwrap()
+        .to_owned();
 
     // High-value Sales Invoice (>= 5_000_000 threshold) with SPOOFED customer_name
     let high_args = json!({
@@ -854,7 +880,11 @@ async fn tc_ai_remediation_totp_server_sig_rbac_rls_fetch_from_generation_and_no
         })),
     )
     .await;
-    assert_eq!(st_bad_totp, StatusCode::FORBIDDEN, "bad totp: {bad_totp_val}");
+    assert_eq!(
+        st_bad_totp,
+        StatusCode::FORBIDDEN,
+        "bad totp: {bad_totp_val}"
+    );
 
     // 4. Valid real TOTP code succeeds and FetchFromResolver overwrites SPOOFED customer_name
     let real_totp = generate_totp_code(
@@ -883,15 +913,17 @@ async fn tc_ai_remediation_totp_server_sig_rbac_rls_fetch_from_generation_and_no
     )
     .await;
     assert_eq!(st_ok_totp, StatusCode::OK, "valid totp: {ok_totp_val}");
-    let created_si_name = ok_totp_val["result"]["doc_name"].as_str().unwrap().to_owned();
-    let stored_cust_name: String = sqlx::query(
-        r#"SELECT "customer_name" FROM "doc_sales_invoice" WHERE "name" = $1"#,
-    )
-    .bind(&created_si_name)
-    .fetch_one(&pool)
-    .await
-    .unwrap()
-    .get(0);
+    let created_si_name = ok_totp_val["result"]["doc_name"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let stored_cust_name: String =
+        sqlx::query(r#"SELECT "customer_name" FROM "doc_sales_invoice" WHERE "name" = $1"#)
+            .bind(&created_si_name)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            .get(0);
     assert_eq!(stored_cust_name, format!("PT Pelanggan Asli {tag}"));
 
     // 5. User Permission + Authorization Rule + Custom DocPerm enforcement in ai_gate

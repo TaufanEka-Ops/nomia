@@ -7,11 +7,11 @@ use crate::error::LedgerError;
 use crate::types::{
     AccountReportType, BankTransactionReconcileVoucher, EntrySide, ExistingGlEntry,
     ExistingPaymentLedgerEntry, InvoiceTaxChargeLine, JournalEntryVoucher, LedgerAccountMeta,
-    LedgerCancelPlan, LedgerContext, LedgerPostingPlan, LedgerVoucherInput,
-    PartyLedgerAccountType, PaymentEntryVoucher, PaymentReconciliationVoucher, PaymentType,
-    PeriodClosingVoucherInput, PlannedGlEntry, PlannedPaymentLedgerEntry, PosInvoiceVoucher,
-    PosPaymentModeLine, PurchaseInvoiceVoucher, RepostLedgerVoucher, RepostReference,
-    SalesInvoiceLine, TaxAddDeduct, TaxChargeType, UnreconcilePaymentVoucher, YesNoFlag,
+    LedgerCancelPlan, LedgerContext, LedgerPostingPlan, LedgerVoucherInput, PartyLedgerAccountType,
+    PaymentEntryVoucher, PaymentReconciliationVoucher, PaymentType, PeriodClosingVoucherInput,
+    PlannedGlEntry, PlannedPaymentLedgerEntry, PosInvoiceVoucher, PosPaymentModeLine,
+    PurchaseInvoiceVoucher, RepostLedgerVoucher, RepostReference, SalesInvoiceLine, TaxAddDeduct,
+    TaxChargeType, UnreconcilePaymentVoucher, YesNoFlag,
 };
 
 pub(crate) fn normalize_zero(value: Decimal) -> Decimal {
@@ -248,7 +248,10 @@ fn account_currency_amount_for_trx(
     trx_currency: &str,
     ctx: &LedgerContext,
 ) -> Result<Decimal, LedgerError> {
-    if meta.account_currency.eq_ignore_ascii_case(&ctx.base_currency) {
+    if meta
+        .account_currency
+        .eq_ignore_ascii_case(&ctx.base_currency)
+    {
         Ok(amount_base)
     } else if meta.account_currency.eq_ignore_ascii_case(trx_currency) {
         Ok(amount_trx)
@@ -391,8 +394,7 @@ fn compute_invoice_schedule(
             ));
         }
         effective_print_lines.push(eff);
-        total_effective_print =
-            checked_add(total_effective_print, eff, "total_effective_print")?;
+        total_effective_print = checked_add(total_effective_print, eff, "total_effective_print")?;
     }
 
     // Step 1: Validate tax chain & compute inclusive multiplier factors relative to net base = 1.
@@ -526,7 +528,11 @@ fn compute_invoice_schedule(
     // Compute inclusive taxes first against raw unrounded net base, then absorb any sub-penny
     // quantization difference onto the largest net line so `net_total + sum(incl_signed_tax) == total_effective_print`.
     let raw_net_total = if has_any_inclusive {
-        checked_div(total_effective_print, inclusive_divisor, "total_eff / divisor")?
+        checked_div(
+            total_effective_print,
+            inclusive_divisor,
+            "total_eff / divisor",
+        )?
     } else {
         net_total
     };
@@ -580,7 +586,15 @@ fn compute_invoice_schedule(
             let mag = if is_inclusive_row[idx] {
                 incl_amounts[idx]
             } else {
-                compute_exclusive_tax_magnitude(tax, idx, net_total, &computed_taxes, running_total, hundred, dp)?
+                compute_exclusive_tax_magnitude(
+                    tax,
+                    idx,
+                    net_total,
+                    &computed_taxes,
+                    running_total,
+                    hundred,
+                    dp,
+                )?
             };
             let signed = match tax.add_deduct {
                 TaxAddDeduct::Add => mag,
@@ -777,12 +791,13 @@ fn finalize_and_balance_plan(
             });
         }
 
-        let round_off_acc_name = ctx.round_off_account.as_deref().ok_or(
-            LedgerError::MissingRoundOffAccount {
-                residual_base: diff_base,
-                tolerance,
-            },
-        )?;
+        let round_off_acc_name =
+            ctx.round_off_account
+                .as_deref()
+                .ok_or(LedgerError::MissingRoundOffAccount {
+                    residual_base: diff_base,
+                    tolerance,
+                })?;
         let round_meta = resolve_postable_account(round_off_acc_name, ctx)?;
         if !round_meta
             .account_currency
@@ -1363,13 +1378,8 @@ fn plan_sales_or_pos_invoice(
                 base_dp,
             );
             let pay_meta = resolve_postable_account(&p.account, ctx)?;
-            let tender_acct = account_currency_amount_for_trx(
-                pay_meta,
-                tender_base,
-                tender_trx,
-                currency,
-                ctx,
-            )?;
+            let tender_acct =
+                account_currency_amount_for_trx(pay_meta, tender_base, tender_trx, currency, ctx)?;
             let (dr_b, cr_b, dr_a, cr_a, dr_t, cr_t) = if !is_return {
                 (
                     tender_base,
@@ -1438,13 +1448,8 @@ fn plan_sales_or_pos_invoice(
                 checked_mul(change_q, conversion_rate, "change * rate")?,
                 base_dp,
             );
-            let change_acct = account_currency_amount_for_trx(
-                change_meta,
-                change_base,
-                change_q,
-                currency,
-                ctx,
-            )?;
+            let change_acct =
+                account_currency_amount_for_trx(change_meta, change_base, change_q, currency, ctx)?;
             let (dr_b, cr_b, dr_a, cr_a, dr_t, cr_t) = if !is_return {
                 (
                     Decimal::ZERO,
@@ -1506,13 +1511,8 @@ fn plan_sales_or_pos_invoice(
                 checked_mul(net_paid_trx, conversion_rate, "net_paid * rate")?,
                 base_dp,
             );
-            let paid_acct = account_currency_amount_for_trx(
-                recv_meta,
-                paid_base,
-                net_paid_trx,
-                currency,
-                ctx,
-            )?;
+            let paid_acct =
+                account_currency_amount_for_trx(recv_meta, paid_base, net_paid_trx, currency, ctx)?;
             let (dr_b, cr_b, dr_a, cr_a, dr_t, cr_t) = if !is_return {
                 (
                     Decimal::ZERO,
@@ -2023,10 +2023,7 @@ fn plan_purchase_invoice(
                 finance_book: v.finance_book.clone(),
                 is_opening: opening_flag,
                 is_advance: YesNoFlag::No,
-                remarks: tax_line
-                    .description
-                    .clone()
-                    .or_else(|| v.remarks.clone()),
+                remarks: tax_line.description.clone().or_else(|| v.remarks.clone()),
             },
             ctx,
         )? {
@@ -2172,7 +2169,9 @@ fn plan_journal_entry(
                 idx + 1
             )));
         }
-        if meta.account_currency.eq_ignore_ascii_case(&ctx.base_currency)
+        if meta
+            .account_currency
+            .eq_ignore_ascii_case(&ctx.base_currency)
             && line.exchange_rate != Decimal::ONE
         {
             return Err(LedgerError::InvalidVoucherInput(format!(
@@ -2330,7 +2329,9 @@ fn plan_payment_entry(
 
     let from_meta = resolve_postable_account(&v.paid_from_account, ctx)?;
     let to_meta = resolve_postable_account(&v.paid_to_account, ctx)?;
-    if from_meta.account_currency.eq_ignore_ascii_case(&ctx.base_currency)
+    if from_meta
+        .account_currency
+        .eq_ignore_ascii_case(&ctx.base_currency)
         && v.source_exchange_rate != Decimal::ONE
     {
         return Err(LedgerError::InvalidVoucherInput(format!(
@@ -2338,7 +2339,9 @@ fn plan_payment_entry(
             from_meta.name
         )));
     }
-    if to_meta.account_currency.eq_ignore_ascii_case(&ctx.base_currency)
+    if to_meta
+        .account_currency
+        .eq_ignore_ascii_case(&ctx.base_currency)
         && v.target_exchange_rate != Decimal::ONE
     {
         return Err(LedgerError::InvalidVoucherInput(format!(
@@ -2436,7 +2439,9 @@ fn plan_payment_entry(
                 allocated_sum_acct =
                     checked_add(allocated_sum_acct, alloc_acct, "allocated_sum_acct")?;
 
-                let inv_rate = alloc.invoice_exchange_rate.unwrap_or(v.source_exchange_rate);
+                let inv_rate = alloc
+                    .invoice_exchange_rate
+                    .unwrap_or(v.source_exchange_rate);
                 if inv_rate <= Decimal::ZERO {
                     return Err(LedgerError::InvalidVoucherInput(format!(
                         "alokasi baris {}: invoice_exchange_rate harus > 0",
@@ -2673,7 +2678,9 @@ fn plan_payment_entry(
                 allocated_sum_acct =
                     checked_add(allocated_sum_acct, alloc_acct, "allocated_sum_acct")?;
 
-                let inv_rate = alloc.invoice_exchange_rate.unwrap_or(v.target_exchange_rate);
+                let inv_rate = alloc
+                    .invoice_exchange_rate
+                    .unwrap_or(v.target_exchange_rate);
                 if inv_rate <= Decimal::ZERO {
                     return Err(LedgerError::InvalidVoucherInput(format!(
                         "alokasi baris {}: invoice_exchange_rate harus > 0",
@@ -3117,11 +3124,8 @@ fn plan_bank_transaction_reconcile(
         let (dr_b, cr_b, dr_a, cr_a, dr_t, cr_t) = match line.side {
             EntrySide::Debit => {
                 // Counterpart is Debited -> Bank is Credited
-                net_bank_dr_minus_cr_acct = checked_sub(
-                    net_bank_dr_minus_cr_acct,
-                    amt_bank_curr,
-                    "net_bank_acct",
-                )?;
+                net_bank_dr_minus_cr_acct =
+                    checked_sub(net_bank_dr_minus_cr_acct, amt_bank_curr, "net_bank_acct")?;
                 net_bank_dr_minus_cr_base =
                     checked_sub(net_bank_dr_minus_cr_base, amt_base, "net_bank_base")?;
                 (
@@ -3135,11 +3139,8 @@ fn plan_bank_transaction_reconcile(
             }
             EntrySide::Credit => {
                 // Counterpart is Credited -> Bank is Debited
-                net_bank_dr_minus_cr_acct = checked_add(
-                    net_bank_dr_minus_cr_acct,
-                    amt_bank_curr,
-                    "net_bank_acct",
-                )?;
+                net_bank_dr_minus_cr_acct =
+                    checked_add(net_bank_dr_minus_cr_acct, amt_bank_curr, "net_bank_acct")?;
                 net_bank_dr_minus_cr_base =
                     checked_add(net_bank_dr_minus_cr_base, amt_base, "net_bank_base")?;
                 (
@@ -4128,9 +4129,10 @@ pub(crate) fn plan_cancel_impl(
         mark_cancelled_gl_ids.push(row.id.clone());
         let orig = &row.entry;
         let cancel_remark = match &orig.remarks {
-            Some(r) if !r.trim().is_empty() => {
-                Some(format!("Pembatalan {} {}: {r}", orig.voucher_type, orig.voucher_no))
-            }
+            Some(r) if !r.trim().is_empty() => Some(format!(
+                "Pembatalan {} {}: {r}",
+                orig.voucher_type, orig.voucher_no
+            )),
             _ => Some(format!(
                 "Pembatalan {} {}",
                 orig.voucher_type, orig.voucher_no
@@ -4408,9 +4410,10 @@ pub(crate) fn plan_delta_gl_impl(
                 finance_book: key.finance_book,
                 is_opening: YesNoFlag::No,
                 is_advance: YesNoFlag::No,
-                remarks: repost_ref.remarks.clone().or_else(|| {
-                    Some(format!("Delta Adjustment GL via {vtype} {vno}"))
-                }),
+                remarks: repost_ref
+                    .remarks
+                    .clone()
+                    .or_else(|| Some(format!("Delta Adjustment GL via {vtype} {vno}"))),
             },
             ctx,
         )? {

@@ -4,7 +4,9 @@ use sha2::{Digest, Sha256};
 use crate::field_type::FieldType;
 use crate::registry::MetadataRegistry;
 use crate::safe_expr::SafeExpr;
-use crate::spec::{AreaNav, AutonameRule, DoctypeSpec, EntityKind, FetchFromRule, FieldOptions, FieldSpec};
+use crate::spec::{
+    AreaNav, AutonameRule, DoctypeSpec, EntityKind, FetchFromRule, FieldOptions, FieldSpec,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UiManifestEntry {

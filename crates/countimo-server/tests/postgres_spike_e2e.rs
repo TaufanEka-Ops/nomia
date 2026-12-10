@@ -128,7 +128,8 @@ async fn migrations_create_760_physical_tables_and_system_tables() {
         .get(0);
     assert_eq!(manifest_rows, 826);
 
-    let (st, health) = send_json_with_principal(&app, Method::GET, "/api/v0/health", None, None).await;
+    let (st, health) =
+        send_json_with_principal(&app, Method::GET, "/api/v0/health", None, None).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(health["doctypes"], 826);
     assert_eq!(health["physical_tables"], 760);

@@ -14,7 +14,11 @@ pub trait SecretStore: Send + Sync {
     fn set_secret(&self, key: &str, value: &str) -> Result<(), CountimoError>;
     fn delete_secret(&self, key: &str) -> Result<(), CountimoError>;
     fn get_or_create_device_public_key_b64(&self) -> Result<String, CountimoError>;
-    fn sign_challenge(&self, challenge_id: &str, payload_hash_hex: &str) -> Result<String, CountimoError>;
+    fn sign_challenge(
+        &self,
+        challenge_id: &str,
+        payload_hash_hex: &str,
+    ) -> Result<String, CountimoError>;
 
     /// Retrieves a secret wrapped in `Zeroizing<String>` so heap memory is wiped on drop.
     fn get_zeroizing_secret(&self, key: &str) -> Result<Option<Zeroizing<String>>, CountimoError> {
@@ -53,27 +57,24 @@ impl MemorySecretStore {
 
 impl SecretStore for MemorySecretStore {
     fn get_secret(&self, key: &str) -> Result<Option<String>, CountimoError> {
-        let guard = self
-            .secrets
-            .read()
-            .map_err(|_| CountimoError::ValidationFailed("secret store lock poisoned".to_owned()))?;
+        let guard = self.secrets.read().map_err(|_| {
+            CountimoError::ValidationFailed("secret store lock poisoned".to_owned())
+        })?;
         Ok(guard.get(key).map(|z| z.as_str().to_owned()))
     }
 
     fn set_secret(&self, key: &str, value: &str) -> Result<(), CountimoError> {
-        let mut guard = self
-            .secrets
-            .write()
-            .map_err(|_| CountimoError::ValidationFailed("secret store lock poisoned".to_owned()))?;
+        let mut guard = self.secrets.write().map_err(|_| {
+            CountimoError::ValidationFailed("secret store lock poisoned".to_owned())
+        })?;
         guard.insert(key.to_owned(), Zeroizing::new(value.to_owned()));
         Ok(())
     }
 
     fn delete_secret(&self, key: &str) -> Result<(), CountimoError> {
-        let mut guard = self
-            .secrets
-            .write()
-            .map_err(|_| CountimoError::ValidationFailed("secret store lock poisoned".to_owned()))?;
+        let mut guard = self.secrets.write().map_err(|_| {
+            CountimoError::ValidationFailed("secret store lock poisoned".to_owned())
+        })?;
         if let Some(mut old) = guard.remove(key) {
             old.zeroize();
         }
