@@ -5,6 +5,7 @@ use axum::extract::State;
 use axum::routing::post;
 use countimo_rbac::AuthorizedTx;
 use countimo_types::{AuthPrincipal, StockEntryPurpose};
+use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -38,6 +39,7 @@ const ACCOUNTS: &[(&str, &str, &str)] = &[
     ("Beban Operasional", "Expense", "Expense Account"),
     ("Penyesuaian Persediaan", "Expense", "Stock Adjustment"),
     ("Selisih Kurs", "Expense", "Expense Account"),
+    ("PPh 23", "Liability", "Tax"),
 ];
 
 const PRINT_PRESETS: &[(&str, &str, &str)] = &[
@@ -119,6 +121,113 @@ pub async fn seed_company(
         .await?;
     }
 
+    let ppn_out = account_name("PPN Keluaran");
+    let ppn_in = account_name("PPN Masukan");
+    let pph23 = account_name("PPh 23");
+    let tax_templates: [(&str, &str, &str, &str, &str, Decimal); 4] = [
+        (
+            "PPN 11%",
+            "Sales Taxes and Charges Template",
+            "taxes",
+            &ppn_out,
+            "On Net Total",
+            Decimal::from(11),
+        ),
+        (
+            "PPN 12% DPP 11/12",
+            "Sales Taxes and Charges Template",
+            "taxes",
+            &ppn_out,
+            "On Net Total",
+            Decimal::from(12),
+        ),
+        (
+            "PPN Masukan 11%",
+            "Purchase Taxes and Charges Template",
+            "taxes",
+            &ppn_in,
+            "On Net Total",
+            Decimal::from(11),
+        ),
+        (
+            "PPh 23",
+            "Purchase Taxes and Charges Template",
+            "taxes",
+            &pph23,
+            "On Net Total",
+            Decimal::from(2),
+        ),
+    ];
+    for (title, parenttype, parentfield, account, charge_type, rate) in tax_templates {
+        let template_name = format!("{title} - {company}");
+        let parent_table = if parenttype.starts_with("Purchase") {
+            "doc_purchase_taxes_and_charges_template"
+        } else {
+            "doc_sales_taxes_and_charges_template"
+        };
+        sqlx::query(&format!(
+            "INSERT INTO \"{parent_table}\" (name, title, company, disabled) \
+             VALUES ($1, $2, $3, FALSE) ON CONFLICT (name) DO NOTHING"
+        ))
+        .bind(&template_name)
+        .bind(title)
+        .bind(company)
+        .execute(&mut **tx.tx_mut())
+        .await?;
+        let child_table = if parenttype.starts_with("Purchase") {
+            "doc_purchase_taxes_and_charges"
+        } else {
+            "doc_sales_taxes_and_charges"
+        };
+        sqlx::query(&format!(
+            "INSERT INTO \"{child_table}\" \
+                (name, parent, parenttype, parentfield, idx, charge_type, account_head, \
+                 description, rate) \
+             VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8) ON CONFLICT (name) DO NOTHING"
+        ))
+        .bind(format!("{template_name}-1"))
+        .bind(&template_name)
+        .bind(parenttype)
+        .bind(parentfield)
+        .bind(charge_type)
+        .bind(account)
+        .bind(title)
+        .bind(rate)
+        .execute(&mut **tx.tx_mut())
+        .await?;
+    }
+
+    let knowledge = [
+        (
+            "ppn",
+            "PPN Keluaran dan Masukan",
+            "PPN 11% dipungut saat penjualan (keluaran) dan dikreditkan saat pembelian (masukan). Kode 04 memakai DPP Nilai Lain 11/12 dengan tarif 12%.",
+        ),
+        (
+            "pph23",
+            "PPh 23",
+            "PPh 23 dipotong atas jasa sebesar 2% dari DPP dan dicatat sebagai kewajiban pajak.",
+        ),
+        (
+            "stok",
+            "Valuasi Persediaan",
+            "Countimo memakai FIFO atau Moving Average dengan Decimal; backdated receipt memicu Repost Item Valuation.",
+        ),
+    ];
+    for (key, title, body) in knowledge {
+        sqlx::query(
+            "INSERT INTO sys_knowledge_entry (entry_id, category, title, body, tags, source_ref) \
+             VALUES ($1, 'glossary', $2, $3, $4::jsonb, 'seed-indonesia') \
+             ON CONFLICT (entry_id) DO NOTHING",
+        )
+        .bind(format!("{company}-{key}"))
+        .bind(title)
+        .bind(body)
+        .bind(serde_json::json!([key, "psak", "pajak"]).to_string())
+        .execute(&mut **tx.tx_mut())
+        .await?;
+    }
+
     for (name, doc_type, paper) in PRINT_PRESETS {
         sqlx::query(
             "INSERT INTO doc_print_format \
@@ -138,6 +247,8 @@ pub async fn seed_company(
         "accounts": ACCOUNTS.len(),
         "stock_entry_types": StockEntryPurpose::ALL.len(),
         "print_formats": PRINT_PRESETS.len(),
+        "tax_templates": 4,
+        "knowledge_entries": 3,
     }))
 }
 

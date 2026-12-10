@@ -9,6 +9,7 @@ use countimo_types::AuthPrincipal;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use sqlx::Row;
 
 use crate::AppState;
 use crate::ServerError;
@@ -44,6 +45,8 @@ pub fn router() -> axum::Router<AppState> {
         .route("/api/v1/coretax/nsfp/status", get(status))
         .route("/api/v1/coretax/batches/validate", post(validate_batch))
         .route("/api/v1/coretax/batches/export-xml", post(export_batch))
+        .route("/api/v1/coretax/batches/store", post(store_batch_handler))
+        .route("/api/v1/coretax/batches/{name}/xml", get(load_batch_xml))
 }
 
 /// Imports NSFP numbers into the company pool (`status = 'Available'`).
@@ -219,4 +222,99 @@ async fn export_batch(Json(batch): Json<CoreTaxBatch>) -> Result<Json<Value>, Se
     export_batch_payload(&batch)
         .map(Json)
         .map_err(ServerError::Validation)
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct StoreBatchRequest {
+    pub name: String,
+    pub batch: CoreTaxBatch,
+}
+
+/// Validates/exports a batch and persists the XML as a company asset (`kind = coretax_xml`).
+pub async fn store_batch(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    request: &StoreBatchRequest,
+) -> Result<Value, ServerError> {
+    ensure_company(principal, &request.batch.company)?;
+    let exported = export_batch_payload(&request.batch).map_err(ServerError::Validation)?;
+    let xml = exported["xml"].as_str().unwrap_or_default().to_owned();
+    let sha = exported["sha256"].as_str().unwrap_or_default().to_owned();
+    let filename = format!("{}.xml", request.name);
+    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    sqlx::query(
+        "DELETE FROM sys_company_asset WHERE company = $1 AND kind = 'coretax_xml' AND filename = $2",
+    )
+    .bind(&request.batch.company)
+    .bind(&filename)
+    .execute(&mut **tx.tx_mut())
+    .await?;
+    sqlx::query(
+        "INSERT INTO sys_company_asset \
+            (asset_id, company, kind, filename, mime_type, sha256_hex, byte_size, data, created_by) \
+         VALUES (gen_random_uuid(), $1, 'coretax_xml', $2, 'application/xml', $3, $4, $5, $6)",
+    )
+    .bind(&request.batch.company)
+    .bind(&filename)
+    .bind(&sha)
+    .bind(xml.len() as i32)
+    .bind(xml.as_bytes())
+    .bind(&principal.user_id)
+    .execute(&mut **tx.tx_mut())
+    .await?;
+    tx.commit().await?;
+    Ok(json!({
+        "name": request.name,
+        "filename": filename,
+        "sha256": sha,
+        "xml": xml,
+    }))
+}
+
+/// Loads a stored CoreTax XML batch asset.
+pub async fn load_stored_batch(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    company: &str,
+    name: &str,
+) -> Result<Value, ServerError> {
+    ensure_company(principal, company)?;
+    let filename = format!("{name}.xml");
+    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    let row = sqlx::query(
+        "SELECT filename, sha256_hex, data FROM sys_company_asset \
+         WHERE company = $1 AND kind = 'coretax_xml' AND filename = $2 \
+         ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(company)
+    .bind(&filename)
+    .fetch_optional(&mut **tx.tx_mut())
+    .await?
+    .ok_or_else(|| ServerError::NotFound(format!("batch CoreTax '{name}'")))?;
+    tx.commit().await?;
+    let data: Vec<u8> = Row::try_get(&row, "data")?;
+    Ok(json!({
+        "filename": Row::try_get::<String, _>(&row, "filename")?,
+        "sha256": Row::try_get::<String, _>(&row, "sha256_hex")?,
+        "xml": String::from_utf8_lossy(&data),
+    }))
+}
+
+async fn store_batch_handler(
+    State(state): State<AppState>,
+    ApiV1Principal(principal): ApiV1Principal,
+    Json(request): Json<StoreBatchRequest>,
+) -> Result<Json<Value>, ServerError> {
+    Ok(Json(store_batch(&state, &principal, &request).await?))
+}
+
+async fn load_batch_xml(
+    State(state): State<AppState>,
+    ApiV1Principal(principal): ApiV1Principal,
+    axum::extract::Path(name): axum::extract::Path<String>,
+    axum::extract::Query(query): axum::extract::Query<NsfpStatusQuery>,
+) -> Result<Json<Value>, ServerError> {
+    Ok(Json(
+        load_stored_batch(&state, &principal, &query.company, &name).await?,
+    ))
 }

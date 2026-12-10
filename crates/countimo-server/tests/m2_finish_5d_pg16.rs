@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use countimo_metadata::MetadataRegistry;
 use countimo_server::coretax_routes::{
-    NsfpAllocateRequest, NsfpImportRequest, allocate_nsfp, import_nsfp, nsfp_status,
+    NsfpAllocateRequest, NsfpImportRequest, StoreBatchRequest, allocate_nsfp, import_nsfp,
+    load_stored_batch, nsfp_status, store_batch,
 };
 use countimo_server::reports_routes::{
     RunReportRequest, accounts_aging, balance_sheet, cash_flow, profit_and_loss, trial_balance,
@@ -61,15 +62,17 @@ async fn seeder_reports_and_nsfp_concurrency_work() {
 
     // Seeder.
     let seeded = seed_company(&state, &principal, &company).await.unwrap();
-    assert_eq!(seeded["accounts"], 16);
+    assert_eq!(seeded["accounts"], 17);
     assert_eq!(seeded["stock_entry_types"], 13);
     assert_eq!(seeded["print_formats"], 8);
+    assert_eq!(seeded["tax_templates"], 4);
+    assert_eq!(seeded["knowledge_entries"], 3);
     let accounts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM doc_account WHERE company = $1")
         .bind(&company)
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(accounts, 16);
+    assert_eq!(accounts, 17);
     let stock_types: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM doc_stock_entry_type")
         .fetch_one(&pool)
         .await
@@ -80,6 +83,21 @@ async fn seeder_reports_and_nsfp_concurrency_work() {
         .await
         .unwrap();
     assert!(formats >= 8);
+    let taxes: i64 = sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM doc_sales_taxes_and_charges_template WHERE company = $1)               + (SELECT COUNT(*) FROM doc_purchase_taxes_and_charges_template WHERE company = $1)",
+    )
+    .bind(&company)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(taxes, 4);
+    let knowledge: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sys_knowledge_entry WHERE source_ref = 'seed-indonesia'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(knowledge >= 3);
 
     // Reports: balanced 1000 revenue + 400 expense.
     let cash = format!("{company} - Kas");
@@ -218,8 +236,8 @@ async fn seeder_reports_and_nsfp_concurrency_work() {
     assert_eq!(status["used"].as_i64(), Some(1));
 }
 
-#[test]
-fn coretax_batch_validates_and_exports_xml_v1() {
+#[tokio::test]
+async fn coretax_batch_validates_and_exports_xml_v1() {
     use countimo_coretax::{
         BuyerDocumentType, CoreTaxBatch, CoreTaxBatchInvoice, CoreTaxBatchLine, GoodsServiceOpt,
         TaxInvoiceOpt,
@@ -284,4 +302,29 @@ fn coretax_batch_validates_and_exports_xml_v1() {
             .contains("<TaxInvoiceBulk")
     );
     assert_eq!(exported["sha256"].as_str().unwrap().len(), 64);
+
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let principal = principal(&batch.company, suffix);
+    let specs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs");
+    let registry = Arc::new(MetadataRegistry::load_from_dir(&specs).unwrap());
+    let state = countimo_server::AppState::new(pool.clone(), registry);
+    let stored = store_batch(
+        &state,
+        &principal,
+        &StoreBatchRequest {
+            name: "BATCH-TEST".to_owned(),
+            batch: batch.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(stored["sha256"], exported["sha256"]);
+    let loaded = load_stored_batch(&state, &principal, &batch.company, "BATCH-TEST")
+        .await
+        .unwrap();
+    assert!(loaded["xml"].as_str().unwrap().contains("<TaxInvoiceBulk"));
 }
