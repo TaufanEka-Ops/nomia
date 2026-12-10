@@ -17,6 +17,7 @@ pub mod domain_provider;
 pub mod error;
 pub mod fetch_from;
 pub mod network;
+pub mod repost_worker;
 pub mod tree;
 
 use std::sync::Arc;
@@ -131,6 +132,7 @@ pub fn build_app_with_state(state: AppState) -> Router {
         .merge(tree::router())
         .merge(fetch_from::router())
         .merge(ai_gate::router())
+        .merge(repost_worker::router())
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state)

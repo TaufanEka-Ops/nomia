@@ -43,6 +43,32 @@ impl<'a> AuthorizedTx<'a> {
         Ok(Self { tx })
     }
 
+    /// Opens a company-scoped transaction for background workers: `countimo_app`, a single
+    /// allowed company, and `bypass_rls = 'off'` (ADR-0001 / ADR-0005). Never call this for
+    /// interactive Tier 0 requests; use [`AuthorizedTx::begin`] with the principal instead.
+    pub async fn begin_company_scoped(pool: &'a PgPool, company: &str) -> Result<Self, RbacError> {
+        let mut tx = pool
+            .begin()
+            .await
+            .map_err(|err| RbacError::Storage(err.to_string()))?;
+
+        sqlx::query("SET LOCAL ROLE countimo_app")
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| RbacError::Storage(err.to_string()))?;
+        sqlx::query("SELECT set_config('countimo.allowed_companies', $1, true)")
+            .bind(company)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| RbacError::Storage(err.to_string()))?;
+        sqlx::query("SELECT set_config('countimo.bypass_rls', 'off', true)")
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| RbacError::Storage(err.to_string()))?;
+
+        Ok(Self { tx })
+    }
+
     pub fn tx_mut(&mut self) -> &mut Transaction<'a, Postgres> {
         &mut self.tx
     }
