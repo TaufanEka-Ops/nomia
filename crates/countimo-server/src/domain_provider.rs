@@ -93,6 +93,7 @@ impl DomainProvider for ServerDomainProvider {
                     "target_doctype": dst,
                     "description_id": desc,
                     "requires_confirmation": true,
+                    "risk": if *method == "export_coretax_xml_batch" { "final_action" } else { "draft_mapper" },
                     "status": "phase_2_3_capability_metadata",
                     "parameters": [
                         { "name": "source_name", "type": "string", "required": true },
@@ -133,7 +134,8 @@ impl DomainProvider for ServerDomainProvider {
                         "target_doctype": dst,
                         "description_id": desc,
                         "requires_confirmation": true,
-                        "phase1_live": false
+                        "risk": if *m == "export_coretax_xml_batch" { "final_action" } else { "draft_mapper" },
+                        "phase1_live": *m != "export_coretax_xml_batch"
                     })
                 })
                 .collect();
