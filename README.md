@@ -6,7 +6,7 @@
 
 ---
 
-## Arsitektur Monorepo (Status: Fase 1 Gate Passed — `v0.2.0-phase-1`)
+## Arsitektur Monorepo (Status: Fase 2 Gate Passed — `v0.3.0-phase-2`)
 
 ```text
 countimo/
@@ -20,7 +20,12 @@ countimo/
 │   ├── countimo-rbac/              # Auth Argon2id/Ed25519 JWT/Device Binding, SessionGate, PolicyGate 5-Tier/52 Role, Hybrid PG RLS
 │   ├── countimo-agent-core/        # Orchestrator LLM per-desktop, 25 Flow Tools, UntrustedDataFence, 24 ekstraktor, Sandboxed UiBridge
 │   ├── countimo-codegen/           # Generator deterministik -> DDL PostgreSQL, manifest Rust, skema UI
-│   └── countimo-server/            # Server Axum + SQLx PG16 (Admin Server Tier 0, Nested-Set Tree, fetch_from, AI Zero-Trust Gate)
+│   ├── countimo-server/            # Server Axum + SQLx PG16 (Admin Server Tier 0, Nested-Set Tree, fetch_from, AI Zero-Trust Gate, lifecycle & rute domain Fase 2)
+│   ├── countimo-ledger/            # LedgerEngine double-entry, laporan keuangan & proptest 10k
+│   ├── countimo-stock/             # StockEngine FIFO/Moving Average, anti-oversell & posting GL
+│   ├── countimo-manufacturing/     # BOM DAG, Job Card costing & engine HPP
+│   ├── countimo-coretax/           # Engine pajak, alokasi NSFP, export & validasi XML V1 DJP
+│   └── countimo-print/             # Pipeline cetak pure-Rust (PDF, ESC/POS, XLSX/CSV, HTML)
 └── apps/
     └── desktop/                    # Tauri v2 + OS Keyring + Rust countimo-agent-core bridge + React 19 Botanical Sage (Auth/Bootstrap, Admin Server Console, AI Computer Use)
 ```
@@ -29,7 +34,7 @@ Untuk peta lengkap arsitektur, roadmap Fase 0–4, dan sistem desain visual, lih
 
 ---
 
-## Menjalankan Lingkungan Pengembangan (Fase 1)
+## Menjalankan Lingkungan Pengembangan (Fase 2)
 
 1. **Nyalakan PostgreSQL 16 lokal (Podman)**:
    ```bash

@@ -4,6 +4,30 @@ Seluruh perubahan dicatat secara kronologis sesuai gerbang validasi (*Phase Gate
 
 ---
 
+## `[v0.3.0-phase-2]` — 2026-12-10 (Fase 2: ERP Inti UMKM — Akuntansi, Stok, Manufaktur, O2C/P2P, CoreTax & Cetak)
+
+### Ditambahkan
+- **Kontrak & ADR Fase 2**: [`0004-pure-domain-crates-and-unified-lifecycle-engine.md`](./docs/adr/0004-pure-domain-crates-and-unified-lifecycle-engine.md), [`0005-deterministic-stock-locking-and-company-scoped-repost-queue.md`](./docs/adr/0005-deterministic-stock-locking-and-company-scoped-repost-queue.md), [`0006-pure-rust-customizable-print-pipeline-and-coretax-versioning.md`](./docs/adr/0006-pure-rust-customizable-print-pipeline-and-coretax-versioning.md), serta migrasi `0041_phase2_indexes_and_assets.sql`.
+- **`countimo-ledger`**: `LedgerEngine` double-entry dengan `Journal Entry`, `Payment Entry`, `Sales/Purchase Invoice` (PPN/PPH23, inclusive/exclusive, SRNB), rekonsiliasi bank, `Period Closing Voucher`, dan enam laporan keuangan (Buku Besar, Neraca Saldo, Laba Rugi, Neraca, Arus Kas, Aging) — proptest `10.000` skenario `Debit == Kredit` (`TC-ACC-01`).
+- **`countimo-stock`**: `StockEngine` pure-Rust dengan valuasi FIFO/Moving Average, `13` tipe `Stock Entry`, anti-oversell, cancel + reverse GL, landed cost, rekonsiliasi, dan replay deterministik — proptest `10.000` invarians stok/GL.
+- **`countimo-manufacturing`**: BOM DAG multi-level dengan deteksi siklus, `Job Card` costing (actual time menggantikan standar), `process loss`, dan kalkulasi HPP otomatis — proptest `10.000` formula HPP.
+- **`countimo-coretax`**: engine pajak `9` kode transaksi (termasuk PMK 131/2024), alokasi NSFP tervalidasi, *export* XML V1, dan validator skema DJP dengan proptest *round-trip*.
+- **`countimo-print`**: pipeline cetak pure-Rust (PDF, ESC/POS 58/80 mm, XLSX/CSV, HTML preview), kertas khusus & *landscape*, rasterisasi logo PNG/JPEG, dan aset logo ber-RLS.
+- **Integrasi `countimo-server`**: submit/cancel dokumen dengan transisi `docstatus`, lock deterministik & *company-scoped repost queue*, mapper draft O2C/P2P + amend dokumen, seeder COA PSAK & template pajak, endpoint laporan GL/Laba Rugi/Neraca/Arus Kas/Aging, route cetak, serta persistensi batch XML CoreTax.
+- **`countimo-agent-core`**: katalog, `describe`, dan tool knowledge domain live dengan label risiko; tool tulis/laporan domain live; *export* XML CoreTax dari AI Agent.
+
+### Verifikasi Gate 2 (2026-12-11)
+- `countimo-codegen check`: `826/826` DocType up-to-date, `0` drift, `0` errors.
+- `cargo clippy --workspace --all-targets --offline -- -D warnings`: `0` warning/error.
+- `cargo deny --offline --target x86_64-unknown-linux-gnu check licenses`: `licenses ok` (3 peringatan *allowance* tak terpakai, non-blocking).
+- Clean-Room `ADR-008`: `git ls-files erpnext-harvest/ | wc -l` = `0`.
+- Live PostgreSQL 16.16 via Podman (`compose.dev.yaml`, container `countimo-pg16`, backend `container_pg_cli`): `cargo test --offline --workspace` → `137 passed, 0 failed` — mencakup proptest `10.000` akuntansi/stok/HPP, uji alur `BOM -> Work Order -> Stock Entry -> GL Entry`, validasi & *round-trip* XML CoreTax, alur AI zero-trust, serta backup/restore `pg_dump`/`pg_restore` nyata dengan verifikasi SHA-256.
+- Desktop Rust (Tauri): `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline` → `2 passed, 0 failed`.
+- Desktop React/TS: `tsc --noEmit` exit `0`, Vitest `6` berkas / `21` tes lulus, `vite build` sukses.
+- Verifikasi diulang setelah Podman, PostgreSQL 16, dan pustaka GTK dev terpasang; seluruh pemeriksaan lolos. Catatan: klien `pg_dump`/`pg_restore` 17.x di host tidak dipakai — tes backup/restore memakai `podman exec` di container PG16.
+
+---
+
 ## `[v0.2.0-phase-1]` — 2026-12-03 (Fase 1: Platform Core, Admin Server RBAC, Ekspansi 826 DocType, & AI Agent Zero-Trust)
 
 ### Ditambahkan
