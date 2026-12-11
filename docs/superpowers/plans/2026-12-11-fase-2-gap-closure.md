@@ -56,7 +56,7 @@ P4 boleh dimulai paralel untuk layar laporan/cetak setelah P0 stabil.
 
 ---
 
-## P0 — Mapper O2C/P2P Lengkap
+## Task P0 — Mapper O2C/P2P Lengkap
 
 **Tujuan:** Semua transisi dokumen pada roadmap Fase 2 punya mapper draft otomatis yang policy-gated, terekspos di API dan katalog AI.
 
@@ -95,7 +95,7 @@ P4 boleh dimulai paralel untuk layar laporan/cetak setelah P0 stabil.
 
 ---
 
-## P1 — Sub-alur Stock
+## Task P1 — Sub-alur Stock
 
 **Tujuan:** Alur gudang yang disebut roadmap (Material Request, Pick List, Serial/Batch Bundle, Stock Reconciliation, Landed Cost) benar-benar operasional, bukan hanya CRUD generik.
 
@@ -119,7 +119,7 @@ P4 boleh dimulai paralel untuk layar laporan/cetak setelah P0 stabil.
 
 ---
 
-## P2 — Manufaktur
+## Task P2 — Manufaktur
 
 **Tujuan:** Production Plan, Workstation/Operation/Routing, serta laporan biaya & progres produksi tersedia.
 
@@ -141,7 +141,7 @@ P4 boleh dimulai paralel untuk layar laporan/cetak setelah P0 stabil.
 
 ---
 
-## P3 — Alur POS
+## Task P3 — Alur POS
 
 **Tujuan:** POS Invoice dapat dibuat, dibayar (split payment), di-submit ke GL/SLE, dan dicetak 58/80 mm.
 
@@ -161,7 +161,7 @@ P4 boleh dimulai paralel untuk layar laporan/cetak setelah P0 stabil.
 
 ---
 
-## P4 — UI Domain Desktop
+## Task P4 — UI Domain Desktop
 
 **Tujuan:** Pengguna bisa menjalankan laporan, mencetak, merekonsiliasi bank, melihat progres manufaktur, dan POS dari desktop — bukan hanya form metadata generik.
 
@@ -188,7 +188,7 @@ P4 boleh dimulai paralel untuk layar laporan/cetak setelah P0 stabil.
 
 ---
 
-## P5 — Bukti Cakupan & Dokumentasi
+## Task P5 — Bukti Cakupan & Dokumentasi
 
 **Tujuan:** Membuktikan 61 Submittable Fase 2 dapat membuat→submit→cancel, dan mencatat status paritas.
 
