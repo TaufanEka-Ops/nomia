@@ -6,7 +6,7 @@ use countimo_types::{AuthPrincipal, CountimoError};
 use sqlx::PgPool;
 
 use crate::AppState;
-use crate::mappers_routes::{self, MapperRequest};
+use crate::mappers_routes::{self, MAPPER_SPECS, MapperRequest, MapperSpec};
 use crate::reports_routes::{self, RunReportRequest};
 use serde_json::{Value, json};
 
@@ -35,25 +35,10 @@ pub fn server_domain_provider(
     Arc::new(ServerDomainProvider::new(registry, pool))
 }
 
-const PHASE2_DOMAIN_ACTIONS: &[(&str, &str, &str, &str)] = &[
-    (
-        "make_sales_invoice_from_sales_order",
-        "Sales Order",
-        "Sales Invoice",
-        "Petakan Pesanan Penjualan menjadi draf Faktur Penjualan (Fase 2).",
-    ),
-    (
-        "make_delivery_note_from_sales_order",
-        "Sales Order",
-        "Delivery Note",
-        "Petakan Pesanan Penjualan menjadi draf Surat Jalan (Fase 2).",
-    ),
-    (
-        "make_purchase_receipt_from_purchase_order",
-        "Purchase Order",
-        "Purchase Receipt",
-        "Petakan Pesanan Pembelian menjadi draf Penerimaan Barang (Fase 2).",
-    ),
+/// Capabilities that are catalogued but do not have a draft-mapper spec.
+/// All mapper actions are derived from [`MAPPER_SPECS`] so the catalog and the
+/// executor cannot drift apart.
+const NON_MAPPER_DOMAIN_ACTIONS: &[(&str, &str, &str, &str)] = &[
     (
         "make_work_order_from_bom",
         "BOM",
@@ -67,6 +52,32 @@ const PHASE2_DOMAIN_ACTIONS: &[(&str, &str, &str, &str)] = &[
         "Ekspor batch faktur pajak XML CoreTax DJP (Fase 2/3).",
     ),
 ];
+
+fn mapper_action_json(spec: &MapperSpec) -> Value {
+    json!({
+        "method": spec.action,
+        "source_doctype": spec.source_doctype,
+        "target_doctype": spec.target_doctype,
+        "description_id": spec.description_id,
+        "requires_confirmation": true,
+        "risk": "draft_mapper",
+        "phase1_live": true
+    })
+}
+
+fn action_matches(
+    method: &str,
+    source: &str,
+    target: &str,
+    description: &str,
+    query: &str,
+) -> bool {
+    query.is_empty()
+        || method.to_ascii_lowercase().contains(query)
+        || source.to_ascii_lowercase().contains(query)
+        || target.to_ascii_lowercase().contains(query)
+        || description.to_ascii_lowercase().contains(query)
+}
 
 impl DomainProvider for ServerDomainProvider {
     fn call_domain_action<'a>(
@@ -112,12 +123,35 @@ impl DomainProvider for ServerDomainProvider {
     ) -> BoxFuture<'a, Value> {
         Box::pin(async move {
             let needle = target.to_ascii_lowercase();
-            let found = PHASE2_DOMAIN_ACTIONS.iter().find(|(m, src, dst, _)| {
-                m.to_ascii_lowercase() == needle
-                    || doctype
-                        .is_some_and(|d| src.eq_ignore_ascii_case(d) || dst.eq_ignore_ascii_case(d))
-            });
-            if let Some((method, src, dst, desc)) = found {
+            if let Some(spec) = MAPPER_SPECS.iter().find(|spec| {
+                spec.action.to_ascii_lowercase() == needle
+                    || doctype.is_some_and(|d| {
+                        spec.source_doctype.eq_ignore_ascii_case(d)
+                            || spec.target_doctype.eq_ignore_ascii_case(d)
+                    })
+            }) {
+                return Ok(json!({
+                    "method": spec.action,
+                    "source_doctype": spec.source_doctype,
+                    "target_doctype": spec.target_doctype,
+                    "description_id": spec.description_id,
+                    "requires_confirmation": true,
+                    "risk": "draft_mapper",
+                    "status": "phase_2_3_capability_metadata",
+                    "parameters": [
+                        { "name": "source_name", "type": "string", "required": true },
+                        { "name": "posting_date", "type": "date", "required": false }
+                    ]
+                }));
+            }
+            if let Some((method, src, dst, desc)) =
+                NON_MAPPER_DOMAIN_ACTIONS.iter().find(|(m, src, dst, _)| {
+                    m.to_ascii_lowercase() == needle
+                        || doctype.is_some_and(|d| {
+                            src.eq_ignore_ascii_case(d) || dst.eq_ignore_ascii_case(d)
+                        })
+                })
+            {
                 Ok(json!({
                     "method": method,
                     "source_doctype": src,
@@ -149,27 +183,35 @@ impl DomainProvider for ServerDomainProvider {
     ) -> BoxFuture<'a, Value> {
         Box::pin(async move {
             let q = query.trim().to_ascii_lowercase();
-            let actions: Vec<Value> = PHASE2_DOMAIN_ACTIONS
+            let mut actions: Vec<Value> = MAPPER_SPECS
                 .iter()
-                .filter(|(m, src, dst, desc)| {
-                    q.is_empty()
-                        || m.to_ascii_lowercase().contains(&q)
-                        || src.to_ascii_lowercase().contains(&q)
-                        || dst.to_ascii_lowercase().contains(&q)
-                        || desc.to_ascii_lowercase().contains(&q)
+                .filter(|spec| {
+                    action_matches(
+                        spec.action,
+                        spec.source_doctype,
+                        spec.target_doctype,
+                        spec.description_id,
+                        &q,
+                    )
                 })
-                .map(|(m, src, dst, desc)| {
-                    json!({
-                        "method": m,
-                        "source_doctype": src,
-                        "target_doctype": dst,
-                        "description_id": desc,
-                        "requires_confirmation": true,
-                        "risk": if *m == "export_coretax_xml_batch" { "final_action" } else { "draft_mapper" },
-                        "phase1_live": *m != "export_coretax_xml_batch"
-                    })
-                })
+                .map(mapper_action_json)
                 .collect();
+            actions.extend(
+                NON_MAPPER_DOMAIN_ACTIONS
+                    .iter()
+                    .filter(|(m, src, dst, desc)| action_matches(m, src, dst, desc, &q))
+                    .map(|(m, src, dst, desc)| {
+                        json!({
+                            "method": m,
+                            "source_doctype": src,
+                            "target_doctype": dst,
+                            "description_id": desc,
+                            "requires_confirmation": true,
+                            "risk": if *m == "export_coretax_xml_batch" { "final_action" } else { "draft_mapper" },
+                            "phase1_live": *m != "export_coretax_xml_batch"
+                        })
+                    }),
+            );
 
             Ok(json!({
                 "actions": actions,
