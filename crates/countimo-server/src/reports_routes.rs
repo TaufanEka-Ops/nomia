@@ -37,6 +37,8 @@ const CATALOG: &[(&str, &str)] = &[
     ("balance_sheet", "Neraca"),
     ("cash_flow", "Arus Kas"),
     ("accounts_aging", "Umur Piutang/Utang"),
+    ("manufacturing_cost", "Biaya Manufaktur"),
+    ("work_order_progress", "Progres Perintah Kerja"),
 ];
 
 async fn catalog(
@@ -80,6 +82,10 @@ async fn run(
         "balance_sheet" => Ok(Json(balance_sheet(&state, &principal, &body).await?)),
         "cash_flow" => Ok(Json(cash_flow(&state, &principal, &body).await?)),
         "accounts_aging" => Ok(Json(accounts_aging(&state, &principal, &body).await?)),
+        "manufacturing_cost" => Ok(Json(manufacturing_cost(&state, &principal, &body).await?)),
+        "work_order_progress" => {
+            Ok(Json(work_order_progress(&state, &principal, &body).await?))
+        }
         other => Err(ServerError::Validation(format!(
             "laporan '{other}' belum tersedia pada server (catalog available=false)"
         ))),
@@ -326,4 +332,156 @@ pub async fn accounts_aging(
         "items": items,
         "total": items.len(),
     }))
+}
+
+/// Material + operation cost per Work Order, with per-unit HPP.
+pub async fn manufacturing_cost(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    body: &RunReportRequest,
+) -> Result<Value, ServerError> {
+    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    let rows = sqlx::query(
+        "SELECT wo.name, wo.production_item, wo.qty, wo.produced_qty, \
+                COALESCE((SELECT SUM(i.required_qty * i.rate) FROM doc_work_order_item i \
+                          WHERE i.parent = wo.name), 0) AS material_cost, \
+                COALESCE((SELECT SUM((CASE WHEN o.hour_rate <> 0 THEN o.hour_rate \
+                                           ELSE COALESCE(w.hour_rate, 0) END) \
+                                  * o.time_in_mins / 60) \
+                          FROM doc_work_order_operation o \
+                          LEFT JOIN doc_workstation w ON w.name = o.workstation \
+                          WHERE o.parent = wo.name), 0) AS operation_cost, \
+                COALESCE(wo.additional_operating_cost, 0) AS additional_cost, \
+                COALESCE(wo.corrective_operation_cost, 0) AS corrective_cost \
+         FROM doc_work_order wo \
+         WHERE wo.company = $1 \
+           AND ($2::date IS NULL OR COALESCE(wo.planned_start_date, wo.creation)::date >= $2) \
+           AND ($3::date IS NULL OR COALESCE(wo.planned_start_date, wo.creation)::date <= $3) \
+         ORDER BY wo.name",
+    )
+    .bind(&body.company)
+    .bind(body.from_date)
+    .bind(body.to_date)
+    .fetch_all(&mut **tx.tx_mut())
+    .await?;
+    tx.commit().await?;
+
+    let mut total_material = Decimal::ZERO;
+    let mut total_operation = Decimal::ZERO;
+    let mut total_cost = Decimal::ZERO;
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        let qty: Decimal = row.try_get("qty")?;
+        let material: Decimal = row.try_get("material_cost")?;
+        let operation: Decimal = row.try_get("operation_cost")?;
+        let additional: Decimal = row.try_get("additional_cost")?;
+        let corrective: Decimal = row.try_get("corrective_cost")?;
+        let cost = material + operation + additional + corrective;
+        total_material += material;
+        total_operation += operation;
+        total_cost += cost;
+        items.push(json!({
+            "work_order": row.try_get::<String, _>("name")?,
+            "production_item": row.try_get::<Option<String>, _>("production_item")?,
+            "qty": qty,
+            "produced_qty": row.try_get::<Decimal, _>("produced_qty")?,
+            "material_cost": material,
+            "operation_cost": operation,
+            "additional_cost": additional,
+            "total_cost": cost,
+            "hpp_per_unit": if qty.is_zero() { Decimal::ZERO } else { cost / qty },
+        }));
+    }
+    Ok(json!({
+        "report": "manufacturing_cost",
+        "company": body.company,
+        "items": items,
+        "total_material_cost": total_material,
+        "total_operation_cost": total_operation,
+        "total_cost": total_cost,
+        "total": items.len(),
+    }))
+}
+
+/// Executed quantity and realized operation cost per Work Order.
+pub async fn work_order_progress(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    body: &RunReportRequest,
+) -> Result<Value, ServerError> {
+    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    let rows = sqlx::query(
+        "SELECT wo.name, wo.production_item, wo.status, wo.qty, wo.produced_qty, \
+                COALESCE(SUM(jc.total_completed_qty), 0) AS passed_qty, \
+                COALESCE(SUM(jc.process_loss_qty), 0) AS rejected_qty, \
+                COALESCE(SUM(jc.total_time_in_mins), 0) AS total_time_in_mins, \
+                COALESCE(SUM(jc.total_time_in_mins / 60 \
+                    * CASE WHEN jc.hour_rate <> 0 THEN jc.hour_rate \
+                           ELSE COALESCE(w.hour_rate, 0) END), 0) AS operation_cost \
+         FROM doc_work_order wo \
+         LEFT JOIN doc_job_card jc ON jc.work_order = wo.name AND jc.docstatus < 2 \
+         LEFT JOIN doc_workstation w ON w.name = jc.workstation \
+         WHERE wo.company = $1 \
+           AND ($2::date IS NULL OR COALESCE(wo.planned_start_date, wo.creation)::date >= $2) \
+           AND ($3::date IS NULL OR COALESCE(wo.planned_start_date, wo.creation)::date <= $3) \
+         GROUP BY wo.name, wo.production_item, wo.status, wo.qty, wo.produced_qty \
+         ORDER BY wo.name",
+    )
+    .bind(&body.company)
+    .bind(body.from_date)
+    .bind(body.to_date)
+    .fetch_all(&mut **tx.tx_mut())
+    .await?;
+    tx.commit().await?;
+
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        let planned: Decimal = row.try_get("qty")?;
+        let passed: Decimal = row.try_get("passed_qty")?;
+        items.push(json!({
+            "work_order": row.try_get::<String, _>("name")?,
+            "production_item": row.try_get::<Option<String>, _>("production_item")?,
+            "status": row.try_get::<Option<String>, _>("status")?,
+            "planned_qty": planned,
+            "produced_qty": row.try_get::<Decimal, _>("produced_qty")?,
+            "passed_qty": passed,
+            "rejected_qty": row.try_get::<Decimal, _>("rejected_qty")?,
+            "pending_qty": planned - passed,
+            "total_time_in_mins": row.try_get::<Decimal, _>("total_time_in_mins")?,
+            "operation_cost": row.try_get::<Decimal, _>("operation_cost")?,
+            "progress_percent": if planned.is_zero() {
+                Decimal::ZERO
+            } else {
+                passed / planned * Decimal::from(100)
+            },
+        }));
+    }
+    Ok(json!({
+        "report": "work_order_progress",
+        "company": body.company,
+        "items": items,
+        "total": items.len(),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalog_lists_manufacturing_reports() {
+        assert!(CATALOG.iter().any(|(id, _)| *id == "manufacturing_cost"));
+        assert!(CATALOG.iter().any(|(id, _)| *id == "work_order_progress"));
+        // The original six financial reports stay listed.
+        for id in [
+            "general_ledger",
+            "trial_balance",
+            "profit_and_loss",
+            "balance_sheet",
+            "cash_flow",
+            "accounts_aging",
+        ] {
+            assert!(CATALOG.iter().any(|(catalog_id, _)| *catalog_id == id));
+        }
+    }
 }

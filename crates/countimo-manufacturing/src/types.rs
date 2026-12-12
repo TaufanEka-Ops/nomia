@@ -23,12 +23,17 @@ pub struct BomLine {
 }
 
 /// One routing operation: a workstation and its standard processing time.
+///
+/// `hour_rate` is the routing/operation-specific rate from `BOM Operation`
+/// (also used as the `Routing` operations child). When present it overrides
+/// the workstation's combined hourly + overhead rate.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BomOperation {
     pub detail_no: Option<String>,
     pub operation: String,
     pub workstation: String,
     pub time_in_mins: Decimal,
+    pub hour_rate: Option<Money>,
 }
 
 /// Multi-level Bill of Materials (raw material → sub-assembly → finished good).
@@ -75,6 +80,8 @@ pub struct JobCard {
     pub qty_passed: Quantity,
     pub qty_rejected: Quantity,
     pub time_in_mins: Decimal,
+    /// Rate actually charged for this execution; overrides the workstation rate.
+    pub hour_rate: Option<Money>,
 }
 
 /// A fully exploded leaf-material requirement with its depth level.
@@ -169,6 +176,30 @@ pub struct WorkOrderProgress {
     pub passed_qty: Quantity,
     pub rejected_qty: Quantity,
     pub operation_cost: Money,
+}
+
+/// One row of a `Production Plan` (`Production Plan Item`) to be turned into a
+/// Work Order. `source_row` is the stored child-row name and is the stable
+/// idempotency key together with the parent Production Plan.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProductionPlanItem {
+    pub source_row: String,
+    pub item_code: String,
+    pub bom_no: String,
+    pub planned_qty: Quantity,
+}
+
+/// Work Order draft derived from one Production Plan item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlannedWorkOrder {
+    pub production_plan: String,
+    pub production_plan_item: String,
+    pub item_code: String,
+    pub bom_no: String,
+    pub qty: Quantity,
+    /// Materials required for `qty`, from the multi-level BOM explosion.
+    pub materials: Vec<ExplodedLine>,
+    pub max_level: usize,
 }
 
 /// Convenience constructor for a leaf raw-material BOM line.

@@ -135,6 +135,7 @@ fn sample_boms() -> BTreeMap<String, Bom> {
             operation: "Assembly".to_owned(),
             workstation: "WS1".to_owned(),
             time_in_mins: Decimal::from(60),
+            hour_rate: None,
         }],
         process_loss_percentage: Decimal::ZERO,
         is_active: true,
@@ -325,6 +326,7 @@ fn job_card_actual_time_overrides_bom_standard_cost() {
         qty_passed: Quantity::new(Decimal::from(10)),
         qty_rejected: Quantity::default(),
         time_in_mins: Decimal::from(30),
+        hour_rate: None,
     }];
     let plan = ManufacturingEngine
         .plan_work_order(&work_order(10), &sample_boms(), &ctx)
@@ -423,6 +425,7 @@ fn job_card_cannot_exceed_work_order_quantity() {
         qty_passed: Quantity::new(Decimal::from(11)),
         qty_rejected: Quantity::default(),
         time_in_mins: Decimal::from(60),
+        hour_rate: None,
     };
     let err = ManufacturingEngine
         .plan_job_card(&job_card, &work_order(10), &workstations())
@@ -476,6 +479,7 @@ proptest! {
                 operation: "OP".to_owned(),
                 workstation: "WS-P".to_owned(),
                 time_in_mins: Decimal::from(operation_mins),
+                hour_rate: None,
             }],
             process_loss_percentage: Decimal::ZERO,
             is_active: true,

@@ -13,6 +13,7 @@ use rust_decimal::Decimal;
 pub mod bom;
 pub mod error;
 pub mod posting;
+pub mod production_plan;
 pub mod reports;
 pub mod types;
 
@@ -22,8 +23,8 @@ mod tests;
 pub use error::ManufacturingError;
 pub use types::{
     Bom, BomExplosion, BomLine, BomOperation, BomUpdateEntry, ExplodedLine, JobCard, JobCardCost,
-    ManufactureCost, ManufacturePlan, ManufacturingContext, WorkOrder, WorkOrderProgress,
-    Workstation,
+    ManufactureCost, ManufacturePlan, ManufacturingContext, PlannedWorkOrder,
+    ProductionPlanItem, WorkOrder, WorkOrderProgress, Workstation,
 };
 
 /// Pure-Rust manufacturing domain engine.
@@ -86,6 +87,16 @@ impl ManufacturingEngine {
         rate_updates: &BTreeMap<String, Decimal>,
     ) -> Vec<BomUpdateEntry> {
         bom::plan_bom_update_impl(boms, rate_updates)
+    }
+
+    /// Plans one Work Order draft per Production Plan item from its BOM.
+    pub fn plan_production_plan(
+        &self,
+        production_plan: &str,
+        items: &[ProductionPlanItem],
+        boms: &BTreeMap<String, Bom>,
+    ) -> Result<Vec<PlannedWorkOrder>, ManufacturingError> {
+        production_plan::plan_production_plan_impl(production_plan, items, boms)
     }
 
     /// Pure Work Order progress report from executed Job Cards.

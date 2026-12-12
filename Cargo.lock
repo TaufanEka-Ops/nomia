@@ -682,6 +682,7 @@ dependencies = [
  "countimo-agent-core",
  "countimo-coretax",
  "countimo-ledger",
+ "countimo-manufacturing",
  "countimo-metadata",
  "countimo-print",
  "countimo-rbac",

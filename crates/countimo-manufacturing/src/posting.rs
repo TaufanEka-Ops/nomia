@@ -54,6 +54,21 @@ fn actual_times(job_cards: &[JobCard], work_order: &str) -> BTreeMap<String, Dec
     times
 }
 
+/// Actual operation rates from completed Job Cards, keyed by operation name.
+fn actual_rates(job_cards: &[JobCard], work_order: &str) -> BTreeMap<String, Money> {
+    let mut rates = BTreeMap::new();
+    for card in job_cards.iter().filter(|card| {
+        card.work_order == work_order
+            && card.qty_passed.as_decimal() > Decimal::ZERO
+            && card.hour_rate.is_some()
+    }) {
+        if let Some(rate) = card.hour_rate {
+            rates.entry(card.operation.clone()).or_insert(rate);
+        }
+    }
+    rates
+}
+
 /// Computes the cost contribution and rejects a Job Card whose quantities exceed the Work Order.
 pub fn plan_job_card_impl(
     job_card: &JobCard,
@@ -79,13 +94,16 @@ pub fn plan_job_card_impl(
             workstation: job_card.workstation.clone(),
         }
     })?;
-    let hourly = workstation
-        .hourly_rate
-        .as_decimal()
-        .checked_add(workstation.overhead_rate.as_decimal())
-        .ok_or_else(|| {
-            ManufacturingError::DecimalOverflow("tarif workstation Job Card".to_owned())
-        })?;
+    let hourly = match job_card.hour_rate {
+        Some(rate) => rate.as_decimal(),
+        None => workstation
+            .hourly_rate
+            .as_decimal()
+            .checked_add(workstation.overhead_rate.as_decimal())
+            .ok_or_else(|| {
+                ManufacturingError::DecimalOverflow("tarif workstation Job Card".to_owned())
+            })?,
+    };
     let cost = checked_div(job_card.time_in_mins, Decimal::from(60), "jam Job Card")?
         .checked_mul(hourly)
         .ok_or_else(|| ManufacturingError::DecimalOverflow("biaya Job Card".to_owned()))?;
@@ -187,9 +205,17 @@ pub fn plan_work_order_impl(
     let explosion =
         validate_and_explode_bom_impl(&work_order.bom_no, boms, work_order.qty.as_decimal())?;
     let times = actual_times(&ctx.job_cards, &work_order.name);
+    let rates = actual_rates(&ctx.job_cards, &work_order.name);
+    // Job Card actual rates override the routing rate for their operation.
+    let mut operations = bom.operations.clone();
+    for operation in &mut operations {
+        if let Some(rate) = rates.get(&operation.operation) {
+            operation.hour_rate = Some(*rate);
+        }
+    }
     let costing: ManufactureCost = compute_manufacture_costing_impl(
         &explosion,
-        &bom.operations,
+        &operations,
         &ctx.workstations,
         Decimal::ZERO,
         Some(&times),

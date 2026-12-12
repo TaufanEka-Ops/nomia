@@ -196,11 +196,15 @@ pub fn compute_manufacture_costing_impl(
         let mins = actual_times
             .and_then(|times| times.get(&operation.operation).copied())
             .unwrap_or(operation.time_in_mins);
-        let hourly = workstation
-            .hourly_rate
-            .as_decimal()
-            .checked_add(workstation.overhead_rate.as_decimal())
-            .ok_or_else(|| overflow("tarif workstation"))?;
+        // Routing/operation rate wins over the workstation rate when set.
+        let hourly = match operation.hour_rate {
+            Some(rate) => rate.as_decimal(),
+            None => workstation
+                .hourly_rate
+                .as_decimal()
+                .checked_add(workstation.overhead_rate.as_decimal())
+                .ok_or_else(|| overflow("tarif workstation"))?,
+        };
         let cost = checked_mul(
             checked_div(mins, Decimal::from(60), "jam operasi")?,
             hourly,

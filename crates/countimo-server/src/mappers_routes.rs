@@ -9,14 +9,18 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::routing::post;
 use chrono::{NaiveDate, Utc};
+use countimo_manufacturing::{
+    Bom, BomLine, BomOperation, ManufacturingEngine, ProductionPlanItem,
+};
 use countimo_rbac::AuthorizedTx;
-use countimo_types::{AuthPrincipal, PermissionAction};
+use countimo_types::{AuthPrincipal, CountimoError, Money, PermissionAction, Quantity};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::query::Query;
 use sqlx::{Postgres, Row};
+use std::collections::BTreeMap;
 
 use crate::AppState;
 use crate::ServerError;
@@ -704,6 +708,302 @@ pub async fn map_document(
         "total_taxes_and_charges": tax_total.to_string(),
         "grand_total": grand_total.to_string(),
     }))
+}
+
+/// Creates one draft Work Order per Production Plan item.
+///
+/// Idempotency key: `(production_plan, production_plan_item)` on
+/// `doc_work_order`. Re-running skips items that already have a Work Order, so
+/// the same plan never produces duplicates.
+pub async fn make_work_orders_from_production_plan(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    body: &MapperRequest,
+) -> Result<Value, ServerError> {
+    if !principal.tier.is_admin_server()
+        && !principal
+            .allowed_companies
+            .iter()
+            .any(|company| company == &body.company)
+    {
+        return Err(ServerError::Forbidden(format!(
+            "principal tidak berwenang pada company '{}'",
+            body.company
+        )));
+    }
+    ensure_policy(state, principal, "work_order", PermissionAction::Write).await?;
+
+    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    let plan = sqlx::query(
+        "SELECT name, for_warehouse FROM doc_production_plan WHERE name = $1 AND company = $2 FOR UPDATE",
+    )
+    .bind(&body.source_name)
+    .bind(&body.company)
+    .fetch_optional(&mut **tx.tx_mut())
+    .await?
+    .ok_or_else(|| ServerError::NotFound(format!("Production Plan '{}'", body.source_name)))?;
+    let plan_warehouse: Option<String> = plan.try_get("for_warehouse")?;
+
+    let rows = sqlx::query(
+        "SELECT name, item_code, bom_no, planned_qty, process_loss_percentage, warehouse \
+         FROM doc_production_plan_item WHERE parent = $1 ORDER BY idx, name",
+    )
+    .bind(&body.source_name)
+    .fetch_all(&mut **tx.tx_mut())
+    .await?;
+    if rows.is_empty() {
+        return Err(ServerError::Validation(format!(
+            "Production Plan '{}' tidak memiliki item",
+            body.source_name
+        )));
+    }
+
+    let mut items = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let item_code: Option<String> = row.try_get("item_code")?;
+        let bom_no: Option<String> = row.try_get("bom_no")?;
+        let (Some(item_code), Some(bom_no)) = (item_code, bom_no) else {
+            return Err(ServerError::Validation(
+                "setiap baris Production Plan wajib memiliki item_code dan bom_no".to_owned(),
+            ));
+        };
+        items.push(ProductionPlanItem {
+            source_row: row.try_get("name")?,
+            item_code,
+            bom_no,
+            planned_qty: Quantity::new(row.try_get("planned_qty")?),
+        });
+    }
+
+    let boms = load_bom_graph(
+        &mut tx,
+        &body.company,
+        items.iter().map(|item| item.bom_no.clone()),
+    )
+    .await?;
+    let planned = ManufacturingEngine
+        .plan_production_plan(&body.source_name, &items, &boms)
+        .map_err(|err| ServerError::from(CountimoError::from(err)))?;
+
+    let work_order_spec = state
+        .registry
+        .get("work_order")
+        .ok_or_else(|| ServerError::NotFound("DocType 'work_order'".to_owned()))?;
+
+    let mut created = 0usize;
+    let mut skipped = 0usize;
+    let mut names = Vec::new();
+    for (index, work_order) in planned.iter().enumerate() {
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM doc_work_order \
+             WHERE production_plan = $1 AND production_plan_item = $2)",
+        )
+        .bind(&work_order.production_plan)
+        .bind(&work_order.production_plan_item)
+        .fetch_one(&mut **tx.tx_mut())
+        .await?;
+        if exists {
+            skipped += 1;
+            continue;
+        }
+
+        let mut payload = serde_json::Map::new();
+        payload.insert("naming_series".to_owned(), json!("MFG-WO-.YYYY.-"));
+        let name =
+            crate::autoname::generate_doc_name(tx.tx_mut(), work_order_spec, &payload).await?;
+        let bom = boms.get(&work_order.bom_no);
+        let warehouse: Option<String> = rows[index].try_get("warehouse")?;
+        let warehouse = warehouse.or_else(|| plan_warehouse.clone());
+
+        sqlx::query(
+            "INSERT INTO doc_work_order \
+                (name, company, naming_series, production_item, bom_no, qty, status, docstatus, \
+                 production_plan, production_plan_item, source_warehouse, fg_warehouse) \
+             VALUES ($1, $2, 'MFG-WO-.YYYY.-', $3, $4, $5, 'Draft', 0, $6, $7, $8, $8)",
+        )
+        .bind(&name)
+        .bind(&body.company)
+        .bind(&work_order.item_code)
+        .bind(&work_order.bom_no)
+        .bind(work_order.qty.as_decimal())
+        .bind(&work_order.production_plan)
+        .bind(&work_order.production_plan_item)
+        .bind(&warehouse)
+        .execute(&mut **tx.tx_mut())
+        .await?;
+
+        for (line_index, line) in work_order
+            .materials
+            .iter()
+            .filter(|line| !line.is_scrap_item)
+            .enumerate()
+        {
+            let amount = line
+                .qty
+                .as_decimal()
+                .checked_mul(line.rate.as_decimal())
+                .ok_or_else(|| {
+                    ServerError::Validation("overflow nilai material Work Order".to_owned())
+                })?;
+            sqlx::query(
+                "INSERT INTO doc_work_order_item \
+                    (name, parent, parenttype, parentfield, idx, item_code, required_qty, rate, \
+                     amount, source_warehouse, include_item_in_manufacturing) \
+                 VALUES ($1, $2, 'Work Order', 'required_items', $3, $4, $5, $6, $7, $8, TRUE)",
+            )
+            .bind(format!("{name}-REQ-{}", line_index + 1))
+            .bind(&name)
+            .bind(line_index as i32 + 1)
+            .bind(&line.item_code)
+            .bind(line.qty.as_decimal())
+            .bind(line.rate.as_decimal())
+            .bind(amount)
+            .bind(&warehouse)
+            .execute(&mut **tx.tx_mut())
+            .await?;
+        }
+
+        if let Some(bom) = bom {
+            for (op_index, operation) in bom.operations.iter().enumerate() {
+                let hour_rate = operation
+                    .hour_rate
+                    .map(|rate| rate.as_decimal())
+                    .unwrap_or(Decimal::ZERO);
+                let planned_cost = (operation.time_in_mins / Decimal::from(60))
+                    .checked_mul(hour_rate)
+                    .unwrap_or(Decimal::ZERO);
+                sqlx::query(
+                    "INSERT INTO doc_work_order_operation \
+                        (name, parent, parenttype, parentfield, idx, operation, workstation, \
+                         status, time_in_mins, hour_rate, planned_operating_cost) \
+                     VALUES ($1, $2, 'Work Order', 'operations', $3, $4, $5, 'Pending', $6, $7, $8)",
+                )
+                .bind(format!("{name}-OP-{}", op_index + 1))
+                .bind(&name)
+                .bind(op_index as i32 + 1)
+                .bind(&operation.operation)
+                .bind(&operation.workstation)
+                .bind(operation.time_in_mins)
+                .bind(hour_rate)
+                .bind(planned_cost)
+                .execute(&mut **tx.tx_mut())
+                .await?;
+            }
+        }
+        created += 1;
+        names.push(name);
+    }
+    tx.commit().await?;
+
+    Ok(json!({
+        "action": "make_work_orders_from_production_plan",
+        "source": body.source_name,
+        "created": created,
+        "skipped": skipped,
+        "work_orders": names,
+    }))
+}
+
+/// Loads every BOM reachable from `roots`, resolving sub-assemblies by item.
+async fn load_bom_graph(
+    tx: &mut AuthorizedTx<'_>,
+    company: &str,
+    roots: impl IntoIterator<Item = String>,
+) -> Result<BTreeMap<String, Bom>, ServerError> {
+    let mut pending: Vec<String> = roots.into_iter().collect();
+    let mut boms = BTreeMap::new();
+    while let Some(bom_no) = pending.pop() {
+        if boms.contains_key(&bom_no) {
+            continue;
+        }
+        let Some(header) = sqlx::query(
+            "SELECT name, item, quantity, process_loss_percentage, is_active \
+             FROM doc_bom WHERE name = $1 AND company = $2",
+        )
+        .bind(&bom_no)
+        .bind(company)
+        .fetch_optional(&mut **tx.tx_mut())
+        .await?
+        else {
+            // The engine reports the missing BOM with its domain error.
+            continue;
+        };
+        let item_code: Option<String> = header.try_get("item")?;
+        let item_code = item_code.unwrap_or_default();
+
+        let line_rows = sqlx::query(
+            "SELECT item_code, qty, rate, source_warehouse FROM doc_bom_item \
+             WHERE parent = $1 ORDER BY idx, name",
+        )
+        .bind(&bom_no)
+        .fetch_all(&mut **tx.tx_mut())
+        .await?;
+        let mut lines = Vec::with_capacity(line_rows.len());
+        for row in &line_rows {
+            let item: Option<String> = row.try_get("item_code")?;
+            let item = item.unwrap_or_default();
+            lines.push(BomLine {
+                detail_no: None,
+                item_code: item.clone(),
+                qty: Quantity::new(row.try_get("qty")?),
+                rate: Money::new(row.try_get("rate")?),
+                is_scrap_item: false,
+                secondary_item_type: None,
+                source_warehouse: row.try_get("source_warehouse")?,
+            });
+            if !item.trim().is_empty() {
+                let child: Option<String> = sqlx::query_scalar(
+                    "SELECT name FROM doc_bom \
+                     WHERE item = $1 AND company = $2 AND is_active = TRUE \
+                     ORDER BY is_default DESC, name LIMIT 1",
+                )
+                .bind(&item)
+                .bind(company)
+                .fetch_optional(&mut **tx.tx_mut())
+                .await?;
+                if let Some(child) = child {
+                    pending.push(child);
+                }
+            }
+        }
+
+        let operation_rows = sqlx::query(
+            "SELECT operation, workstation, time_in_mins, hour_rate FROM doc_bom_operation \
+             WHERE parent = $1 ORDER BY idx, name",
+        )
+        .bind(&bom_no)
+        .fetch_all(&mut **tx.tx_mut())
+        .await?;
+        let operations = operation_rows
+            .iter()
+            .map(|row| {
+                let hour_rate: Decimal = row.try_get("hour_rate").unwrap_or_default();
+                Ok(BomOperation {
+                    detail_no: None,
+                    operation: row.try_get::<Option<String>, _>("operation")?.unwrap_or_default(),
+                    workstation: row
+                        .try_get::<Option<String>, _>("workstation")?
+                        .unwrap_or_default(),
+                    time_in_mins: row.try_get("time_in_mins")?,
+                    hour_rate: (hour_rate != Decimal::ZERO).then(|| Money::new(hour_rate)),
+                })
+            })
+            .collect::<Result<Vec<_>, ServerError>>()?;
+
+        boms.insert(
+            bom_no,
+            Bom {
+                name: header.try_get("name")?,
+                item_code,
+                qty: Quantity::new(header.try_get("quantity")?),
+                lines,
+                operations,
+                process_loss_percentage: header.try_get("process_loss_percentage")?,
+                is_active: header.try_get("is_active")?,
+            },
+        );
+    }
+    Ok(boms)
 }
 
 struct SourceHeader {

@@ -46,6 +46,12 @@ const NON_MAPPER_DOMAIN_ACTIONS: &[(&str, &str, &str, &str)] = &[
         "Petakan Bill of Materials menjadi draf Perintah Kerja produksi (Fase 2).",
     ),
     (
+        "make_work_orders_from_production_plan",
+        "Production Plan",
+        "Work Order",
+        "Buat draf Perintah Kerja untuk setiap item Rencana Produksi (idempoten per item).",
+    ),
+    (
         "export_coretax_xml_batch",
         "Sales Invoice",
         "Tax Invoice",
@@ -149,6 +155,13 @@ impl DomainProvider for ServerDomainProvider {
                 source_name: source_name.to_owned(),
             };
             let state = AppState::new(self.pool.clone(), self.registry.clone());
+            if method == "make_work_orders_from_production_plan" {
+                return mappers_routes::make_work_orders_from_production_plan(
+                    &state, principal, &body,
+                )
+                .await
+                .map_err(|err| CountimoError::ValidationFailed(err.to_string()));
+            }
             mappers_routes::map_document(&state, principal, method, &body)
                 .await
                 .map_err(|err| CountimoError::ValidationFailed(err.to_string()))
@@ -305,6 +318,12 @@ impl DomainProvider for ServerDomainProvider {
                 "cash_flow" => reports_routes::cash_flow(&state, principal, &request).await,
                 "accounts_aging" => {
                     reports_routes::accounts_aging(&state, principal, &request).await
+                }
+                "manufacturing_cost" => {
+                    reports_routes::manufacturing_cost(&state, principal, &request).await
+                }
+                "work_order_progress" => {
+                    reports_routes::work_order_progress(&state, principal, &request).await
                 }
                 other => Err(crate::ServerError::Validation(format!(
                     "laporan '{other}' tidak dikenal"
