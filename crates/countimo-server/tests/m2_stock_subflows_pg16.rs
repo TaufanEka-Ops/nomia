@@ -166,16 +166,7 @@ async fn insert_stock_entry(
     .unwrap();
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn insert_delivery_note(
-    pool: &PgPool,
-    company: &str,
-    name: &str,
-    item: &str,
-    qty: i64,
-    warehouse: &str,
-    batch_no: Option<&str>,
-) {
+async fn insert_delivery_note_header(pool: &PgPool, company: &str, name: &str, warehouse: &str) {
     sqlx::query(
         "INSERT INTO doc_delivery_note (name, company, posting_date, docstatus, set_warehouse) \
          VALUES ($1, $2, '2026-04-02'::date, 0, $3)",
@@ -186,20 +177,49 @@ async fn insert_delivery_note(
     .execute(pool)
     .await
     .unwrap();
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn insert_delivery_note_line(
+    pool: &PgPool,
+    parent: &str,
+    idx: i16,
+    item: &str,
+    qty: i64,
+    warehouse: &str,
+    serial_no: Option<&str>,
+    batch_no: Option<&str>,
+) {
     sqlx::query(
         "INSERT INTO doc_delivery_note_item \
-            (name, parent, parenttype, parentfield, idx, item_code, qty, rate, warehouse, batch_no) \
-         VALUES ($1, $2, 'Delivery Note', 'items', 1, $3, $4, 100, $5, $6)",
+            (name, parent, parenttype, parentfield, idx, item_code, qty, rate, warehouse, \
+             serial_no, batch_no) \
+         VALUES ($1, $2, 'Delivery Note', 'items', $3, $4, $5, 100, $6, $7, $8)",
     )
-    .bind(format!("{name}-ITM-1"))
-    .bind(name)
+    .bind(format!("{parent}-ITM-{idx}"))
+    .bind(parent)
+    .bind(idx)
     .bind(item)
     .bind(qty)
     .bind(warehouse)
+    .bind(serial_no)
     .bind(batch_no)
     .execute(pool)
     .await
     .unwrap();
+}
+
+async fn insert_delivery_note(
+    pool: &PgPool,
+    company: &str,
+    name: &str,
+    item: &str,
+    qty: i64,
+    warehouse: &str,
+    batch_no: Option<&str>,
+) {
+    insert_delivery_note_header(pool, company, name, warehouse).await;
+    insert_delivery_note_line(pool, name, 1, item, qty, warehouse, None, batch_no).await;
 }
 
 async fn insert_material_request(
@@ -520,6 +540,307 @@ async fn batch_delivery_cannot_exceed_batch_ledger_quantity() {
         .await
         .unwrap_err();
     assert!(err.to_string().contains("batch"), "unexpected error: {err}");
+}
+
+#[tokio::test]
+async fn batch_capacity_is_aggregated_across_voucher_lines() {
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company = format!("PT Batch Agg {suffix}");
+    let item = format!("BATCH-AGG-ITEM-{suffix}");
+    let warehouse = format!("BATCH-AGG-WH-{suffix}");
+    let principal = principal(&company, suffix);
+    let state = state(&pool);
+    seed_company_and_accounts(&pool, &company, &suffix.to_string()).await;
+
+    // Give the warehouse enough untracked stock so FIFO alone would succeed.
+    seed_receipt(
+        &pool,
+        &company,
+        &principal,
+        &format!("PR-BATCH-AGG-{suffix}"),
+        &item,
+        &warehouse,
+        10,
+    )
+    .await;
+    let receipt = format!("SE-BATCH-AGG-{suffix}");
+    insert_stock_entry(
+        &pool,
+        &company,
+        &receipt,
+        "Material Receipt",
+        &item,
+        5,
+        None,
+        Some(&warehouse),
+        None,
+        Some("BATCH-AGG"),
+    )
+    .await;
+    submit_stored_document(&state, &principal, "stock_entry", &receipt)
+        .await
+        .unwrap();
+
+    let delivery = format!("DN-BATCH-AGG-{suffix}");
+    insert_delivery_note_header(&pool, &company, &delivery, &warehouse).await;
+    insert_delivery_note_line(
+        &pool,
+        &delivery,
+        1,
+        &item,
+        3,
+        &warehouse,
+        None,
+        Some("BATCH-AGG"),
+    )
+    .await;
+    insert_delivery_note_line(
+        &pool,
+        &delivery,
+        2,
+        &item,
+        3,
+        &warehouse,
+        None,
+        Some("BATCH-AGG"),
+    )
+    .await;
+
+    let err = submit_stored_document(&state, &principal, "delivery_note", &delivery)
+        .await
+        .unwrap_err();
+    let message = err.to_string();
+    assert!(message.contains("batch"), "unexpected error: {message}");
+    assert!(
+        message.contains("diminta 6"),
+        "requested batch quantity must be aggregated: {message}"
+    );
+
+    let batch_qty: Decimal = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(actual_qty), 0) FROM doc_stock_ledger_entry \
+         WHERE company = $1 AND item_code = $2 AND warehouse = $3 AND batch_no = $4 \
+           AND is_cancelled = FALSE",
+    )
+    .bind(&company)
+    .bind(&item)
+    .bind(&warehouse)
+    .bind("BATCH-AGG")
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(batch_qty, Decimal::from(5), "batch ledger must stay intact");
+}
+
+#[tokio::test]
+async fn outgoing_serial_must_exist_in_ledger() {
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company = format!("PT Serial Missing {suffix}");
+    let item = format!("SERIAL-MISS-ITEM-{suffix}");
+    let warehouse = format!("SERIAL-MISS-WH-{suffix}");
+    let principal = principal(&company, suffix);
+    let state = state(&pool);
+    seed_company_and_accounts(&pool, &company, &suffix.to_string()).await;
+    seed_receipt(
+        &pool,
+        &company,
+        &principal,
+        &format!("PR-SERIAL-MISS-{suffix}"),
+        &item,
+        &warehouse,
+        5,
+    )
+    .await;
+
+    let delivery = format!("DN-SERIAL-MISS-{suffix}");
+    insert_delivery_note_header(&pool, &company, &delivery, &warehouse).await;
+    insert_delivery_note_line(
+        &pool,
+        &delivery,
+        1,
+        &item,
+        1,
+        &warehouse,
+        Some("SN-NOT-ON-HAND"),
+        None,
+    )
+    .await;
+
+    let err = submit_stored_document(&state, &principal, "delivery_note", &delivery)
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("serial"),
+        "unexpected error: {err}"
+    );
+}
+
+#[tokio::test]
+async fn serial_can_be_re_received_after_net_zero() {
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company = format!("PT Serial Reentry {suffix}");
+    let item = format!("SERIAL-REEN-ITEM-{suffix}");
+    let warehouse = format!("SERIAL-REEN-WH-{suffix}");
+    let principal = principal(&company, suffix);
+    let state = state(&pool);
+    seed_company_and_accounts(&pool, &company, &suffix.to_string()).await;
+
+    let first_receipt = format!("SE-SERIAL-REEN-1-{suffix}");
+    insert_stock_entry(
+        &pool,
+        &company,
+        &first_receipt,
+        "Material Receipt",
+        &item,
+        1,
+        None,
+        Some(&warehouse),
+        Some("SN-REENTRY"),
+        None,
+    )
+    .await;
+    submit_stored_document(&state, &principal, "stock_entry", &first_receipt)
+        .await
+        .unwrap();
+
+    let delivery = format!("DN-SERIAL-REEN-{suffix}");
+    insert_delivery_note_header(&pool, &company, &delivery, &warehouse).await;
+    insert_delivery_note_line(
+        &pool,
+        &delivery,
+        1,
+        &item,
+        1,
+        &warehouse,
+        Some("SN-REENTRY"),
+        None,
+    )
+    .await;
+    submit_stored_document(&state, &principal, "delivery_note", &delivery)
+        .await
+        .unwrap();
+
+    let second_receipt = format!("SE-SERIAL-REEN-2-{suffix}");
+    insert_stock_entry(
+        &pool,
+        &company,
+        &second_receipt,
+        "Material Receipt",
+        &item,
+        1,
+        None,
+        Some(&warehouse),
+        Some("SN-REENTRY"),
+        None,
+    )
+    .await;
+    submit_stored_document(&state, &principal, "stock_entry", &second_receipt)
+        .await
+        .expect("serial dengan net qty 0 harus bisa diterima ulang");
+
+    let net: Decimal = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(actual_qty), 0) FROM doc_stock_ledger_entry \
+         WHERE company = $1 AND item_code = $2 AND warehouse = $3 AND serial_no = $4 \
+           AND is_cancelled = FALSE",
+    )
+    .bind(&company)
+    .bind(&item)
+    .bind(&warehouse)
+    .bind("SN-REENTRY")
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(net, Decimal::from(1), "serial harus kembali on-hand");
+}
+
+#[tokio::test]
+async fn outgoing_serial_requirement_is_aggregated_across_lines() {
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company = format!("PT Serial Agg {suffix}");
+    let item = format!("SERIAL-AGG-ITEM-{suffix}");
+    let warehouse = format!("SERIAL-AGG-WH-{suffix}");
+    let principal = principal(&company, suffix);
+    let state = state(&pool);
+    seed_company_and_accounts(&pool, &company, &suffix.to_string()).await;
+
+    // Extra untracked stock keeps warehouse FIFO from masking the serial oversell.
+    seed_receipt(
+        &pool,
+        &company,
+        &principal,
+        &format!("PR-SERIAL-AGG-{suffix}"),
+        &item,
+        &warehouse,
+        5,
+    )
+    .await;
+    let receipt = format!("SE-SERIAL-AGG-{suffix}");
+    insert_stock_entry(
+        &pool,
+        &company,
+        &receipt,
+        "Material Receipt",
+        &item,
+        1,
+        None,
+        Some(&warehouse),
+        Some("SN-AGG"),
+        None,
+    )
+    .await;
+    submit_stored_document(&state, &principal, "stock_entry", &receipt)
+        .await
+        .unwrap();
+
+    let delivery = format!("DN-SERIAL-AGG-{suffix}");
+    insert_delivery_note_header(&pool, &company, &delivery, &warehouse).await;
+    insert_delivery_note_line(
+        &pool,
+        &delivery,
+        1,
+        &item,
+        1,
+        &warehouse,
+        Some("SN-AGG"),
+        None,
+    )
+    .await;
+    insert_delivery_note_line(
+        &pool,
+        &delivery,
+        2,
+        &item,
+        1,
+        &warehouse,
+        Some("SN-AGG"),
+        None,
+    )
+    .await;
+
+    let err = submit_stored_document(&state, &principal, "delivery_note", &delivery)
+        .await
+        .unwrap_err();
+    let message = err.to_string();
+    assert!(message.contains("serial"), "unexpected error: {message}");
+    assert!(
+        message.contains("diminta 2"),
+        "requested serial quantity must be aggregated: {message}"
+    );
 }
 
 #[tokio::test]

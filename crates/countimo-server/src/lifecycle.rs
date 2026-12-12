@@ -3,7 +3,7 @@
 //! 5B scope: interactive `POST /api/v1/stock/vouchers/submit` persists SLE/Bin/GL atomically and
 //! enqueues a `Repost Item Valuation` when the posting date is backdated (`TC-STK-01/02`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
 
 use axum::Json;
@@ -921,8 +921,13 @@ async fn insert_sle(
     Ok(())
 }
 
-/// Serial-tracked incoming lines must not reuse a serial already held by an active SLE,
-/// and batch-tracked outgoing lines may not exceed the batch's on-hand ledger quantity.
+/// Validates trace availability against the net ledger, not row existence.
+///
+/// Incoming serials must have zero net quantity in the destination warehouse, so a serial
+/// delivered earlier can be legitimately received again. Outgoing serials and batches are
+/// aggregated per `(item, warehouse, trace)` across all voucher lines before being compared
+/// with `SUM(actual_qty)` of non-cancelled SLEs. The caller has already acquired the
+/// deterministic warehouse locks, so these checks share the submit transaction's scope.
 async fn ensure_serials_available(
     conn: &mut PgConnection,
     company: &str,
@@ -945,6 +950,10 @@ async fn ensure_serials_available(
         let Some(raw) = line.serial_no.as_deref() else {
             continue;
         };
+        let warehouse = line
+            .target_warehouse
+            .as_deref()
+            .filter(|warehouse| !warehouse.is_empty());
         for serial in raw
             .split([',', '\n', '\r'])
             .map(str::trim)
@@ -955,45 +964,100 @@ async fn ensure_serials_available(
                     "serial '{serial}' duplikat pada voucher yang sama"
                 )));
             }
-            let existing: Option<String> = sqlx::query_scalar(
-                "SELECT name FROM doc_stock_ledger_entry \
-                 WHERE company = $1 AND serial_no = $2 AND is_cancelled = FALSE LIMIT 1",
+            let Some(warehouse) = warehouse else {
+                // The engine rejects the missing destination warehouse separately.
+                continue;
+            };
+            let held: Decimal = sqlx::query_scalar(
+                "SELECT COALESCE(SUM(actual_qty), 0) FROM doc_stock_ledger_entry \
+                 WHERE company = $1 AND item_code = $2 AND warehouse = $3 AND serial_no = $4 \
+                   AND is_cancelled = FALSE",
             )
             .bind(company)
+            .bind(&line.item_code)
+            .bind(warehouse)
             .bind(serial)
-            .fetch_optional(&mut *conn)
+            .fetch_one(&mut *conn)
             .await?;
-            if existing.is_some() {
+            if !held.is_zero() {
                 return Err(ServerError::Validation(format!(
-                    "serial '{serial}' sudah tercatat pada stok aktif"
+                    "serial '{serial}' masih memiliki stok aktif di gudang {warehouse}"
                 )));
             }
         }
     }
+
+    let mut batch_requests: BTreeMap<(String, String, String), Decimal> = BTreeMap::new();
+    let mut serial_requests: BTreeMap<(String, String, String), Decimal> = BTreeMap::new();
     for line in outgoing {
-        let Some(batch_no) = line.batch_no.as_deref().filter(|batch| !batch.is_empty()) else {
+        let Some(warehouse) = line
+            .source_warehouse
+            .as_deref()
+            .filter(|warehouse| !warehouse.is_empty())
+        else {
             continue;
         };
-        let Some(warehouse) = line.source_warehouse.as_deref().filter(|w| !w.is_empty()) else {
+        if let Some(batch_no) = line.batch_no.as_deref().filter(|batch| !batch.is_empty()) {
+            *batch_requests
+                .entry((
+                    line.item_code.clone(),
+                    warehouse.to_owned(),
+                    batch_no.to_owned(),
+                ))
+                .or_insert(Decimal::ZERO) += line.qty.as_decimal();
+        }
+        let Some(raw) = line.serial_no.as_deref() else {
             continue;
         };
+        for serial in raw
+            .split([',', '\n', '\r'])
+            .map(str::trim)
+            .filter(|serial| !serial.is_empty())
+        {
+            *serial_requests
+                .entry((
+                    line.item_code.clone(),
+                    warehouse.to_owned(),
+                    serial.to_owned(),
+                ))
+                .or_insert(Decimal::ZERO) += Decimal::ONE;
+        }
+    }
+    for ((item_code, warehouse, batch_no), requested) in batch_requests {
         let available: Decimal = sqlx::query_scalar(
             "SELECT COALESCE(SUM(actual_qty), 0) FROM doc_stock_ledger_entry \
              WHERE company = $1 AND item_code = $2 AND warehouse = $3 AND batch_no = $4 \
                AND is_cancelled = FALSE",
         )
         .bind(company)
-        .bind(&line.item_code)
-        .bind(warehouse)
-        .bind(batch_no)
+        .bind(&item_code)
+        .bind(&warehouse)
+        .bind(&batch_no)
         .fetch_one(&mut *conn)
         .await?;
-        if available < line.qty.as_decimal() {
+        if available < requested {
             return Err(ServerError::Validation(format!(
-                "batch '{batch_no}' untuk {} di gudang {warehouse} tidak mencukupi: \
-                 diminta {}, tersedia {available}",
-                line.item_code,
-                line.qty.as_decimal()
+                "batch '{batch_no}' untuk {item_code} di gudang {warehouse} tidak mencukupi: \
+                 diminta {requested}, tersedia {available}"
+            )));
+        }
+    }
+    for ((item_code, warehouse, serial_no), requested) in serial_requests {
+        let available: Decimal = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(actual_qty), 0) FROM doc_stock_ledger_entry \
+             WHERE company = $1 AND item_code = $2 AND warehouse = $3 AND serial_no = $4 \
+               AND is_cancelled = FALSE",
+        )
+        .bind(company)
+        .bind(&item_code)
+        .bind(&warehouse)
+        .bind(&serial_no)
+        .fetch_one(&mut *conn)
+        .await?;
+        if available < requested {
+            return Err(ServerError::Validation(format!(
+                "serial '{serial_no}' untuk {item_code} di gudang {warehouse} tidak mencukupi: \
+                 diminta {requested}, tersedia {available}"
             )));
         }
     }
