@@ -368,6 +368,8 @@ pub async fn manufacturing_cost(
 
     let mut total_material = Decimal::ZERO;
     let mut total_operation = Decimal::ZERO;
+    let mut total_additional = Decimal::ZERO;
+    let mut total_corrective = Decimal::ZERO;
     let mut total_cost = Decimal::ZERO;
     let mut items = Vec::with_capacity(rows.len());
     for row in rows {
@@ -379,6 +381,8 @@ pub async fn manufacturing_cost(
         let cost = material + operation + additional + corrective;
         total_material += material;
         total_operation += operation;
+        total_additional += additional;
+        total_corrective += corrective;
         total_cost += cost;
         items.push(json!({
             "work_order": row.try_get::<String, _>("name")?,
@@ -388,6 +392,7 @@ pub async fn manufacturing_cost(
             "material_cost": material,
             "operation_cost": operation,
             "additional_cost": additional,
+            "corrective_cost": corrective,
             "total_cost": cost,
             "hpp_per_unit": if qty.is_zero() { Decimal::ZERO } else { cost / qty },
         }));
@@ -398,6 +403,8 @@ pub async fn manufacturing_cost(
         "items": items,
         "total_material_cost": total_material,
         "total_operation_cost": total_operation,
+        "total_additional_cost": total_additional,
+        "total_corrective_cost": total_corrective,
         "total_cost": total_cost,
         "total": items.len(),
     }))

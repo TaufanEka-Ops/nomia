@@ -94,6 +94,8 @@ pub struct ExplodedLine {
     pub from_bom: String,
     pub is_scrap_item: bool,
     pub secondary_item_type: Option<SecondaryItemType>,
+    /// Source warehouse declared on the BOM line, if any.
+    pub source_warehouse: Option<String>,
 }
 
 /// Result of recursive BOM explosion with cycle detection.

@@ -103,6 +103,7 @@ fn explode(
                 from_bom: bom_no.to_owned(),
                 is_scrap_item: line.is_scrap_item,
                 secondary_item_type: line.secondary_item_type,
+                source_warehouse: line.source_warehouse.clone(),
             });
         }
     }

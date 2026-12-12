@@ -78,6 +78,17 @@ async fn insert_child(
     .unwrap();
 }
 
+async fn wo_item_warehouse(pool: &PgPool, wo: &str, item: &str) -> Option<String> {
+    sqlx::query_scalar(
+        "SELECT source_warehouse FROM doc_work_order_item WHERE parent = $1 AND item_code = $2",
+    )
+    .bind(wo)
+    .bind(item)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
 async fn seed_production_plan(pool: &PgPool, company: &str, plan: &str) {
     let sub_bom = format!("BOM-SUB-{plan}");
     let fg_bom = format!("BOM-FG-{plan}");
@@ -113,7 +124,7 @@ async fn seed_production_plan(pool: &PgPool, company: &str, plan: &str) {
     .await
     .unwrap();
     insert_child(pool, "doc_bom_item", &format!("{fg_bom}-1"), &fg_bom, "BOM", "items", 1).await;
-    sqlx::query("UPDATE doc_bom_item SET item_code = 'RAW-A', qty = 10, rate = 100 WHERE parent = $1")
+    sqlx::query("UPDATE doc_bom_item SET item_code = 'RAW-A', qty = 10, rate = 100, source_warehouse = 'GUDANG-KHUSUS' WHERE parent = $1")
         .bind(&fg_bom)
         .execute(pool)
         .await
@@ -145,8 +156,8 @@ async fn seed_production_plan(pool: &PgPool, company: &str, plan: &str) {
 
     // Production Plan + one item row.
     sqlx::query(
-        "INSERT INTO doc_production_plan (name, company, status, docstatus) \
-         VALUES ($1, $2, 'Draft', 0)",
+        "INSERT INTO doc_production_plan (name, company, status, docstatus, for_warehouse) \
+         VALUES ($1, $2, 'Draft', 0, 'GUDANG-JADI')",
     )
     .bind(plan)
     .bind(company)
@@ -239,6 +250,24 @@ async fn production_plan_action_is_idempotent_and_reports_match_seed() {
             .await
             .unwrap();
     assert_eq!(required, 2, "RAW-A dan RAW-B dari ekspansi multi-level");
+    // BOM line warehouse wins; the plan warehouse is only the fallback.
+    assert_eq!(
+        wo_item_warehouse(&pool, &wo, "RAW-A").await.as_deref(),
+        Some("GUDANG-KHUSUS")
+    );
+    assert_eq!(
+        wo_item_warehouse(&pool, &wo, "RAW-B").await.as_deref(),
+        Some("GUDANG-JADI")
+    );
+    let (header_source, header_fg): (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT source_warehouse, fg_warehouse FROM doc_work_order WHERE name = $1",
+    )
+    .bind(&wo)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(header_source, None, "source warehouse per baris, bukan header");
+    assert_eq!(header_fg.as_deref(), Some("GUDANG-JADI"));
 
     // Seed an executed Job Card for the progress report; the action already
     // created the Work Order operation row from the BOM routing.
@@ -251,6 +280,15 @@ async fn production_plan_action_is_idempotent_and_reports_match_seed() {
     .bind(format!("{wo}-JC1"))
     .bind(&wo)
     .bind(&company)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "UPDATE doc_work_order SET additional_operating_cost = 10, corrective_operation_cost = 25 \
+         WHERE name = $1",
+    )
+    .bind(&wo)
     .execute(&pool)
     .await
     .unwrap();
@@ -270,7 +308,18 @@ async fn production_plan_action_is_idempotent_and_reports_match_seed() {
     assert_eq!(dec(&row["material_cost"]), Decimal::from(3000));
     // Routing/operation row: 60 mins x 150/jam.
     assert_eq!(dec(&row["operation_cost"]), Decimal::from(150));
-    assert_eq!(dec(&row["total_cost"]), Decimal::from(3150));
+    assert_eq!(dec(&row["additional_cost"]), Decimal::from(10));
+    assert_eq!(dec(&row["corrective_cost"]), Decimal::from(25));
+    assert_eq!(dec(&row["total_cost"]), Decimal::from(3185));
+    assert_eq!(dec(&cost["total_additional_cost"]), Decimal::from(10));
+    assert_eq!(dec(&cost["total_corrective_cost"]), Decimal::from(25));
+    assert_eq!(
+        dec(&cost["total_cost"]),
+        dec(&cost["total_material_cost"])
+            + dec(&cost["total_operation_cost"])
+            + dec(&cost["total_additional_cost"])
+            + dec(&cost["total_corrective_cost"])
+    );
 
     let progress = work_order_progress(&state, &principal, &request)
         .await
@@ -296,4 +345,160 @@ async fn production_plan_action_is_idempotent_and_reports_match_seed() {
         .unwrap();
     assert_eq!(via_ai["report"], "work_order_progress");
     assert_eq!(via_ai["total"], 1);
+}
+
+#[tokio::test]
+async fn workstation_rate_is_persisted_when_routing_has_no_rate() {
+    use std::collections::BTreeMap;
+
+    use countimo_manufacturing::{
+        Bom, BomLine, BomOperation, ManufacturingEngine, Workstation,
+    };
+    use countimo_types::{Money, Quantity};
+
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company = format!("PT MFG WS {suffix}");
+    let plan = format!("MFG-PP-WS-{suffix}");
+    let bom_no = format!("BOM-WS-{suffix}");
+    let workstation = format!("WS-FALLBACK-{suffix}");
+    let principal = principal(&company, suffix);
+
+    sqlx::query("INSERT INTO doc_workstation (name, hour_rate, docstatus) VALUES ($1, 100, 0)")
+        .bind(&workstation)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO doc_bom (name, company, item, quantity, is_active, docstatus) \
+         VALUES ($1, $2, 'FG2', 1, TRUE, 1)",
+    )
+    .bind(&bom_no)
+    .bind(&company)
+    .execute(&pool)
+    .await
+    .unwrap();
+    insert_child(&pool, "doc_bom_item", &format!("{bom_no}-1"), &bom_no, "BOM", "items", 1).await;
+    sqlx::query("UPDATE doc_bom_item SET item_code = 'RAW-X', qty = 1, rate = 10 WHERE parent = $1")
+        .bind(&bom_no)
+        .execute(&pool)
+        .await
+        .unwrap();
+    insert_child(
+        &pool,
+        "doc_bom_operation",
+        &format!("{bom_no}-OP1"),
+        &bom_no,
+        "BOM",
+        "operations",
+        1,
+    )
+    .await;
+    sqlx::query(
+        "UPDATE doc_bom_operation SET operation = 'Assembly', workstation = $1, \
+         time_in_mins = 60, hour_rate = 0 WHERE parent = $2",
+    )
+    .bind(&workstation)
+    .bind(&bom_no)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO doc_production_plan (name, company, status, docstatus) \
+         VALUES ($1, $2, 'Draft', 0)",
+    )
+    .bind(&plan)
+    .bind(&company)
+    .execute(&pool)
+    .await
+    .unwrap();
+    insert_child(
+        &pool,
+        "doc_production_plan_item",
+        &format!("{plan}-ITM-1"),
+        &plan,
+        "Production Plan",
+        "po_items",
+        1,
+    )
+    .await;
+    sqlx::query(
+        "UPDATE doc_production_plan_item SET item_code = 'FG2', bom_no = $2, planned_qty = 1 \
+         WHERE name = $1",
+    )
+    .bind(format!("{plan}-ITM-1"))
+    .bind(&bom_no)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let provider = server_domain_provider(registry(), pool.clone());
+    provider
+        .call_domain_action(
+            &principal,
+            "make_work_orders_from_production_plan",
+            json!({ "company": company, "source_name": plan }),
+        )
+        .await
+        .unwrap();
+
+    let wo: String =
+        sqlx::query_scalar("SELECT name FROM doc_work_order WHERE production_plan = $1")
+            .bind(&plan)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let (hour_rate, planned_cost): (Decimal, Decimal) = sqlx::query_as(
+        "SELECT hour_rate, planned_operating_cost FROM doc_work_order_operation WHERE parent = $1",
+    )
+    .bind(&wo)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(hour_rate, Decimal::from(100));
+    assert_eq!(planned_cost, Decimal::from(100));
+
+    // The persisted cost matches the pure engine HPP for the same fixture.
+    let bom = Bom {
+        name: bom_no.clone(),
+        item_code: "FG2".to_owned(),
+        qty: Quantity::new(Decimal::ONE),
+        lines: vec![BomLine::material(None, "RAW-X", Decimal::ONE, Decimal::from(10))],
+        operations: vec![BomOperation {
+            detail_no: None,
+            operation: "Assembly".to_owned(),
+            workstation: workstation.clone(),
+            time_in_mins: Decimal::from(60),
+            hour_rate: None,
+        }],
+        process_loss_percentage: Decimal::ZERO,
+        is_active: true,
+    };
+    let boms = BTreeMap::from([(bom_no.clone(), bom)]);
+    let workstations = BTreeMap::from([(
+        workstation.clone(),
+        Workstation {
+            name: workstation,
+            hourly_rate: Money::new(Decimal::from(100)),
+            overhead_rate: Money::new(Decimal::ZERO),
+        },
+    )]);
+    let explosion = ManufacturingEngine
+        .validate_and_explode_bom(&bom_no, &boms, Decimal::ONE)
+        .unwrap();
+    let costing = ManufacturingEngine
+        .compute_manufacture_costing(
+            &explosion,
+            &boms[&bom_no].operations,
+            &workstations,
+            Decimal::ZERO,
+            None,
+        )
+        .unwrap();
+    assert_eq!(costing.operation_cost, Money::new(Decimal::from(100)));
+    assert_eq!(costing.hpp_per_unit, Money::new(Decimal::from(110)));
+    assert_eq!(planned_cost, costing.operation_cost.as_decimal());
 }

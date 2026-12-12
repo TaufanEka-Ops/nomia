@@ -715,6 +715,12 @@ pub async fn map_document(
 /// Idempotency key: `(production_plan, production_plan_item)` on
 /// `doc_work_order`. Re-running skips items that already have a Work Order, so
 /// the same plan never produces duplicates.
+///
+/// Single-writer assumption: this action is the only writer of those two
+/// columns. The spec/codegen surface only supports single-field unique indexes,
+/// so the composite key cannot be a DB constraint; it is enforced by the
+/// `FOR UPDATE` lock on the Production Plan row plus the existence check in the
+/// same transaction. Generic document create must not populate these columns.
 pub async fn make_work_orders_from_production_plan(
     state: &AppState,
     principal: &AuthPrincipal,
@@ -818,8 +824,8 @@ pub async fn make_work_orders_from_production_plan(
         sqlx::query(
             "INSERT INTO doc_work_order \
                 (name, company, naming_series, production_item, bom_no, qty, status, docstatus, \
-                 production_plan, production_plan_item, source_warehouse, fg_warehouse) \
-             VALUES ($1, $2, 'MFG-WO-.YYYY.-', $3, $4, $5, 'Draft', 0, $6, $7, $8, $8)",
+                 production_plan, production_plan_item, fg_warehouse) \
+             VALUES ($1, $2, 'MFG-WO-.YYYY.-', $3, $4, $5, 'Draft', 0, $6, $7, $8)",
         )
         .bind(&name)
         .bind(&body.company)
@@ -845,6 +851,9 @@ pub async fn make_work_orders_from_production_plan(
                 .ok_or_else(|| {
                     ServerError::Validation("overflow nilai material Work Order".to_owned())
                 })?;
+            // The BOM line's warehouse wins; the plan/item warehouse is only
+            // the fallback when the BOM does not specify one.
+            let source_warehouse = line.source_warehouse.as_deref().or(warehouse.as_deref());
             sqlx::query(
                 "INSERT INTO doc_work_order_item \
                     (name, parent, parenttype, parentfield, idx, item_code, required_qty, rate, \
@@ -858,17 +867,21 @@ pub async fn make_work_orders_from_production_plan(
             .bind(line.qty.as_decimal())
             .bind(line.rate.as_decimal())
             .bind(amount)
-            .bind(&warehouse)
+            .bind(source_warehouse)
             .execute(&mut **tx.tx_mut())
             .await?;
         }
 
         if let Some(bom) = bom {
             for (op_index, operation) in bom.operations.iter().enumerate() {
-                let hour_rate = operation
-                    .hour_rate
-                    .map(|rate| rate.as_decimal())
-                    .unwrap_or(Decimal::ZERO);
+                // Mirror the engine: routing hour rate wins, otherwise the
+                // workstation rate (hour rate + operating components).
+                let hour_rate = match operation.hour_rate {
+                    Some(rate) => rate.as_decimal(),
+                    None => {
+                        effective_workstation_rate(&mut tx, &operation.workstation).await?
+                    }
+                };
                 let planned_cost = (operation.time_in_mins / Decimal::from(60))
                     .checked_mul(hour_rate)
                     .unwrap_or(Decimal::ZERO);
@@ -902,6 +915,26 @@ pub async fn make_work_orders_from_production_plan(
         "skipped": skipped,
         "work_orders": names,
     }))
+}
+
+/// Effective hourly rate of a workstation: base hour rate plus its operating
+/// components, mirroring [`Workstation::hourly_rate`] + `overhead_rate`.
+async fn effective_workstation_rate(
+    tx: &mut AuthorizedTx<'_>,
+    workstation: &str,
+) -> Result<Decimal, ServerError> {
+    if workstation.trim().is_empty() {
+        return Ok(Decimal::ZERO);
+    }
+    let rate: Option<Decimal> = sqlx::query_scalar(
+        "SELECT COALESCE(w.hour_rate, 0) + COALESCE((SELECT SUM(c.operating_cost) \
+                FROM doc_workstation_cost c WHERE c.parent = w.name), 0) \
+         FROM doc_workstation w WHERE w.name = $1",
+    )
+    .bind(workstation)
+    .fetch_optional(&mut **tx.tx_mut())
+    .await?;
+    Ok(rate.unwrap_or_default())
 }
 
 /// Loads every BOM reachable from `roots`, resolving sub-assemblies by item.
