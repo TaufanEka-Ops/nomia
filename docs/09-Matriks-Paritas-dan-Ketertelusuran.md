@@ -1364,6 +1364,13 @@ ERPNext Indonesia Localisation 2, Manufacturing 8, Selling 4, Setup 1, Stock 15.
 **Ringkasan eksekusi terakhir:** total 61 | `ok` 4 | `needs_payload` 45 |
 `needs_seed` 0 | `unsupported` 12.
 
+**Batas klaim:** hanya **4/61** yang terbukti menempuh lifecycle generik
+create → submit → cancel (`delivery_note`, `purchase_receipt`, `stock_entry`,
+`stock_reconciliation`). DocType lain dicakup lewat rute khusus (POS, mapper O2C/P2P,
+voucher stok) bila disebut di dokumentasinya; **57 sisanya adalah backlog yang dilacak
+untuk Fase 3**. Label rilis `v0.3.1-phase-2-gap-closure` adalah *increment penutupan gap*,
+bukan pernyataan bahwa seluruh Fase 2 selesai operasional.
+
 **Core set yang dibuktikan penuh create → submit → cancel:** `delivery_note`,
 `purchase_receipt`, `stock_entry`, `stock_reconciliation` (keempatnya voucher stok yang
 ditangani `lifecycle.rs`, dengan company, item, dan gudang yang di-seed tes).

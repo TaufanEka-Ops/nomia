@@ -222,3 +222,10 @@ P4 boleh dimulai paralel untuk layar laporan/cetak setelah P0 stabil.
 ## Catatan Dekomposisi
 
 Sesuai `writing-plans` *Scope Check*: P0–P5 adalah subsistem independen. Jangan mengeksekusi semuanya dari satu rencana. Sebelum mulai coding per prioritas, buat rencana rinci di `docs/superpowers/plans/YYYY-MM-DD-<prioritas>-<nama>.md` dengan langkah TDD, signature fungsi, dan tes spesifik. Dokumen ini menjadi indeks & urutan kerjanya.
+
+---
+
+## Catatan Implementasi P5 (2026-12-12)
+
+- **Cakupan lifecycle generik: 4/61** Submittable Fase 2 (`delivery_note`, `purchase_receipt`, `stock_entry`, `stock_reconciliation`). DocType lain dicakup lewat rute khusus (POS, mapper O2C/P2P, voucher stok) bila disebut; **57 sisanya adalah backlog yang dilacak untuk Fase 3**. Label rilis: `v0.3.1-phase-2-gap-closure`.
+- **Batasan mapper O2C/P2P:** dokumen sumber berdiskon belum didukung. Karena belum ada engine pajak/total yang dapat dipakai ulang, mapper menolak sumber dengan diskon header/baris (`Validation`) daripada menghasilkan draf dengan net total dan basis pajak yang salah.

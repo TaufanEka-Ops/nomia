@@ -105,7 +105,7 @@ async fn seed_production_plan(pool: &PgPool, company: &str, plan: &str) {
     .unwrap();
     insert_child(pool, "doc_bom_item", &format!("{sub_bom}-1"), &sub_bom, "BOM", "items", 1).await;
     sqlx::query(
-        "UPDATE doc_bom_item SET item_code = 'RAW-B', qty = 10, rate = 50 WHERE parent = $1",
+        "UPDATE doc_bom_item SET item_code = 'RAW-B', qty = 10, rate = 50, include_item_in_manufacturing = TRUE WHERE parent = $1",
     )
     .bind(&sub_bom)
     .execute(pool)
@@ -124,13 +124,13 @@ async fn seed_production_plan(pool: &PgPool, company: &str, plan: &str) {
     .await
     .unwrap();
     insert_child(pool, "doc_bom_item", &format!("{fg_bom}-1"), &fg_bom, "BOM", "items", 1).await;
-    sqlx::query("UPDATE doc_bom_item SET item_code = 'RAW-A', qty = 10, rate = 100, source_warehouse = 'GUDANG-KHUSUS' WHERE parent = $1")
+    sqlx::query("UPDATE doc_bom_item SET item_code = 'RAW-A', qty = 10, rate = 100, source_warehouse = 'GUDANG-KHUSUS', include_item_in_manufacturing = TRUE WHERE parent = $1")
         .bind(&fg_bom)
         .execute(pool)
         .await
         .unwrap();
     insert_child(pool, "doc_bom_item", &format!("{fg_bom}-2"), &fg_bom, "BOM", "items", 2).await;
-    sqlx::query("UPDATE doc_bom_item SET item_code = 'SUB', qty = 5, rate = 100 WHERE parent = $1 AND idx = 2")
+    sqlx::query("UPDATE doc_bom_item SET item_code = 'SUB', qty = 5, rate = 100, include_item_in_manufacturing = TRUE WHERE parent = $1 AND idx = 2")
         .bind(&fg_bom)
         .execute(pool)
         .await
@@ -345,10 +345,77 @@ async fn production_plan_action_is_idempotent_and_reports_match_seed() {
         .unwrap();
     assert_eq!(via_ai["report"], "work_order_progress");
     assert_eq!(via_ai["total"], 1);
+
+    // The include flag is threaded all the way to Work Order items: exclude
+    // RAW-A from the BOM and create a Work Order from a second plan item.
+    let fg_bom = format!("BOM-FG-{plan}");
+    insert_child(
+        &pool,
+        "doc_production_plan_item",
+        &format!("{plan}-ITM-2"),
+        &plan,
+        "Production Plan",
+        "po_items",
+        2,
+    )
+    .await;
+    sqlx::query(
+        "UPDATE doc_production_plan_item SET item_code = 'FG', bom_no = $2, planned_qty = 20 \
+         WHERE name = $1",
+    )
+    .bind(format!("{plan}-ITM-2"))
+    .bind(&fg_bom)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE doc_bom_item SET include_item_in_manufacturing = FALSE \
+         WHERE parent = $1 AND item_code = 'RAW-A'",
+    )
+    .bind(&fg_bom)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let third = provider
+        .call_domain_action(
+            &principal,
+            "make_work_orders_from_production_plan",
+            json!({ "company": company, "source_name": plan }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(third["created"], 1);
+    let second_wo: String = sqlx::query_scalar(
+        "SELECT name FROM doc_work_order WHERE production_plan = $1 AND production_plan_item = $2",
+    )
+    .bind(&plan)
+    .bind(format!("{plan}-ITM-2"))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let included: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT item_code, include_item_in_manufacturing FROM doc_work_order_item \
+         WHERE parent = $1 ORDER BY item_code",
+    )
+    .bind(&second_wo)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        included,
+        vec![("RAW-A".to_owned(), false), ("RAW-B".to_owned(), true)],
+        "flag include harus tersimpan per baris Work Order"
+    );
 }
 
-#[tokio::test]
-async fn workstation_rate_is_persisted_when_routing_has_no_rate() {
+/// Seeds one BOM/production-plan fixture and returns
+/// `(persisted_wo_hour_rate, persisted_planned_cost, pure_engine_operation_cost)`.
+/// `routing_hour_rate = None` means the BOM operation left the rate unset.
+async fn run_rate_case(
+    routing_hour_rate: Option<i64>,
+    workstation_hour_rate: i64,
+    overhead: i64,
+) -> (Decimal, Decimal, Decimal) {
     use std::collections::BTreeMap;
 
     use countimo_manufacturing::{
@@ -367,11 +434,22 @@ async fn workstation_rate_is_persisted_when_routing_has_no_rate() {
     let workstation = format!("WS-FALLBACK-{suffix}");
     let principal = principal(&company, suffix);
 
-    sqlx::query("INSERT INTO doc_workstation (name, hour_rate, docstatus) VALUES ($1, 100, 0)")
+    sqlx::query("INSERT INTO doc_workstation (name, hour_rate, docstatus) VALUES ($1, $2, 0)")
         .bind(&workstation)
+        .bind(Decimal::from(workstation_hour_rate))
         .execute(&pool)
         .await
         .unwrap();
+    sqlx::query(
+        "INSERT INTO doc_workstation_cost (name, parent, parenttype, parentfield, idx, operating_cost) \
+         VALUES ($1, $2, 'Workstation', 'operating_cost', 1, $3)",
+    )
+    .bind(format!("{workstation}-COST-1"))
+    .bind(&workstation)
+    .bind(Decimal::from(overhead))
+    .execute(&pool)
+    .await
+    .unwrap();
     sqlx::query(
         "INSERT INTO doc_bom (name, company, item, quantity, is_active, docstatus) \
          VALUES ($1, $2, 'FG2', 1, TRUE, 1)",
@@ -382,7 +460,7 @@ async fn workstation_rate_is_persisted_when_routing_has_no_rate() {
     .await
     .unwrap();
     insert_child(&pool, "doc_bom_item", &format!("{bom_no}-1"), &bom_no, "BOM", "items", 1).await;
-    sqlx::query("UPDATE doc_bom_item SET item_code = 'RAW-X', qty = 1, rate = 10 WHERE parent = $1")
+    sqlx::query("UPDATE doc_bom_item SET item_code = 'RAW-X', qty = 1, rate = 10, include_item_in_manufacturing = TRUE WHERE parent = $1")
         .bind(&bom_no)
         .execute(&pool)
         .await
@@ -399,9 +477,10 @@ async fn workstation_rate_is_persisted_when_routing_has_no_rate() {
     .await;
     sqlx::query(
         "UPDATE doc_bom_operation SET operation = 'Assembly', workstation = $1, \
-         time_in_mins = 60, hour_rate = 0 WHERE parent = $2",
+         time_in_mins = 60, hour_rate = $2 WHERE parent = $3",
     )
     .bind(&workstation)
+    .bind(routing_hour_rate.map(Decimal::from))
     .bind(&bom_no)
     .execute(&pool)
     .await
@@ -458,8 +537,6 @@ async fn workstation_rate_is_persisted_when_routing_has_no_rate() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(hour_rate, Decimal::from(100));
-    assert_eq!(planned_cost, Decimal::from(100));
 
     // The persisted cost matches the pure engine HPP for the same fixture.
     let bom = Bom {
@@ -472,7 +549,7 @@ async fn workstation_rate_is_persisted_when_routing_has_no_rate() {
             operation: "Assembly".to_owned(),
             workstation: workstation.clone(),
             time_in_mins: Decimal::from(60),
-            hour_rate: None,
+            hour_rate: routing_hour_rate.map(|rate| Money::new(Decimal::from(rate))),
         }],
         process_loss_percentage: Decimal::ZERO,
         is_active: true,
@@ -482,8 +559,8 @@ async fn workstation_rate_is_persisted_when_routing_has_no_rate() {
         workstation.clone(),
         Workstation {
             name: workstation,
-            hourly_rate: Money::new(Decimal::from(100)),
-            overhead_rate: Money::new(Decimal::ZERO),
+            hourly_rate: Money::new(Decimal::from(workstation_hour_rate)),
+            overhead_rate: Money::new(Decimal::from(overhead)),
         },
     )]);
     let explosion = ManufacturingEngine
@@ -498,9 +575,46 @@ async fn workstation_rate_is_persisted_when_routing_has_no_rate() {
             None,
         )
         .unwrap();
-    assert_eq!(costing.operation_cost, Money::new(Decimal::from(100)));
-    assert_eq!(costing.hpp_per_unit, Money::new(Decimal::from(110)));
-    assert_eq!(planned_cost, costing.operation_cost.as_decimal());
+
+    // The report must mirror the engine's operation-cost rule (hourly + overhead).
+    let state = AppState::new(pool.clone(), registry());
+    let request = RunReportRequest {
+        company: company.clone(),
+        from_date: None,
+        to_date: None,
+    };
+    let report = manufacturing_cost(&state, &principal, &request).await.unwrap();
+    let row = report["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["work_order"] == json!(wo))
+        .expect("baris Work Order pada laporan");
+    assert_eq!(
+        dec(&row["operation_cost"]),
+        costing.operation_cost.as_decimal(),
+        "operation_cost laporan harus sama dengan engine"
+    );
+
+    (hour_rate, planned_cost, costing.operation_cost.as_decimal())
+}
+
+#[tokio::test]
+async fn workstation_rate_is_persisted_when_routing_has_no_rate() {
+    // Routing unset (NULL) -> workstation hourly 100 + overhead 25 = 125.
+    let (persisted, planned_cost, engine_cost) = run_rate_case(None, 100, 25).await;
+    assert_eq!(persisted, Decimal::from(125));
+    assert_eq!(planned_cost, Decimal::from(125));
+    assert_eq!(planned_cost, engine_cost, "laporan harus sama dengan engine");
+}
+
+#[tokio::test]
+async fn explicit_zero_operation_rate_does_not_fallback() {
+    // Routing explicitly 0 -> a legitimately free operation; no workstation fallback.
+    let (persisted, planned_cost, engine_cost) = run_rate_case(Some(0), 100, 25).await;
+    assert_eq!(persisted, Decimal::ZERO);
+    assert_eq!(planned_cost, Decimal::ZERO);
+    assert_eq!(planned_cost, engine_cost, "laporan harus sama dengan engine");
 }
 
 fn work_order_payload(

@@ -232,6 +232,53 @@ async fn load_payments(
     Ok(payments)
 }
 
+/// Resolves the account credited for POS change.
+///
+/// An explicit `account_for_change_amount` always wins. Without it, mixed-mode
+/// payments (more than one tender row) are rejected instead of silently
+/// crediting the first tender, and a single cash tender falls back to its own
+/// account.
+async fn resolve_change_account(
+    conn: &mut PgConnection,
+    explicit: Option<&str>,
+    payments: &[PosPayment],
+    change_amount: Decimal,
+) -> Result<Option<String>, ServerError> {
+    if change_amount <= Decimal::ZERO {
+        return Ok(None);
+    }
+    if let Some(account) = explicit.map(str::trim).filter(|account| !account.is_empty()) {
+        return Ok(Some(account.to_owned()));
+    }
+    if payments.len() > 1 {
+        return Err(ServerError::Validation(
+            "akun kembalian (account_for_change_amount) wajib diisi untuk pembayaran multi-metode"
+                .to_owned(),
+        ));
+    }
+    let Some(payment) = payments.first() else {
+        return Err(ServerError::Validation(
+            "akun kembalian tidak ditemukan: tidak ada pembayaran".to_owned(),
+        ));
+    };
+    let is_cash: Option<bool> =
+        sqlx::query_scalar("SELECT (type = 'Cash') FROM doc_mode_of_payment WHERE name = $1")
+            .bind(&payment.mode_of_payment)
+            .fetch_optional(&mut *conn)
+            .await?;
+    if is_cash.unwrap_or(false)
+        || payment.mode_of_payment.eq_ignore_ascii_case("cash")
+        || payment.mode_of_payment.eq_ignore_ascii_case("tunai")
+    {
+        Ok(Some(payment.account.clone()))
+    } else {
+        Err(ServerError::Validation(format!(
+            "akun kembalian (account_for_change_amount) wajib diisi: pembayaran '{}' bukan tunai",
+            payment.mode_of_payment
+        )))
+    }
+}
+
 async fn load_taxes(
     conn: &mut PgConnection,
     name: &str,
@@ -414,6 +461,13 @@ pub async fn submit_pos_invoice(
         )));
     }
     let change_amount = paid_amount - header.grand_total;
+    let change_account = resolve_change_account(
+        tx.tx_mut(),
+        header.change_account.as_deref(),
+        &payments,
+        change_amount,
+    )
+    .await?;
 
     let mut ctx = load_stock_context(tx.tx_mut(), &header.company).await?;
     ctx.posting_time = chrono::NaiveTime::from_hms_opt(0, 0, 0).unwrap();
@@ -439,10 +493,7 @@ pub async fn submit_pos_invoice(
             })
             .collect(),
         change_amount_trx: change_amount,
-        change_account: header
-            .change_account
-            .clone()
-            .or_else(|| payments.first().map(|payment| payment.account.clone())),
+        change_account,
         update_stock: header.update_stock,
         global_discount_trx: header.discount_amount,
         discount_account: None,

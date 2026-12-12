@@ -27,6 +27,7 @@ fn explode(
     bom_no: &str,
     scale: Decimal,
     depth: usize,
+    included: bool,
     visiting: &mut Vec<String>,
     boms: &BTreeMap<String, Bom>,
     bom_by_item: &BTreeMap<&str, &str>,
@@ -74,6 +75,7 @@ fn explode(
 
         let child_bom_no = bom_by_item.get(line.item_code.as_str()).copied();
         let child = child_bom_no.and_then(|name| boms.get(name));
+        let line_included = included && line.include_item_in_manufacturing;
         if !line.is_scrap_item && child.is_some_and(|child| child.is_active) {
             let child_bom = child.expect("checked above");
             let child_name = child_bom_no.expect("checked above");
@@ -88,6 +90,7 @@ fn explode(
                 child_name,
                 checked_div(qty, child_qty, "skala sub-assembly")?,
                 depth + 1,
+                line_included,
                 visiting,
                 boms,
                 bom_by_item,
@@ -104,6 +107,7 @@ fn explode(
                 is_scrap_item: line.is_scrap_item,
                 secondary_item_type: line.secondary_item_type,
                 source_warehouse: line.source_warehouse.clone(),
+                include_item_in_manufacturing: line_included,
             });
         }
     }
@@ -141,6 +145,7 @@ pub fn validate_and_explode_bom_impl(
         root_bom,
         scale,
         0,
+        true,
         &mut visiting,
         boms,
         &bom_by_item,
@@ -171,6 +176,9 @@ pub fn compute_manufacture_costing_impl(
     let mut raw_material_cost = Decimal::ZERO;
     let mut scrap_value = Decimal::ZERO;
     for line in &explosion.lines {
+        if !line.include_item_in_manufacturing {
+            continue;
+        }
         let value = checked_mul(
             line.qty.as_decimal(),
             line.rate.as_decimal(),

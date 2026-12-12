@@ -20,6 +20,8 @@ pub struct BomLine {
     pub is_scrap_item: bool,
     pub secondary_item_type: Option<SecondaryItemType>,
     pub source_warehouse: Option<String>,
+    /// When false the component is excluded from material transfer and HPP.
+    pub include_item_in_manufacturing: bool,
 }
 
 /// One routing operation: a workstation and its standard processing time.
@@ -96,6 +98,8 @@ pub struct ExplodedLine {
     pub secondary_item_type: Option<SecondaryItemType>,
     /// Source warehouse declared on the BOM line, if any.
     pub source_warehouse: Option<String>,
+    /// Effective inclusion flag (false when this line or any parent excluded it).
+    pub include_item_in_manufacturing: bool,
 }
 
 /// Result of recursive BOM explosion with cycle detection.
@@ -220,6 +224,7 @@ impl BomLine {
             is_scrap_item: false,
             secondary_item_type: None,
             source_warehouse: None,
+            include_item_in_manufacturing: true,
         }
     }
 }

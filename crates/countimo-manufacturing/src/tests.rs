@@ -148,6 +148,7 @@ fn sample_boms() -> BTreeMap<String, Bom> {
         is_scrap_item: true,
         secondary_item_type: Some(SecondaryItemType::Scrap),
         source_warehouse: None,
+        include_item_in_manufacturing: true,
     };
     root.lines.push(scrap);
 
@@ -224,6 +225,62 @@ fn multi_level_bom_explodes_into_leaf_materials() {
     assert_eq!(raw_a.level, 0);
     assert_eq!(raw_b.qty, Quantity::new(Decimal::from(10)));
     assert_eq!(raw_b.level, 1);
+}
+
+#[test]
+fn excluded_bom_item_is_not_costed_or_transferred() {
+    let mut boms = sample_boms();
+    // RAW-A is the first root line; exclude it from manufacturing.
+    boms.get_mut("BOM-FG").unwrap().lines[0].include_item_in_manufacturing = false;
+
+    let engine = ManufacturingEngine;
+    let explosion = engine
+        .validate_and_explode_bom("BOM-FG", &boms, Decimal::from(10))
+        .unwrap();
+    let raw_a = explosion
+        .lines
+        .iter()
+        .find(|line| line.item_code == "RAW-A")
+        .unwrap();
+    let raw_b = explosion
+        .lines
+        .iter()
+        .find(|line| line.item_code == "RAW-B")
+        .unwrap();
+    assert!(!raw_a.include_item_in_manufacturing);
+    assert!(raw_b.include_item_in_manufacturing);
+
+    // HPP only counts the included component: RAW-B 10 x 50 = 500.
+    let cost = engine
+        .compute_manufacture_costing(
+            &explosion,
+            &boms["BOM-FG"].operations,
+            &workstations(),
+            Decimal::ZERO,
+            None,
+        )
+        .unwrap();
+    assert_eq!(cost.raw_material_cost, Money::new(Decimal::from(500)));
+
+    // The material transfer never moves the excluded item into WIP.
+    let ctx = seeded_ctx();
+    let plan = engine
+        .plan_work_order(&work_order(10), &boms, &ctx)
+        .unwrap();
+    let transfer = &plan.stock_plans[0];
+    assert!(
+        transfer
+            .stock_ledger_entries
+            .iter()
+            .all(|entry| entry.item_code != "RAW-A"),
+        "RAW-A yang dikecualikan tidak boleh ditransfer"
+    );
+    assert!(
+        transfer
+            .stock_ledger_entries
+            .iter()
+            .any(|entry| entry.item_code == "RAW-B")
+    );
 }
 
 #[test]
@@ -472,6 +529,7 @@ proptest! {
                     is_scrap_item: true,
                     secondary_item_type: Some(SecondaryItemType::Scrap),
                     source_warehouse: None,
+                    include_item_in_manufacturing: true,
                 },
             ],
             operations: vec![BomOperation {

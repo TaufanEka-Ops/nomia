@@ -55,18 +55,40 @@ fn actual_times(job_cards: &[JobCard], work_order: &str) -> BTreeMap<String, Dec
 }
 
 /// Actual operation rates from completed Job Cards, keyed by operation name.
-fn actual_rates(job_cards: &[JobCard], work_order: &str) -> BTreeMap<String, Money> {
-    let mut rates = BTreeMap::new();
+///
+/// Multiple Job Cards for the same operation must agree on the rate: a
+/// first-wins map would silently hide a data-entry conflict, so different
+/// non-equal rates are rejected deterministically.
+fn actual_rates(
+    job_cards: &[JobCard],
+    work_order: &str,
+) -> Result<BTreeMap<String, Money>, ManufacturingError> {
+    let mut rates: BTreeMap<String, Money> = BTreeMap::new();
     for card in job_cards.iter().filter(|card| {
         card.work_order == work_order
             && card.qty_passed.as_decimal() > Decimal::ZERO
             && card.hour_rate.is_some()
     }) {
-        if let Some(rate) = card.hour_rate {
-            rates.entry(card.operation.clone()).or_insert(rate);
+        let Some(rate) = card.hour_rate else {
+            continue;
+        };
+        match rates.get(&card.operation) {
+            Some(existing) if *existing != rate => {
+                return Err(ManufacturingError::InvalidJobCardInput(format!(
+                    "Job Card '{}' memakai tarif {} untuk operasi '{}', berbeda dari tarif {} pada Job Card lain",
+                    card.name,
+                    rate.as_decimal(),
+                    card.operation,
+                    existing.as_decimal()
+                )));
+            }
+            Some(_) => {}
+            None => {
+                rates.insert(card.operation.clone(), rate);
+            }
         }
     }
-    rates
+    Ok(rates)
 }
 
 /// Computes the cost contribution and rejects a Job Card whose quantities exceed the Work Order.
@@ -205,7 +227,7 @@ pub fn plan_work_order_impl(
     let explosion =
         validate_and_explode_bom_impl(&work_order.bom_no, boms, work_order.qty.as_decimal())?;
     let times = actual_times(&ctx.job_cards, &work_order.name);
-    let rates = actual_rates(&ctx.job_cards, &work_order.name);
+    let rates = actual_rates(&ctx.job_cards, &work_order.name)?;
     // Job Card actual rates override the routing rate for their operation.
     let mut operations = bom.operations.clone();
     for operation in &mut operations {
@@ -223,7 +245,11 @@ pub fn plan_work_order_impl(
 
     let mut transfer_lines = Vec::new();
     let mut manufacture_lines = Vec::new();
-    for line in explosion.lines.iter().filter(|line| !line.is_scrap_item) {
+    for line in explosion
+        .lines
+        .iter()
+        .filter(|line| !line.is_scrap_item && line.include_item_in_manufacturing)
+    {
         transfer_lines.push(movement_line(
             &line.item_code,
             line.qty.as_decimal(),
@@ -243,7 +269,11 @@ pub fn plan_work_order_impl(
             line.secondary_item_type,
         ));
     }
-    for line in explosion.lines.iter().filter(|line| line.is_scrap_item) {
+    for line in explosion
+        .lines
+        .iter()
+        .filter(|line| line.is_scrap_item && line.include_item_in_manufacturing)
+    {
         manufacture_lines.push(movement_line(
             &line.item_code,
             line.qty.as_decimal(),
@@ -300,4 +330,51 @@ pub fn plan_work_order_impl(
         ledger_plans,
         final_stock_state,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::JobCard;
+    use countimo_types::Quantity;
+
+    fn card(name: &str, operation: &str, rate: Option<i64>) -> JobCard {
+        JobCard {
+            name: name.to_owned(),
+            work_order: "WO-1".to_owned(),
+            operation: operation.to_owned(),
+            workstation: "WS-1".to_owned(),
+            operator: None,
+            start_time: None,
+            end_time: None,
+            qty_passed: Quantity::new(Decimal::ONE),
+            qty_rejected: Quantity::new(Decimal::ZERO),
+            time_in_mins: Decimal::from(60),
+            hour_rate: rate.map(|value| Money::new(Decimal::from(value))),
+        }
+    }
+
+    #[test]
+    fn conflicting_actual_rates_for_same_operation_are_rejected() {
+        let cards = vec![
+            card("JC-1", "Assembly", Some(120)),
+            card("JC-2", "Assembly", Some(150)),
+        ];
+        let err = actual_rates(&cards, "WO-1").unwrap_err();
+        let message = err.to_string();
+        assert!(message.contains("Assembly"), "pesan harus menyebut operasi: {message}");
+        assert!(message.contains("120") && message.contains("150"), "pesan harus memuat kedua tarif: {message}");
+    }
+
+    #[test]
+    fn equal_actual_rates_for_same_operation_are_accepted() {
+        let cards = vec![
+            card("JC-1", "Assembly", Some(120)),
+            card("JC-2", "Assembly", Some(120)),
+            card("JC-3", "Packing", Some(80)),
+        ];
+        let rates = actual_rates(&cards, "WO-1").unwrap();
+        assert_eq!(rates.get("Assembly"), Some(&Money::new(Decimal::from(120))));
+        assert_eq!(rates.get("Packing"), Some(&Money::new(Decimal::from(80))));
+    }
 }

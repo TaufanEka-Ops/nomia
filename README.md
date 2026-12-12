@@ -6,7 +6,9 @@
 
 ---
 
-## Arsitektur Monorepo (Status: Fase 2 Gap Closure Passed — `v0.3.1-phase-2-closure`)
+## Arsitektur Monorepo (Status: Fase 2 Gap-Closure Increment — `v0.3.1-phase-2-gap-closure`)
+
+> **Cakupan Fase 2 (jujur):** dari 61 Submittable Fase 2, **4/61** terbukti menempuh lifecycle generik create → submit → cancel (`delivery_note`, `purchase_receipt`, `stock_entry`, `stock_reconciliation`). DocType lain dicakup lewat rute khusus (POS, mapper O2C/P2P, voucher stok) bila disebut; **57 sisanya adalah backlog yang dilacak untuk Fase 3**. Label rilis ini adalah *increment penutupan gap*, bukan pernyataan bahwa seluruh Fase 2 selesai operasional.
 
 ```text
 countimo/

@@ -765,6 +765,100 @@ async fn serial_can_be_re_received_after_net_zero() {
 }
 
 #[tokio::test]
+async fn incoming_serial_must_be_unique_across_warehouses() {
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company = format!("PT Serial Cross {suffix}");
+    let item = format!("SERIAL-CROSS-ITEM-{suffix}");
+    let warehouse_a = format!("SERIAL-CROSS-A-{suffix}");
+    let warehouse_b = format!("SERIAL-CROSS-B-{suffix}");
+    let principal = principal(&company, suffix);
+    let state = state(&pool);
+    seed_company_and_accounts(&pool, &company, &suffix.to_string()).await;
+
+    let first = format!("SE-CROSS-1-{suffix}");
+    insert_stock_entry(
+        &pool,
+        &company,
+        &first,
+        "Material Receipt",
+        &item,
+        1,
+        None,
+        Some(&warehouse_a),
+        Some("SN-CROSS"),
+        None,
+    )
+    .await;
+    submit_stored_document(&state, &principal, "stock_entry", &first)
+        .await
+        .unwrap();
+
+    // The same serial is already held in warehouse A; receiving it into B must fail.
+    let cross = format!("SE-CROSS-2-{suffix}");
+    insert_stock_entry(
+        &pool,
+        &company,
+        &cross,
+        "Material Receipt",
+        &item,
+        1,
+        None,
+        Some(&warehouse_b),
+        Some("SN-CROSS"),
+        None,
+    )
+    .await;
+    let err = submit_stored_document(&state, &principal, "stock_entry", &cross)
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("serial"),
+        "unexpected error: {err}"
+    );
+
+    // Deliver the serial from A so the company-wide net quantity is zero.
+    let delivery = format!("DN-CROSS-{suffix}");
+    insert_delivery_note_header(&pool, &company, &delivery, &warehouse_a).await;
+    insert_delivery_note_line(
+        &pool,
+        &delivery,
+        1,
+        &item,
+        1,
+        &warehouse_a,
+        Some("SN-CROSS"),
+        None,
+    )
+    .await;
+    submit_stored_document(&state, &principal, "delivery_note", &delivery)
+        .await
+        .unwrap();
+
+    // With net zero the serial may be received into a different warehouse.
+    let after = format!("SE-CROSS-3-{suffix}");
+    insert_stock_entry(
+        &pool,
+        &company,
+        &after,
+        "Material Receipt",
+        &item,
+        1,
+        None,
+        Some(&warehouse_b),
+        Some("SN-CROSS"),
+        None,
+    )
+    .await;
+    submit_stored_document(&state, &principal, "stock_entry", &after)
+        .await
+        .expect("serial dengan net qty 0 harus bisa diterima di gudang lain");
+}
+
+#[tokio::test]
 async fn outgoing_serial_requirement_is_aggregated_across_lines() {
     let pool = setup_pool().await;
     let suffix = std::time::SystemTime::now()
@@ -936,6 +1030,47 @@ async fn stock_reconciliation_submits_through_lifecycle() {
     .unwrap();
     assert_eq!(balanced.0, balanced.1);
     assert_eq!(balanced.0, Decimal::from(200));
+
+    // A traced (serial) reconciliation line is explicitly unsupported and must
+    // be rejected before any posting, leaving the document in draft.
+    let traced = format!("RECO-TRACED-{suffix}");
+    sqlx::query(
+        "INSERT INTO doc_stock_reconciliation \
+            (name, company, posting_date, docstatus, purpose) \
+         VALUES ($1, $2, '2026-04-03'::date, 0, 'Stock Reconciliation')",
+    )
+    .bind(&traced)
+    .bind(&company)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO doc_stock_reconciliation_item \
+            (name, parent, parenttype, parentfield, idx, item_code, qty, valuation_rate, \
+             warehouse, serial_no) \
+         VALUES ($1, $2, 'Stock Reconciliation', 'items', 1, $3, 8, 100, $4, 'SN-OPNAME')",
+    )
+    .bind(format!("{traced}-ITM-1"))
+    .bind(&traced)
+    .bind(&item)
+    .bind(&warehouse)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let err = submit_stored_document(&state, &principal, "stock_reconciliation", &traced)
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("serial/batch"),
+        "unexpected error: {err}"
+    );
+    let traced_status: i16 =
+        sqlx::query_scalar("SELECT docstatus FROM doc_stock_reconciliation WHERE name = $1")
+            .bind(&traced)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(traced_status, 0, "baris terlacak tidak boleh diposting");
 }
 
 #[tokio::test]

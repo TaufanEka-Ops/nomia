@@ -4,7 +4,7 @@ Seluruh perubahan dicatat secara kronologis sesuai gerbang validasi (*Phase Gate
 
 ---
 
-## `[v0.3.1-phase-2-closure]` — 2026-12-12 (Bukti Cakupan & Dokumentasi Submittable Fase 2)
+## `[v0.3.1-phase-2-gap-closure]` — 2026-12-12 (Bukti Cakupan & Dokumentasi Submittable Fase 2)
 
 ### Ditambahkan
 - **Tes smoke Submittable Fase 2** [`crates/countimo-server/tests/m2_submittable_smoke_pg16.rs`](./crates/countimo-server/tests/m2_submittable_smoke_pg16.rs): menurunkan 61 DocType `submittable` modul Fase 2 langsung dari `specs/doctypes/*.json` (Accounts 27, Buying 4, ERPNext Indonesia Localisation 2, Manufacturing 8, Selling 4, Setup 1, Stock 15), lalu untuk tiap DocType mencoba draf create → submit → cancel lewat router HTTP nyata dan mengklasifikasikan hasilnya secara jujur (`ok`, `needs_payload`, `needs_seed`, `unsupported`). Tes menolak 5xx/panic tak terduga dan mewajibkan core set `delivery_note`, `purchase_receipt`, `stock_entry`, `stock_reconciliation` benar-benar menyelesaikan create → submit → cancel.
@@ -12,13 +12,25 @@ Seluruh perubahan dicatat secara kronologis sesuai gerbang validasi (*Phase Gate
 
 ### Hasil cakupan (bukti otomatis, bukan klaim)
 - Total 61 | `ok` 4 | `needs_payload` 45 | `needs_seed` 0 | `unsupported` 12.
+- **Cakupan lifecycle generik: 4/61** (`delivery_note`, `purchase_receipt`, `stock_entry`, `stock_reconciliation`) benar-benar menempuh create → submit → cancel. DocType lain dicakup lewat rute khusus (POS, mapper O2C/P2P, voucher stok) bila disebut di dokumentasinya; **57 sisanya adalah backlog yang dilacak untuk Fase 3**.
 - 12 DocType `unsupported` berhasil dibuat sebagai draf tetapi endpoint submit generik belum punya engine selain voucher stok; 45 DocType berhenti di validasi field wajib sehingga butuh payload domain khusus.
+
+### Diperbaiki
+- **Mapper O2C/P2P**: dokumen sumber berdiskon (header `discount_amount`/`additional_discount_percentage` atau diskon baris) kini ditolak eksplisit dengan `Validation` "mapper belum mendukung dokumen sumber berdiskon" alih-alih menghasilkan net total menggelembung dan basis pajak basi. Ini batasan yang didokumentasikan sampai ada engine pajak/total yang dapat dipakai ulang.
+- **Mapper O2C/P2P**: izin `Read` pada DocType sumber kini diperiksa sebelum header dimuat (sebelumnya hanya `Write` target).
+- **Rekonsiliasi stok**: baris ber-serial/batch ditolak dengan `Validation` yang jelas (belum didukung); baris tanpa trace tetap diposting.
+- **Serial masuk**: keunikan kini company/item/serial lintas gudang (bukan per gudang); ketersediaan serial keluar tetap per gudang.
+- **POS**: kembalian multi-metode wajib `account_for_change_amount`; mode tunai memakai akun pembayaran tunai, bukan sekadar pembayaran pertama.
+- **Manufaktur**: beberapa Job Card dengan tarif aktual berbeda untuk operasi yang sama kini ditolak deterministik (bukan first-wins).
+- **BOM Operation `hour_rate`**: `NULL` = fallback tarif workstation, `0` eksplisit = operasi gratis (migrasi `0042_bom_operation_rate_presence.sql`).
+- **Laporan manufaktur**: biaya operasi memakai aturan engine (hourly + overhead workstation), bukan `hour_rate` workstation saja.
+- **`include_item_in_manufacturing`**: diteruskan dari BOM → ekspansi → baris Work Order → posting → laporan; item yang dikecualikan tidak ditransfer/dibiayakan.
 
 ### Verifikasi
 - `cargo run --offline -p countimo-codegen -- --specs-dir specs --out-root . check`: `826/826 DocType up-to-date, 0 drift, 0 errors`.
 - `cargo clippy --workspace --all-targets --offline -- -D warnings`: `0` warning/error.
 - `cargo deny --offline --target x86_64-unknown-linux-gnu check licenses`: `licenses ok` (3 peringatan *allowance* tak terpakai, non-blocking).
-- `DATABASE_URL=postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev COUNTIMO_PG_DUMP_BIN=/nonexistent/pg_dump COUNTIMO_PG_RESTORE_BIN=/nonexistent/pg_restore cargo test --offline --workspace`: `173 passed, 0 failed` (backend `pg_dump`/`pg_restore` container dipaksa karena klien host 17.x tidak kompatibel dengan PG16).
+- `DATABASE_URL=postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev COUNTIMO_PG_DUMP_BIN=/nonexistent/pg_dump COUNTIMO_PG_RESTORE_BIN=/nonexistent/pg_restore cargo test --offline --workspace`: `182 passed, 0 failed` (backend `pg_dump`/`pg_restore` container dipaksa karena klien host 17.x tidak kompatibel dengan PG16).
 - `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline`: `2 passed, 0 failed`.
 - `npm --prefix apps/desktop run typecheck && npm --prefix apps/desktop run test && npm --prefix apps/desktop run build`: exit `0` (7 berkas / 37 tes lulus, `vite build` sukses).
 

@@ -1119,6 +1119,29 @@ async fn mapper_rejects_unknown_action_cross_company_and_missing_write_permissio
         "tanpa izin write target harus 403, dapat: {denied:?}"
     );
 
+    // Role "Stock Manager" can write Delivery Note but cannot read Sales Order:
+    // the source Read check must reject before loading the source header.
+    let no_source_read = principal(
+        &company,
+        suffix,
+        UserTier::Tier1AdminOps,
+        &["Stock Manager"],
+    );
+    let denied_source = map_document(
+        &state,
+        &no_source_read,
+        "make_delivery_note_from_sales_order",
+        &MapperRequest {
+            company: company.clone(),
+            source_name: source.clone(),
+        },
+    )
+    .await;
+    assert!(
+        matches!(denied_source, Err(ServerError::Forbidden(_))),
+        "tanpa izin read sumber harus 403, dapat: {denied_source:?}"
+    );
+
     // Sanity: the same source is readable so the 403 came from policy, not lookup.
     let header = fetch_target_header(
         &pool,
@@ -1130,4 +1153,124 @@ async fn mapper_rejects_unknown_action_cross_company_and_missing_write_permissio
     )
     .await;
     assert_eq!(header.party.as_deref(), Some("Pelanggan A"));
+}
+
+#[tokio::test]
+async fn discounted_source_is_rejected_while_clean_source_still_maps() {
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company = format!("PT Mapper Discount {suffix}");
+    let principal = principal(
+        &company,
+        suffix,
+        UserTier::Tier0AdminServer,
+        &["System Manager"],
+    );
+    let state = countimo_server::AppState::new(pool.clone(), registry());
+
+    async fn seed_quotation(pool: &PgPool, name: &str, item_row: &str, company: &str) {
+        insert_source(
+            pool,
+            "doc_quotation",
+            "party_name",
+            name,
+            company,
+            "Pelanggan A",
+            &[("transaction_date", NaiveDate::from_ymd_opt(2026, 1, 5).unwrap())],
+            None,
+            None,
+        )
+        .await;
+        insert_source_item(
+            pool,
+            "doc_quotation_item",
+            "Quotation",
+            item_row,
+            name,
+            "ITEM-Q",
+            2,
+            Some(1500),
+        )
+        .await;
+    }
+
+    // 1. Clean source keeps mapping.
+    let clean = format!("QUO-CLEAN-{suffix}");
+    seed_quotation(&pool, &clean, &format!("QOI-CLEAN-{suffix}"), &company).await;
+    let mapped = run_action(
+        &state,
+        &principal,
+        "make_sales_order_from_quotation",
+        &company,
+        &clean,
+    )
+    .await;
+    assert!(mapped["target_name"].is_string());
+
+    // 2. Header discount is rejected.
+    let header_discount = format!("QUO-HDISC-{suffix}");
+    seed_quotation(
+        &pool,
+        &header_discount,
+        &format!("QOI-HDISC-{suffix}"),
+        &company,
+    )
+    .await;
+    sqlx::query("UPDATE doc_quotation SET discount_amount = 50 WHERE name = $1")
+        .bind(&header_discount)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let err = map_document(
+        &state,
+        &principal,
+        "make_sales_order_from_quotation",
+        &MapperRequest {
+            company: company.clone(),
+            source_name: header_discount,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(err, countimo_server::ServerError::Validation(_)),
+        "unexpected error: {err}"
+    );
+    assert!(
+        err.to_string().contains("berdiskon"),
+        "pesan diskon header harus jelas: {err}"
+    );
+
+    // 3. Item-level discount is rejected too.
+    let line_discount = format!("QUO-LDISC-{suffix}");
+    seed_quotation(
+        &pool,
+        &line_discount,
+        &format!("QOI-LDISC-{suffix}"),
+        &company,
+    )
+    .await;
+    sqlx::query("UPDATE doc_quotation_item SET discount_percentage = 10 WHERE parent = $1")
+        .bind(&line_discount)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let err = map_document(
+        &state,
+        &principal,
+        "make_sales_order_from_quotation",
+        &MapperRequest {
+            company: company.clone(),
+            source_name: line_discount,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("berdiskon"),
+        "pesan diskon baris harus jelas: {err}"
+    );
 }

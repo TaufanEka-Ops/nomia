@@ -344,9 +344,13 @@ pub async fn manufacturing_cost(
     let rows = sqlx::query(
         "SELECT wo.name, wo.production_item, wo.qty, wo.produced_qty, \
                 COALESCE((SELECT SUM(i.required_qty * i.rate) FROM doc_work_order_item i \
-                          WHERE i.parent = wo.name), 0) AS material_cost, \
-                COALESCE((SELECT SUM((CASE WHEN o.hour_rate <> 0 THEN o.hour_rate \
-                                           ELSE COALESCE(w.hour_rate, 0) END) \
+                          WHERE i.parent = wo.name \
+                            AND i.include_item_in_manufacturing), 0) AS material_cost, \
+                COALESCE((SELECT SUM((CASE WHEN o.hour_rate IS NOT NULL THEN o.hour_rate \
+                                           ELSE COALESCE(w.hour_rate, 0) \
+                                                + COALESCE((SELECT SUM(c.operating_cost) \
+                                                            FROM doc_workstation_cost c \
+                                                            WHERE c.parent = w.name), 0) END) \
                                   * o.time_in_mins / 60) \
                           FROM doc_work_order_operation o \
                           LEFT JOIN doc_workstation w ON w.name = o.workstation \
@@ -424,7 +428,10 @@ pub async fn work_order_progress(
                 COALESCE(SUM(jc.total_time_in_mins), 0) AS total_time_in_mins, \
                 COALESCE(SUM(jc.total_time_in_mins / 60 \
                     * CASE WHEN jc.hour_rate <> 0 THEN jc.hour_rate \
-                           ELSE COALESCE(w.hour_rate, 0) END), 0) AS operation_cost \
+                           ELSE COALESCE(w.hour_rate, 0) \
+                                + COALESCE((SELECT SUM(c.operating_cost) \
+                                            FROM doc_workstation_cost c \
+                                            WHERE c.parent = w.name), 0) END), 0) AS operation_cost \
          FROM doc_work_order wo \
          LEFT JOIN doc_job_card jc ON jc.work_order = wo.name AND jc.docstatus < 2 \
          LEFT JOIN doc_workstation w ON w.name = jc.workstation \

@@ -107,6 +107,20 @@ pub fn map_stock_payload(
     if slug == "stock_reconciliation" {
         let mut lines = Vec::with_capacity(payload.items.len());
         for item in &payload.items {
+            let has_trace = [
+                item.serial_no.as_deref(),
+                item.batch_no.as_deref(),
+                item.serial_and_batch_bundle.as_deref(),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|value| !value.trim().is_empty());
+            if has_trace {
+                return Err(ServerError::Validation(format!(
+                    "rekonsiliasi stok belum mendukung item ber-serial/batch '{}'",
+                    item.item_code
+                )));
+            }
             let warehouse = item
                 .warehouse
                 .clone()
@@ -968,20 +982,22 @@ pub(crate) async fn ensure_serials_available(
                 // The engine rejects the missing destination warehouse separately.
                 continue;
             };
+            // Uniqueness is company/item/serial-wide: a serial held in any
+            // warehouse cannot be received again. (Outgoing availability stays
+            // per-warehouse below.)
             let held: Decimal = sqlx::query_scalar(
                 "SELECT COALESCE(SUM(actual_qty), 0) FROM doc_stock_ledger_entry \
-                 WHERE company = $1 AND item_code = $2 AND warehouse = $3 AND serial_no = $4 \
+                 WHERE company = $1 AND item_code = $2 AND serial_no = $3 \
                    AND is_cancelled = FALSE",
             )
             .bind(company)
             .bind(&line.item_code)
-            .bind(warehouse)
             .bind(serial)
             .fetch_one(&mut *conn)
             .await?;
             if !held.is_zero() {
                 return Err(ServerError::Validation(format!(
-                    "serial '{serial}' masih memiliki stok aktif di gudang {warehouse}"
+                    "serial '{serial}' masih memiliki stok aktif di perusahaan ini (termasuk gudang {warehouse})"
                 )));
             }
         }

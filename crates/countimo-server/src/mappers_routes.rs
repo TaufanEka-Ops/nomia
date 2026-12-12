@@ -663,6 +663,7 @@ pub async fn map_document(
             body.company
         )));
     }
+    ensure_policy(state, principal, spec.source_slug, PermissionAction::Read).await?;
     ensure_policy(state, principal, spec.target_slug, PermissionAction::Write).await?;
 
     let new_name = format!(
@@ -673,6 +674,7 @@ pub async fn map_document(
     );
 
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    ensure_no_discounts(&mut tx, spec, &body.source_name).await?;
     let header = read_source_header(&mut tx, spec, body).await?;
     insert_target_header(&mut tx, spec, &new_name, &body.company, &header).await?;
     let items = copy_target_items(
@@ -858,7 +860,7 @@ pub async fn make_work_orders_from_production_plan(
                 "INSERT INTO doc_work_order_item \
                     (name, parent, parenttype, parentfield, idx, item_code, required_qty, rate, \
                      amount, source_warehouse, include_item_in_manufacturing) \
-                 VALUES ($1, $2, 'Work Order', 'required_items', $3, $4, $5, $6, $7, $8, TRUE)",
+                 VALUES ($1, $2, 'Work Order', 'required_items', $3, $4, $5, $6, $7, $8, $9)",
             )
             .bind(format!("{name}-REQ-{}", line_index + 1))
             .bind(&name)
@@ -868,6 +870,7 @@ pub async fn make_work_orders_from_production_plan(
             .bind(line.rate.as_decimal())
             .bind(amount)
             .bind(source_warehouse)
+            .bind(line.include_item_in_manufacturing)
             .execute(&mut **tx.tx_mut())
             .await?;
         }
@@ -965,8 +968,8 @@ async fn load_bom_graph(
         let item_code = item_code.unwrap_or_default();
 
         let line_rows = sqlx::query(
-            "SELECT item_code, qty, rate, source_warehouse FROM doc_bom_item \
-             WHERE parent = $1 ORDER BY idx, name",
+            "SELECT item_code, qty, rate, source_warehouse, include_item_in_manufacturing \
+             FROM doc_bom_item WHERE parent = $1 ORDER BY idx, name",
         )
         .bind(&bom_no)
         .fetch_all(&mut **tx.tx_mut())
@@ -983,6 +986,9 @@ async fn load_bom_graph(
                 is_scrap_item: false,
                 secondary_item_type: None,
                 source_warehouse: row.try_get("source_warehouse")?,
+                include_item_in_manufacturing: row
+                    .try_get::<Option<bool>, _>("include_item_in_manufacturing")?
+                    .unwrap_or(false),
             });
             if !item.trim().is_empty() {
                 let child: Option<String> = sqlx::query_scalar(
@@ -1010,7 +1016,9 @@ async fn load_bom_graph(
         let operations = operation_rows
             .iter()
             .map(|row| {
-                let hour_rate: Decimal = row.try_get("hour_rate").unwrap_or_default();
+                // NULL means unset (fall back to workstation); an explicit 0 is a
+                // legitimately free operation and must not fall back.
+                let hour_rate: Option<Decimal> = row.try_get("hour_rate")?;
                 Ok(BomOperation {
                     detail_no: None,
                     operation: row.try_get::<Option<String>, _>("operation")?.unwrap_or_default(),
@@ -1018,7 +1026,7 @@ async fn load_bom_graph(
                         .try_get::<Option<String>, _>("workstation")?
                         .unwrap_or_default(),
                     time_in_mins: row.try_get("time_in_mins")?,
-                    hour_rate: (hour_rate != Decimal::ZERO).then(|| Money::new(hour_rate)),
+                    hour_rate: hour_rate.map(Money::new),
                 })
             })
             .collect::<Result<Vec<_>, ServerError>>()?;
@@ -1044,6 +1052,52 @@ struct SourceHeader {
     set_warehouse: Option<String>,
     posting_date: NaiveDate,
     extras: Vec<Option<String>>,
+}
+
+fn discount_error() -> ServerError {
+    ServerError::Validation("mapper belum mendukung dokumen sumber berdiskon".to_owned())
+}
+
+/// Rejects a source document that carries a header or line discount.
+///
+/// The mapper copies item `qty * rate` as gross amount and copies tax rows
+/// verbatim, so a discounted source would produce an inflated net total and a
+/// stale tax basis. There is no reusable tax/totals engine yet, so the honest
+/// behavior is an explicit rejection instead of a silently wrong draft.
+async fn ensure_no_discounts(
+    tx: &mut AuthorizedTx<'_>,
+    spec: &MapperSpec,
+    source_name: &str,
+) -> Result<(), ServerError> {
+    for (table, key) in [(spec.source_table, "name"), (spec.source_child, "parent")] {
+        let columns: Vec<String> = sqlx::query_scalar(
+            "SELECT column_name FROM information_schema.columns \
+             WHERE table_schema = 'public' AND table_name = $1 \
+               AND column_name LIKE '%discount%' \
+               AND data_type IN ('numeric', 'double precision', 'real', 'integer', 'bigint', 'smallint')",
+        )
+        .bind(table)
+        .fetch_all(&mut **tx.tx_mut())
+        .await?;
+        if columns.is_empty() {
+            continue;
+        }
+        let condition = columns
+            .iter()
+            .map(|column| format!("COALESCE(\"{column}\", 0) <> 0"))
+            .collect::<Vec<_>>()
+            .join(" OR ");
+        let has_discount: bool = sqlx::query_scalar(&format!(
+            "SELECT EXISTS(SELECT 1 FROM \"{table}\" WHERE \"{key}\" = $1 AND ({condition}))"
+        ))
+        .bind(source_name)
+        .fetch_one(&mut **tx.tx_mut())
+        .await?;
+        if has_discount {
+            return Err(discount_error());
+        }
+    }
+    Ok(())
 }
 
 async fn read_source_header(
