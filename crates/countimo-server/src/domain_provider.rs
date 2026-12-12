@@ -65,6 +65,46 @@ fn mapper_action_json(spec: &MapperSpec) -> Value {
     })
 }
 
+fn mapper_describe_json(spec: &MapperSpec, matched_by: &str) -> Value {
+    json!({
+        "method": spec.action,
+        "source_doctype": spec.source_doctype,
+        "target_doctype": spec.target_doctype,
+        "description_id": spec.description_id,
+        "requires_confirmation": true,
+        "risk": "draft_mapper",
+        "status": "phase_2_3_capability_metadata",
+        "matched_by": matched_by,
+        "parameters": [
+            { "name": "source_name", "type": "string", "required": true },
+            { "name": "posting_date", "type": "date", "required": false }
+        ]
+    })
+}
+
+fn non_mapper_describe_json(
+    method: &str,
+    source: &str,
+    target: &str,
+    description: &str,
+    matched_by: &str,
+) -> Value {
+    json!({
+        "method": method,
+        "source_doctype": source,
+        "target_doctype": target,
+        "description_id": description,
+        "requires_confirmation": true,
+        "risk": if method == "export_coretax_xml_batch" { "final_action" } else { "draft_mapper" },
+        "status": "phase_2_3_capability_metadata",
+        "matched_by": matched_by,
+        "parameters": [
+            { "name": "source_name", "type": "string", "required": true },
+            { "name": "posting_date", "type": "date", "required": false }
+        ]
+    })
+}
+
 fn action_matches(
     method: &str,
     source: &str,
@@ -122,57 +162,64 @@ impl DomainProvider for ServerDomainProvider {
         doctype: Option<&'a str>,
     ) -> BoxFuture<'a, Value> {
         Box::pin(async move {
-            let needle = target.to_ascii_lowercase();
-            if let Some(spec) = MAPPER_SPECS.iter().find(|spec| {
-                spec.action.to_ascii_lowercase() == needle
-                    || doctype.is_some_and(|d| {
-                        spec.source_doctype.eq_ignore_ascii_case(d)
-                            || spec.target_doctype.eq_ignore_ascii_case(d)
-                    })
-            }) {
-                return Ok(json!({
-                    "method": spec.action,
-                    "source_doctype": spec.source_doctype,
-                    "target_doctype": spec.target_doctype,
-                    "description_id": spec.description_id,
-                    "requires_confirmation": true,
-                    "risk": "draft_mapper",
-                    "status": "phase_2_3_capability_metadata",
-                    "parameters": [
-                        { "name": "source_name", "type": "string", "required": true },
-                        { "name": "posting_date", "type": "date", "required": false }
-                    ]
-                }));
-            }
-            if let Some((method, src, dst, desc)) =
-                NON_MAPPER_DOMAIN_ACTIONS.iter().find(|(m, src, dst, _)| {
-                    m.to_ascii_lowercase() == needle
-                        || doctype.is_some_and(|d| {
-                            src.eq_ignore_ascii_case(d) || dst.eq_ignore_ascii_case(d)
-                        })
-                })
+            // Exact action names always win over a doctype match, across both
+            // catalogs. The previous single-pass OR made an earlier spec that
+            // merely shared the doctype shadow the exact action.
+            if let Some(spec) = MAPPER_SPECS
+                .iter()
+                .copied()
+                .find(|spec| spec.action.eq_ignore_ascii_case(target))
             {
-                Ok(json!({
-                    "method": method,
-                    "source_doctype": src,
-                    "target_doctype": dst,
-                    "description_id": desc,
-                    "requires_confirmation": true,
-                    "risk": if *method == "export_coretax_xml_batch" { "final_action" } else { "draft_mapper" },
-                    "status": "phase_2_3_capability_metadata",
-                    "parameters": [
-                        { "name": "source_name", "type": "string", "required": true },
-                        { "name": "posting_date", "type": "date", "required": false }
-                    ]
-                }))
-            } else {
-                Ok(json!({
-                    "target": target,
-                    "doctype": doctype,
-                    "status": "phase_2_3_capability_metadata",
-                    "parameters": []
-                }))
+                return Ok(mapper_describe_json(&spec, "action"));
             }
+            if let Some((method, src, dst, desc)) = NON_MAPPER_DOMAIN_ACTIONS
+                .iter()
+                .copied()
+                .find(|(method, _, _, _)| method.eq_ignore_ascii_case(target))
+            {
+                return Ok(non_mapper_describe_json(method, src, dst, desc, "action"));
+            }
+
+            // Doctype-only fallback, used by callers that know the document
+            // type but not the exact action name. Surface ambiguity instead of
+            // silently picking a different transition.
+            if let Some(doctype) = doctype {
+                let mut mapper_matches = MAPPER_SPECS.iter().copied().filter(|spec| {
+                    spec.source_doctype.eq_ignore_ascii_case(doctype)
+                        || spec.target_doctype.eq_ignore_ascii_case(doctype)
+                });
+                if let Some(spec) = mapper_matches.next() {
+                    let ambiguous = mapper_matches.next().is_some();
+                    let mut value = mapper_describe_json(&spec, "doctype");
+                    if ambiguous {
+                        value["ambiguous"] = json!(true);
+                    }
+                    return Ok(value);
+                }
+
+                let mut non_mapper_matches =
+                    NON_MAPPER_DOMAIN_ACTIONS
+                        .iter()
+                        .copied()
+                        .filter(|(_, src, dst, _)| {
+                            src.eq_ignore_ascii_case(doctype) || dst.eq_ignore_ascii_case(doctype)
+                        });
+                if let Some((method, src, dst, desc)) = non_mapper_matches.next() {
+                    let ambiguous = non_mapper_matches.next().is_some();
+                    let mut value = non_mapper_describe_json(method, src, dst, desc, "doctype");
+                    if ambiguous {
+                        value["ambiguous"] = json!(true);
+                    }
+                    return Ok(value);
+                }
+            }
+
+            Ok(json!({
+                "target": target,
+                "doctype": doctype,
+                "status": "phase_2_3_capability_metadata",
+                "parameters": []
+            }))
         })
     }
 

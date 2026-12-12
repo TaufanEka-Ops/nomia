@@ -55,34 +55,214 @@ pub struct MapperSpec {
     pub copy_title: bool,
     /// Copy `set_warehouse` from the source header when both sides have it.
     pub copy_warehouse: bool,
-    /// Child columns copied by name; fields the target lacks are omitted.
-    pub item_fields: &'static [&'static str],
+    /// Extra header columns copied by name or re-pointed (source column → target column).
+    pub header_fields: &'static [HeaderFieldSpec],
+    /// Child columns copied or computed; fields the target lacks are omitted.
+    pub item_fields: &'static [ItemFieldSpec],
+    /// Line/tax totals recomputed from the rows copied into the target.
+    pub totals: TotalsSpec,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct HeaderFieldSpec {
+    pub source: &'static str,
+    pub target: &'static str,
+}
+
+/// Typed, declarative instruction for writing one target child column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ItemValue {
+    /// Copy a text/varchar source column.
+    Text(&'static str),
+    /// Copy a numeric source column into a NUMERIC target column.
+    Decimal(&'static str),
+    /// Copy a warehouse, falling back to the source header `set_warehouse`.
+    Warehouse(&'static str),
+    /// Compute `qty * rate` from the source row.
+    QtyTimesRate,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ItemFieldSpec {
+    pub source: ItemValue,
+    pub target: &'static str,
+}
+
+/// Tax child table copied alongside the document items.
+#[derive(Debug, Clone, Copy)]
+pub struct TaxSpec {
+    pub source_table: &'static str,
+    pub target_table: &'static str,
+    /// Tax child columns copied by name.
+    pub fields: &'static [&'static str],
+    /// Purchase taxes can be added or deducted (`Add`/`Deduct`).
+    pub deduct_field: Option<&'static str>,
+}
+
+/// Header totals recomputed from the copied child rows.
+#[derive(Debug, Clone, Copy)]
+pub struct TotalsSpec {
+    pub net_total_col: Option<&'static str>,
+    pub total_col: Option<&'static str>,
+    pub tax_total_col: Option<&'static str>,
+    pub grand_total_col: &'static str,
+    pub tax: Option<TaxSpec>,
+}
+
+const fn text(source: &'static str, target: &'static str) -> ItemFieldSpec {
+    ItemFieldSpec {
+        source: ItemValue::Text(source),
+        target,
+    }
+}
+
+const fn decimal(source: &'static str, target: &'static str) -> ItemFieldSpec {
+    ItemFieldSpec {
+        source: ItemValue::Decimal(source),
+        target,
+    }
+}
+
+const fn copied(source: &'static str) -> ItemFieldSpec {
+    text(source, source)
+}
+
+const fn copied_decimal(source: &'static str) -> ItemFieldSpec {
+    decimal(source, source)
+}
+
+const WAREHOUSE: ItemFieldSpec = ItemFieldSpec {
+    source: ItemValue::Warehouse("warehouse"),
+    target: "warehouse",
+};
+
+const AMOUNT: ItemFieldSpec = ItemFieldSpec {
+    source: ItemValue::QtyTimesRate,
+    target: "amount",
+};
+
 /// Fields shared by every source/target child table in the O2C/P2P flow.
-const COMMON_ITEM_FIELDS: &[&str] = &[
-    "item_code",
-    "qty",
-    "rate",
-    "warehouse",
-    "stock_uom",
-    "uom",
-    "stock_qty",
+const COMMON_ITEM_FIELDS: &[ItemFieldSpec] = &[
+    copied("item_code"),
+    copied_decimal("qty"),
+    copied_decimal("rate"),
+    WAREHOUSE,
+    copied("stock_uom"),
+    copied("uom"),
+    copied_decimal("stock_qty"),
+    AMOUNT,
 ];
 
 /// Proforma Invoice Item only stores the commercial fields.
-const PROFORMA_ITEM_FIELDS: &[&str] = &["item_code", "qty", "uom", "rate"];
+const PROFORMA_ITEM_FIELDS: &[ItemFieldSpec] = &[
+    copied("item_code"),
+    copied_decimal("qty"),
+    copied("uom"),
+    copied_decimal("rate"),
+    AMOUNT,
+];
 
 /// Request for Quotation Item has no `rate`; the Supplier Quotation draft
 /// keeps the schema default (0) until purchasing fills it in.
-const RFQ_ITEM_FIELDS: &[&str] = &[
-    "item_code",
-    "qty",
-    "warehouse",
-    "stock_uom",
-    "uom",
-    "stock_qty",
+const RFQ_ITEM_FIELDS: &[ItemFieldSpec] = &[
+    copied("item_code"),
+    copied_decimal("qty"),
+    WAREHOUSE,
+    copied("stock_uom"),
+    copied("uom"),
+    copied_decimal("stock_qty"),
 ];
+
+const NO_HEADER_FIELDS: &[HeaderFieldSpec] = &[];
+const CUSTOMER_NAME: &[HeaderFieldSpec] = &[HeaderFieldSpec {
+    source: "customer_name",
+    target: "customer_name",
+}];
+const PO_NO: &[HeaderFieldSpec] = &[HeaderFieldSpec {
+    source: "po_no",
+    target: "po_no",
+}];
+const SOURCE_LINK: &[HeaderFieldSpec] = &[HeaderFieldSpec {
+    source: "name",
+    target: "sales_order",
+}];
+const SUPPLIER_QUOTATION_LINK: &[HeaderFieldSpec] = &[HeaderFieldSpec {
+    source: "name",
+    target: "ref_sq",
+}];
+
+const SALES_TAX_FIELDS: &[&str] = &[
+    "charge_type",
+    "account_head",
+    "description",
+    "rate",
+    "tax_amount",
+    "total",
+    "cost_center",
+    "project",
+    "account_currency",
+    "included_in_print_rate",
+];
+
+const PURCHASE_TAX_FIELDS: &[&str] = &[
+    "charge_type",
+    "account_head",
+    "description",
+    "rate",
+    "tax_amount",
+    "total",
+    "cost_center",
+    "project",
+    "account_currency",
+    "included_in_print_rate",
+    "add_deduct_tax",
+];
+
+const SALES_TAX: TaxSpec = TaxSpec {
+    source_table: "doc_sales_taxes_and_charges",
+    target_table: "doc_sales_taxes_and_charges",
+    fields: SALES_TAX_FIELDS,
+    deduct_field: None,
+};
+
+const PURCHASE_TAX: TaxSpec = TaxSpec {
+    source_table: "doc_purchase_taxes_and_charges",
+    target_table: "doc_purchase_taxes_and_charges",
+    fields: PURCHASE_TAX_FIELDS,
+    deduct_field: Some("add_deduct_tax"),
+};
+
+const SALES_TOTALS: TotalsSpec = TotalsSpec {
+    net_total_col: Some("net_total"),
+    total_col: Some("total"),
+    tax_total_col: Some("total_taxes_and_charges"),
+    grand_total_col: "grand_total",
+    tax: Some(SALES_TAX),
+};
+
+const PURCHASE_TOTALS: TotalsSpec = TotalsSpec {
+    net_total_col: Some("net_total"),
+    total_col: Some("total"),
+    tax_total_col: Some("total_taxes_and_charges"),
+    grand_total_col: "grand_total",
+    tax: Some(PURCHASE_TAX),
+};
+
+const LINE_ONLY_TOTALS: TotalsSpec = TotalsSpec {
+    net_total_col: Some("net_total"),
+    total_col: Some("total"),
+    tax_total_col: Some("total_taxes_and_charges"),
+    grand_total_col: "grand_total",
+    tax: None,
+};
+
+const PROFORMA_TOTALS: TotalsSpec = TotalsSpec {
+    net_total_col: None,
+    total_col: None,
+    tax_total_col: None,
+    grand_total_col: "grand_total",
+    tax: None,
+};
 
 /// Single source of truth for the O2C/P2P mapper catalog.
 pub static MAPPER_SPECS: &[MapperSpec] = &[
@@ -104,7 +284,9 @@ pub static MAPPER_SPECS: &[MapperSpec] = &[
         date_target: "transaction_date",
         copy_title: true,
         copy_warehouse: false,
+        header_fields: CUSTOMER_NAME,
         item_fields: COMMON_ITEM_FIELDS,
+        totals: SALES_TOTALS,
     },
     MapperSpec {
         action: "make_proforma_invoice_from_sales_order",
@@ -124,7 +306,9 @@ pub static MAPPER_SPECS: &[MapperSpec] = &[
         date_target: "proforma_date",
         copy_title: false,
         copy_warehouse: false,
+        header_fields: SOURCE_LINK,
         item_fields: PROFORMA_ITEM_FIELDS,
+        totals: PROFORMA_TOTALS,
     },
     MapperSpec {
         action: "make_delivery_note_from_sales_order",
@@ -144,7 +328,9 @@ pub static MAPPER_SPECS: &[MapperSpec] = &[
         date_target: "posting_date",
         copy_title: true,
         copy_warehouse: true,
+        header_fields: PO_NO,
         item_fields: COMMON_ITEM_FIELDS,
+        totals: SALES_TOTALS,
     },
     MapperSpec {
         action: "make_sales_invoice_from_delivery_note",
@@ -164,7 +350,9 @@ pub static MAPPER_SPECS: &[MapperSpec] = &[
         date_target: "posting_date",
         copy_title: true,
         copy_warehouse: true,
+        header_fields: PO_NO,
         item_fields: COMMON_ITEM_FIELDS,
+        totals: SALES_TOTALS,
     },
     MapperSpec {
         action: "make_sales_invoice_from_sales_order",
@@ -184,7 +372,9 @@ pub static MAPPER_SPECS: &[MapperSpec] = &[
         date_target: "posting_date",
         copy_title: true,
         copy_warehouse: true,
+        header_fields: PO_NO,
         item_fields: COMMON_ITEM_FIELDS,
+        totals: SALES_TOTALS,
     },
     MapperSpec {
         action: "make_supplier_quotation_from_request_for_quotation",
@@ -204,7 +394,9 @@ pub static MAPPER_SPECS: &[MapperSpec] = &[
         date_target: "transaction_date",
         copy_title: true,
         copy_warehouse: false,
+        header_fields: NO_HEADER_FIELDS,
         item_fields: RFQ_ITEM_FIELDS,
+        totals: LINE_ONLY_TOTALS,
     },
     MapperSpec {
         action: "make_purchase_order_from_supplier_quotation",
@@ -224,7 +416,9 @@ pub static MAPPER_SPECS: &[MapperSpec] = &[
         date_target: "transaction_date",
         copy_title: true,
         copy_warehouse: false,
+        header_fields: SUPPLIER_QUOTATION_LINK,
         item_fields: COMMON_ITEM_FIELDS,
+        totals: PURCHASE_TOTALS,
     },
     MapperSpec {
         action: "make_purchase_receipt_from_purchase_order",
@@ -244,7 +438,9 @@ pub static MAPPER_SPECS: &[MapperSpec] = &[
         date_target: "posting_date",
         copy_title: true,
         copy_warehouse: true,
+        header_fields: NO_HEADER_FIELDS,
         item_fields: COMMON_ITEM_FIELDS,
+        totals: PURCHASE_TOTALS,
     },
     MapperSpec {
         action: "make_purchase_invoice_from_purchase_receipt",
@@ -264,7 +460,9 @@ pub static MAPPER_SPECS: &[MapperSpec] = &[
         date_target: "posting_date",
         copy_title: true,
         copy_warehouse: true,
+        header_fields: NO_HEADER_FIELDS,
         item_fields: COMMON_ITEM_FIELDS,
+        totals: PURCHASE_TOTALS,
     },
     MapperSpec {
         action: "make_purchase_invoice_from_purchase_order",
@@ -284,7 +482,9 @@ pub static MAPPER_SPECS: &[MapperSpec] = &[
         date_target: "posting_date",
         copy_title: true,
         copy_warehouse: true,
+        header_fields: NO_HEADER_FIELDS,
         item_fields: COMMON_ITEM_FIELDS,
+        totals: PURCHASE_TOTALS,
     },
 ];
 
@@ -308,7 +508,8 @@ async fn run_mapper(
     ))
 }
 
-/// Creates a draft target document by copying source header + items.
+/// Creates a draft target document by copying source header + items and
+/// recomputing line/tax totals from the copied rows.
 pub async fn map_document(
     state: &AppState,
     principal: &AuthPrincipal,
@@ -338,25 +539,25 @@ pub async fn map_document(
     );
 
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
-    let (party, set_warehouse, posting_date) = read_source_header(&mut tx, spec, body).await?;
-    insert_target_header(
-        &mut tx,
-        spec,
-        &new_name,
-        &body.company,
-        party,
-        posting_date,
-        set_warehouse.clone(),
-    )
-    .await?;
+    let header = read_source_header(&mut tx, spec, body).await?;
+    insert_target_header(&mut tx, spec, &new_name, &body.company, &header).await?;
     let items = copy_target_items(
         &mut tx,
         spec,
         &body.source_name,
         &new_name,
-        set_warehouse.as_deref(),
+        header.set_warehouse.as_deref(),
     )
     .await?;
+    let tax_total = copy_target_taxes(&mut tx, spec, &body.source_name, &new_name).await?;
+    let net_total: Decimal = sqlx::query_scalar(&format!(
+        "SELECT COALESCE(SUM(amount), 0) FROM \"{}\" WHERE parent = $1",
+        spec.target_child
+    ))
+    .bind(&new_name)
+    .fetch_one(&mut **tx.tx_mut())
+    .await?;
+    let grand_total = update_target_totals(&mut tx, spec, &new_name, net_total, tax_total).await?;
     tx.commit().await?;
 
     Ok(json!({
@@ -365,22 +566,33 @@ pub async fn map_document(
         "target_doctype": spec.target_slug,
         "target_name": new_name,
         "items": items,
+        "net_total": net_total.to_string(),
+        "total_taxes_and_charges": tax_total.to_string(),
+        "grand_total": grand_total.to_string(),
     }))
 }
 
-type HeaderValues = (Option<String>, Option<String>, NaiveDate);
+struct SourceHeader {
+    party: Option<String>,
+    set_warehouse: Option<String>,
+    posting_date: NaiveDate,
+    extras: Vec<Option<String>>,
+}
 
 async fn read_source_header(
     tx: &mut AuthorizedTx<'_>,
     spec: &MapperSpec,
     body: &MapperRequest,
-) -> Result<HeaderValues, ServerError> {
+) -> Result<SourceHeader, ServerError> {
     let mut select = vec![format!("\"{}\" AS party", spec.source_party_col)];
     if spec.copy_warehouse {
         select.push("\"set_warehouse\" AS set_warehouse".to_owned());
     }
     for (index, source) in spec.date_sources.iter().enumerate() {
         select.push(format!("\"{source}\" AS date_{index}"));
+    }
+    for (index, field) in spec.header_fields.iter().enumerate() {
+        select.push(format!("\"{}\" AS extra_{index}", field.source));
     }
     let sql = format!(
         "SELECT {} FROM \"{}\" WHERE name = $1 AND company = $2",
@@ -408,7 +620,17 @@ async fn read_source_header(
             break;
         }
     }
-    Ok((party, set_warehouse, posting_date))
+    let mut extras = Vec::with_capacity(spec.header_fields.len());
+    for index in 0..spec.header_fields.len() {
+        let alias = format!("extra_{index}");
+        extras.push(header.try_get::<Option<String>, _>(alias.as_str())?);
+    }
+    Ok(SourceHeader {
+        party,
+        set_warehouse,
+        posting_date,
+        extras,
+    })
 }
 
 async fn insert_target_header(
@@ -416,9 +638,7 @@ async fn insert_target_header(
     spec: &MapperSpec,
     new_name: &str,
     company: &str,
-    party: Option<String>,
-    posting_date: NaiveDate,
-    set_warehouse: Option<String>,
+    header: &SourceHeader,
 ) -> Result<(), ServerError> {
     let mut columns = vec![
         "name".to_owned(),
@@ -436,15 +656,21 @@ async fn insert_target_header(
         "0".to_owned(),
         "'Draft'".to_owned(),
     ];
+    let mut next_bind = 5;
     if spec.copy_title {
         // `title` is seeded from the document name ($1), so it adds no bind.
         columns.push("title".to_owned());
         placeholders.push("$1".to_owned());
     }
     if spec.copy_warehouse {
-        // `set_warehouse` is always the fifth bound value.
         columns.push("set_warehouse".to_owned());
-        placeholders.push("$5".to_owned());
+        placeholders.push(format!("${next_bind}"));
+        next_bind += 1;
+    }
+    for field in spec.header_fields {
+        columns.push(field.target.to_owned());
+        placeholders.push(format!("${next_bind}"));
+        next_bind += 1;
     }
     let sql = format!(
         "INSERT INTO \"{}\" ({}) VALUES ({})",
@@ -455,10 +681,13 @@ async fn insert_target_header(
     let mut query = sqlx::query(&sql)
         .bind(new_name)
         .bind(company)
-        .bind(party)
-        .bind(posting_date);
+        .bind(&header.party)
+        .bind(header.posting_date);
     if spec.copy_warehouse {
-        query = query.bind(set_warehouse);
+        query = query.bind(&header.set_warehouse);
+    }
+    for value in &header.extras {
+        query = query.bind(value);
     }
     query.execute(&mut **tx.tx_mut()).await?;
     Ok(())
@@ -471,8 +700,24 @@ async fn copy_target_items(
     new_name: &str,
     fallback_warehouse: Option<&str>,
 ) -> Result<usize, ServerError> {
-    let source_columns = spec
-        .item_fields
+    let mut source_columns: Vec<&str> = Vec::new();
+    for field in spec.item_fields {
+        match field.source {
+            ItemValue::Text(source) | ItemValue::Decimal(source) | ItemValue::Warehouse(source) => {
+                if !source_columns.contains(&source) {
+                    source_columns.push(source);
+                }
+            }
+            ItemValue::QtyTimesRate => {
+                for source in ["qty", "rate"] {
+                    if !source_columns.contains(&source) {
+                        source_columns.push(source);
+                    }
+                }
+            }
+        }
+    }
+    let source_columns = source_columns
         .iter()
         .map(|field| format!("\"{field}\""))
         .collect::<Vec<_>>()
@@ -492,7 +737,7 @@ async fn copy_target_items(
         "parentfield".to_owned(),
         "idx".to_owned(),
     ];
-    columns.extend(spec.item_fields.iter().map(|field| (*field).to_owned()));
+    columns.extend(spec.item_fields.iter().map(|field| field.target.to_owned()));
     let mut placeholders = vec![
         "$1".to_owned(),
         "$2".to_owned(),
@@ -518,7 +763,7 @@ async fn copy_target_items(
             .bind(spec.target_doctype)
             .bind(index as i32 + 1);
         for field in spec.item_fields {
-            query = bind_item_field(query, row, field, fallback_warehouse)?;
+            query = bind_item_field(query, row, *field, fallback_warehouse)?;
         }
         query.execute(&mut **tx.tx_mut()).await?;
     }
@@ -528,24 +773,194 @@ async fn copy_target_items(
 fn bind_item_field<'q>(
     query: Query<'q, Postgres, PgArguments>,
     row: &PgRow,
-    field: &str,
+    field: ItemFieldSpec,
     fallback_warehouse: Option<&str>,
 ) -> Result<Query<'q, Postgres, PgArguments>, ServerError> {
-    Ok(match field {
-        "item_code" => query.bind(row.try_get::<Option<String>, _>("item_code")?),
-        "qty" => query.bind(row.try_get::<Decimal, _>("qty")?),
-        "rate" => query.bind(row.try_get::<Decimal, _>("rate")?),
-        "warehouse" => query.bind(
-            row.try_get::<Option<String>, _>("warehouse")?
+    Ok(match field.source {
+        ItemValue::Text(source) => query.bind(row.try_get::<Option<String>, _>(source)?),
+        ItemValue::Decimal(source) => query.bind(row.try_get::<Decimal, _>(source)?),
+        ItemValue::Warehouse(source) => query.bind(
+            row.try_get::<Option<String>, _>(source)?
                 .or_else(|| fallback_warehouse.map(str::to_owned)),
         ),
-        "stock_uom" => query.bind(row.try_get::<Option<String>, _>("stock_uom")?),
-        "uom" => query.bind(row.try_get::<Option<String>, _>("uom")?),
-        "stock_qty" => query.bind(row.try_get::<Decimal, _>("stock_qty")?),
+        ItemValue::QtyTimesRate => {
+            let qty: Decimal = row.try_get("qty")?;
+            let rate: Decimal = row.try_get("rate")?;
+            query.bind(qty * rate)
+        }
+    })
+}
+
+async fn copy_target_taxes(
+    tx: &mut AuthorizedTx<'_>,
+    spec: &MapperSpec,
+    source_name: &str,
+    new_name: &str,
+) -> Result<Decimal, ServerError> {
+    let Some(tax) = spec.totals.tax else {
+        return Ok(Decimal::ZERO);
+    };
+    let source_columns = tax
+        .fields
+        .iter()
+        .map(|field| format!("\"{field}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let rows = sqlx::query(&format!(
+        "SELECT {source_columns} FROM \"{}\" WHERE parent = $1 ORDER BY idx, name",
+        tax.source_table
+    ))
+    .bind(source_name)
+    .fetch_all(&mut **tx.tx_mut())
+    .await?;
+
+    let mut columns = vec![
+        "name".to_owned(),
+        "parent".to_owned(),
+        "parenttype".to_owned(),
+        "parentfield".to_owned(),
+        "idx".to_owned(),
+    ];
+    columns.extend(tax.fields.iter().map(|field| (*field).to_owned()));
+    let mut placeholders = vec![
+        "$1".to_owned(),
+        "$2".to_owned(),
+        "$3".to_owned(),
+        "'taxes'".to_owned(),
+        "$4".to_owned(),
+    ];
+    for index in 0..tax.fields.len() {
+        placeholders.push(format!("${}", index + 5));
+    }
+    let sql = format!(
+        "INSERT INTO \"{}\" ({}) VALUES ({})",
+        tax.target_table,
+        columns.join(", "),
+        placeholders.join(", ")
+    );
+
+    let mut tax_total = Decimal::ZERO;
+    for (index, row) in rows.iter().enumerate() {
+        let tax_name = format!("{new_name}-TAX-{}", index + 1);
+        let mut query = sqlx::query(&sql)
+            .bind(tax_name)
+            .bind(new_name)
+            .bind(spec.target_doctype)
+            .bind(index as i32 + 1);
+        for field in tax.fields {
+            query = bind_tax_field(query, row, field)?;
+        }
+        query.execute(&mut **tx.tx_mut()).await?;
+
+        let amount: Decimal = row.try_get("tax_amount")?;
+        let is_deduction = match tax.deduct_field {
+            Some(field) => row
+                .try_get::<Option<String>, _>(field)?
+                .is_some_and(|value| value.eq_ignore_ascii_case("Deduct")),
+            None => false,
+        };
+        if is_deduction {
+            tax_total -= amount;
+        } else {
+            tax_total += amount;
+        }
+    }
+    Ok(tax_total)
+}
+
+fn bind_tax_field<'q>(
+    query: Query<'q, Postgres, PgArguments>,
+    row: &PgRow,
+    field: &str,
+) -> Result<Query<'q, Postgres, PgArguments>, ServerError> {
+    Ok(match field {
+        "charge_type" | "account_head" | "cost_center" | "project" | "account_currency"
+        | "add_deduct_tax" => query.bind(row.try_get::<Option<String>, _>(field)?),
+        "description" => query.bind(row.try_get::<Option<String>, _>(field)?),
+        "rate" | "tax_amount" | "total" => query.bind(row.try_get::<Decimal, _>(field)?),
+        "included_in_print_rate" => query.bind(row.try_get::<bool, _>(field)?),
         other => {
             return Err(ServerError::Internal(format!(
-                "mapper item field '{other}' tidak didukung"
+                "mapper tax field '{other}' tidak didukung"
             )));
         }
     })
+}
+
+async fn update_target_totals(
+    tx: &mut AuthorizedTx<'_>,
+    spec: &MapperSpec,
+    new_name: &str,
+    net_total: Decimal,
+    tax_total: Decimal,
+) -> Result<Decimal, ServerError> {
+    let mut columns: Vec<&str> = Vec::new();
+    let mut values: Vec<Decimal> = Vec::new();
+    if let Some(column) = spec.totals.net_total_col {
+        columns.push(column);
+        values.push(net_total);
+    }
+    if let Some(column) = spec.totals.total_col {
+        columns.push(column);
+        values.push(net_total);
+    }
+    if let Some(column) = spec.totals.tax_total_col {
+        columns.push(column);
+        values.push(tax_total);
+    }
+    let grand_total = net_total + tax_total;
+    columns.push(spec.totals.grand_total_col);
+    values.push(grand_total);
+
+    let assignments = columns
+        .iter()
+        .enumerate()
+        .map(|(index, column)| format!("\"{column}\" = ${}", index + 1))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let sql = format!(
+        "UPDATE \"{}\" SET {assignments} WHERE name = ${}",
+        spec.target_table,
+        values.len() + 1
+    );
+    let mut query = sqlx::query(&sql);
+    for value in values {
+        query = query.bind(value);
+    }
+    query.bind(new_name).execute(&mut **tx.tx_mut()).await?;
+    Ok(grand_total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mapper_specs_expose_declarative_header_and_item_hooks() {
+        // Renamed / link header fields are declared per spec, not hard-coded in
+        // the executor: Proforma Invoice links back to the Sales Order `name`.
+        let proforma = spec_for("make_proforma_invoice_from_sales_order").unwrap();
+        assert_eq!(proforma.header_fields.len(), 1);
+        assert_eq!(proforma.header_fields[0].source, "name");
+        assert_eq!(proforma.header_fields[0].target, "sales_order");
+
+        // Per-item computed fields are declarative too: the target `amount` is
+        // derived from `qty * rate` instead of being copied from the source.
+        let quote_to_order = spec_for("make_sales_order_from_quotation").unwrap();
+        let amount = quote_to_order
+            .item_fields
+            .iter()
+            .find(|field| field.target == "amount")
+            .expect("spec harus mendeklarasikan amount");
+        assert_eq!(amount.source, ItemValue::QtyTimesRate);
+
+        // Totals/tax configuration is part of the spec as well.
+        assert_eq!(quote_to_order.totals.grand_total_col, "grand_total");
+        assert!(quote_to_order.totals.tax.is_some());
+    }
+
+    #[test]
+    fn unknown_action_has_no_mapper_spec() {
+        assert!(spec_for("make_unknown_document").is_none());
+    }
 }

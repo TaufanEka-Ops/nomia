@@ -163,6 +163,45 @@ async fn insert_source(
     builder.build().execute(pool).await.unwrap();
 }
 
+/// Inserts one tax child row. Sales tax tables have no `add_deduct_tax`
+/// column, purchase tax tables do, so the caller controls that field.
+async fn insert_source_tax(
+    pool: &PgPool,
+    table: &str,
+    parenttype: &str,
+    name: &str,
+    parent: &str,
+    tax_amount: i64,
+    add_deduct: Option<&str>,
+) {
+    let mut builder = QueryBuilder::<Postgres>::new(format!(
+        "INSERT INTO \"{table}\" \
+            (name, parent, parenttype, parentfield, idx, charge_type, account_head, description, \
+             rate, tax_amount, total"
+    ));
+    if add_deduct.is_some() {
+        builder.push(", add_deduct_tax");
+    }
+    builder.push(") VALUES (");
+    builder.push_bind(name);
+    builder.push(", ");
+    builder.push_bind(parent);
+    builder.push(", ");
+    builder.push_bind(parenttype);
+    builder.push(", 'taxes', 1, 'On Net Total', 'Pajak PPN', 'PPN 11%', ");
+    builder.push_bind(Decimal::from(11));
+    builder.push(", ");
+    builder.push_bind(Decimal::from(tax_amount));
+    builder.push(", ");
+    builder.push_bind(Decimal::from(tax_amount));
+    if let Some(value) = add_deduct {
+        builder.push(", ");
+        builder.push_bind(value);
+    }
+    builder.push(")");
+    builder.build().execute(pool).await.unwrap();
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn insert_source_item(
     pool: &PgPool,
@@ -247,11 +286,12 @@ struct TargetItem {
     item_code: String,
     qty: Decimal,
     rate: Decimal,
+    amount: Decimal,
 }
 
 async fn fetch_target_items(pool: &PgPool, table: &str, parent: &str) -> Vec<TargetItem> {
     let sql = format!(
-        "SELECT item_code, qty, rate FROM \"{table}\" WHERE parent = $1 ORDER BY idx, name"
+        "SELECT item_code, qty, rate, amount FROM \"{table}\" WHERE parent = $1 ORDER BY idx, name"
     );
     sqlx::query(&sql)
         .bind(parent)
@@ -263,8 +303,37 @@ async fn fetch_target_items(pool: &PgPool, table: &str, parent: &str) -> Vec<Tar
             item_code: row.try_get("item_code").unwrap(),
             qty: row.try_get("qty").unwrap(),
             rate: row.try_get("rate").unwrap(),
+            amount: row.try_get("amount").unwrap(),
         })
         .collect()
+}
+
+/// Reads the header totals written by the mapper. Only call for target
+/// DocTypes that actually expose these columns (Proforma Invoice does not).
+async fn fetch_target_totals(
+    pool: &PgPool,
+    table: &str,
+    name: &str,
+) -> (Decimal, Decimal, Decimal) {
+    let sql = format!(
+        "SELECT net_total, total, total_taxes_and_charges FROM \"{table}\" WHERE name = $1"
+    );
+    let row = sqlx::query(&sql).bind(name).fetch_one(pool).await.unwrap();
+    (
+        row.try_get("net_total").unwrap(),
+        row.try_get("total").unwrap(),
+        row.try_get("total_taxes_and_charges").unwrap(),
+    )
+}
+
+async fn fetch_target_text(pool: &PgPool, table: &str, column: &str, name: &str) -> Option<String> {
+    sqlx::query_scalar(&format!(
+        "SELECT \"{column}\" FROM \"{table}\" WHERE name = $1"
+    ))
+    .bind(name)
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }
 
 async fn run_action(
@@ -299,6 +368,49 @@ struct MapperCase<'a> {
     expected_warehouse: Option<&'static str>,
     expected_item: &'static str,
     expected_rate: i64,
+}
+
+/// Expected totals derived independently from the copied lines
+/// (`qty * rate = 2 * 1500 = 3000`) and the source tax rows. The source
+/// headers intentionally carry unrelated grand totals (999/888/777/666) to
+/// prove the mapper recomputes instead of copying them.
+///
+/// Returns `(net_total, tax_total, grand_total, target_has_total_columns)`.
+fn expected_totals(action: &str) -> (Decimal, Decimal, Decimal, bool) {
+    let net = Decimal::from(3000);
+    match action {
+        "make_sales_order_from_quotation" => (net, Decimal::from(100), Decimal::from(3100), true),
+        "make_proforma_invoice_from_sales_order" => {
+            // Proforma Invoice only stores grand_total.
+            (net, Decimal::ZERO, net, false)
+        }
+        "make_delivery_note_from_sales_order" => {
+            (net, Decimal::from(300), Decimal::from(3300), true)
+        }
+        "make_sales_invoice_from_delivery_note" => {
+            (net, Decimal::from(330), Decimal::from(3330), true)
+        }
+        "make_sales_invoice_from_sales_order" => {
+            (net, Decimal::from(300), Decimal::from(3300), true)
+        }
+        "make_supplier_quotation_from_request_for_quotation" => {
+            // RFQ Item has no rate/amount, so the draft starts at zero.
+            (Decimal::ZERO, Decimal::ZERO, Decimal::ZERO, true)
+        }
+        "make_purchase_order_from_supplier_quotation" => {
+            (net, Decimal::from(50), Decimal::from(3050), true)
+        }
+        "make_purchase_receipt_from_purchase_order" => {
+            (net, Decimal::from(700), Decimal::from(3700), true)
+        }
+        "make_purchase_invoice_from_purchase_receipt" => {
+            (net, Decimal::from(200), Decimal::from(3200), true)
+        }
+        "make_purchase_invoice_from_purchase_order" => {
+            (net, Decimal::from(700), Decimal::from(3700), true)
+        }
+        other => panic!("aksi tanpa ekspektasi total: {other}"),
+    }
 }
 
 #[tokio::test]
@@ -352,6 +464,21 @@ async fn all_o2c_p2p_mappers_copy_headers_and_items_into_drafts() {
         Some(1500),
     )
     .await;
+    sqlx::query("UPDATE doc_quotation SET customer_name = 'Pelanggan A' WHERE name = $1")
+        .bind(&quotation)
+        .execute(&pool)
+        .await
+        .unwrap();
+    insert_source_tax(
+        &pool,
+        "doc_sales_taxes_and_charges",
+        "Quotation",
+        &format!("QOT-{suffix}"),
+        &quotation,
+        100,
+        None,
+    )
+    .await;
 
     insert_source(
         &pool,
@@ -386,6 +513,21 @@ async fn all_o2c_p2p_mappers_copy_headers_and_items_into_drafts() {
         .execute(&pool)
         .await
         .unwrap();
+    sqlx::query("UPDATE doc_sales_order SET po_no = 'PO-REF' WHERE name = $1")
+        .bind(&sales_order)
+        .execute(&pool)
+        .await
+        .unwrap();
+    insert_source_tax(
+        &pool,
+        "doc_sales_taxes_and_charges",
+        "Sales Order",
+        &format!("SOT-{suffix}"),
+        &sales_order,
+        300,
+        None,
+    )
+    .await;
 
     insert_source(
         &pool,
@@ -408,6 +550,16 @@ async fn all_o2c_p2p_mappers_copy_headers_and_items_into_drafts() {
         "ITEM-DN",
         2,
         Some(1500),
+    )
+    .await;
+    insert_source_tax(
+        &pool,
+        "doc_sales_taxes_and_charges",
+        "Delivery Note",
+        &format!("DNT-{suffix}"),
+        &delivery_note,
+        330,
+        None,
     )
     .await;
 
@@ -464,6 +616,16 @@ async fn all_o2c_p2p_mappers_copy_headers_and_items_into_drafts() {
         Some(1500),
     )
     .await;
+    insert_source_tax(
+        &pool,
+        "doc_purchase_taxes_and_charges",
+        "Supplier Quotation",
+        &format!("SQT-{suffix}"),
+        &supplier_quotation,
+        50,
+        Some("Add"),
+    )
+    .await;
 
     insert_source(
         &pool,
@@ -491,6 +653,16 @@ async fn all_o2c_p2p_mappers_copy_headers_and_items_into_drafts() {
         Some(1500),
     )
     .await;
+    insert_source_tax(
+        &pool,
+        "doc_purchase_taxes_and_charges",
+        "Purchase Order",
+        &format!("POT-{suffix}"),
+        &purchase_order,
+        700,
+        Some("Add"),
+    )
+    .await;
 
     insert_source(
         &pool,
@@ -513,6 +685,16 @@ async fn all_o2c_p2p_mappers_copy_headers_and_items_into_drafts() {
         "ITEM-PR",
         2,
         Some(1500),
+    )
+    .await;
+    insert_source_tax(
+        &pool,
+        "doc_purchase_taxes_and_charges",
+        "Purchase Receipt",
+        &format!("PRT-{suffix}"),
+        &purchase_receipt,
+        200,
+        Some("Add"),
     )
     .await;
 
@@ -687,13 +869,28 @@ async fn all_o2c_p2p_mappers_copy_headers_and_items_into_drafts() {
                 "gudang target {action}"
             );
         }
-        // Task P0.6 gap: no tax/discount engine is wired into draft mappers yet,
-        // so totals stay at their schema default instead of being recomputed.
+        let (expected_net, expected_tax, expected_grand, has_totals) = expected_totals(action);
         assert_eq!(
-            header.grand_total,
-            Decimal::ZERO,
-            "grand_total mapper {action} belum dihitung engine"
+            header.grand_total, expected_grand,
+            "grand_total {action} harus dihitung dari baris yang disalin"
         );
+        let response_grand: Decimal = result["grand_total"].as_str().unwrap().parse().unwrap();
+        assert_eq!(
+            response_grand, expected_grand,
+            "grand_total response {action}"
+        );
+        if has_totals {
+            let (net_total, total, tax_total) =
+                fetch_target_totals(&pool, case.target_table, &target_name).await;
+            assert_eq!(net_total, expected_net, "net_total {action}");
+            assert_eq!(total, expected_net, "total {action}");
+            assert_eq!(tax_total, expected_tax, "total_taxes_and_charges {action}");
+            assert_eq!(
+                net_total + tax_total,
+                expected_grand,
+                "grand_total = net + tax {action}"
+            );
+        }
 
         let items =
             fetch_target_items(&pool, &format!("{}_item", case.target_table), &target_name).await;
@@ -705,20 +902,65 @@ async fn all_o2c_p2p_mappers_copy_headers_and_items_into_drafts() {
             Decimal::from(case.expected_rate),
             "rate {action}"
         );
-        if action == "make_delivery_note_from_sales_order" {
-            let warehouse: Option<String> = sqlx::query_scalar(&format!(
-                "SELECT warehouse FROM \"{}_item\" WHERE parent = $1",
-                case.target_table
-            ))
-            .bind(&target_name)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-            assert_eq!(
-                warehouse.as_deref(),
-                Some("GUDANG-A"),
-                "item tanpa gudang harus memakai set_warehouse header (perilaku lama)"
-            );
+        assert_eq!(
+            items[0].amount,
+            Decimal::from(case.expected_rate) * Decimal::from(2),
+            "amount hasil transform qty x rate {action}"
+        );
+
+        // Declarative extra-header mapping (source → target column) is proven
+        // per action instead of relying on a hard-coded executor branch.
+        match action {
+            "make_sales_order_from_quotation" => {
+                assert_eq!(
+                    fetch_target_text(&pool, case.target_table, "customer_name", &target_name)
+                        .await
+                        .as_deref(),
+                    Some("Pelanggan A"),
+                    "customer_name dari header_fields"
+                );
+            }
+            "make_proforma_invoice_from_sales_order" => {
+                assert_eq!(
+                    fetch_target_text(&pool, case.target_table, "sales_order", &target_name)
+                        .await
+                        .as_deref(),
+                    Some(sales_order.as_str()),
+                    "link sales_order dari header_fields"
+                );
+            }
+            "make_delivery_note_from_sales_order" => {
+                assert_eq!(
+                    fetch_target_text(&pool, case.target_table, "po_no", &target_name)
+                        .await
+                        .as_deref(),
+                    Some("PO-REF"),
+                    "po_no dari header_fields"
+                );
+                let warehouse: Option<String> = sqlx::query_scalar(&format!(
+                    "SELECT warehouse FROM \"{}_item\" WHERE parent = $1",
+                    case.target_table
+                ))
+                .bind(&target_name)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+                assert_eq!(
+                    warehouse.as_deref(),
+                    Some("GUDANG-A"),
+                    "item tanpa gudang harus memakai set_warehouse header (perilaku lama)"
+                );
+            }
+            "make_purchase_order_from_supplier_quotation" => {
+                assert_eq!(
+                    fetch_target_text(&pool, case.target_table, "ref_sq", &target_name)
+                        .await
+                        .as_deref(),
+                    Some(supplier_quotation.as_str()),
+                    "ref_sq dari header_fields"
+                );
+            }
+            _ => {}
         }
     }
 }
@@ -757,6 +999,42 @@ async fn ai_catalog_exposes_all_ten_mappers_as_confirmed_draft_actions() {
         .unwrap();
     assert_eq!(described["target_doctype"], "Proforma Invoice");
     assert_eq!(described["risk"], "draft_mapper");
+    assert_eq!(described["matched_by"], "action");
+
+    // Regression: an exact action name must win over an earlier spec that
+    // merely matches the same target DocType. Before the two-pass lookup,
+    // "Sales Invoice" returned make_sales_invoice_from_delivery_note (spec 4)
+    // for the exact make_sales_invoice_from_sales_order request (spec 5).
+    let exact = provider
+        .describe_domain_action(
+            &principal,
+            "make_sales_invoice_from_sales_order",
+            Some("Sales Invoice"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(exact["method"], "make_sales_invoice_from_sales_order");
+    assert_eq!(exact["matched_by"], "action");
+
+    // Exact non-mapper action names also win over mapper doctype matches.
+    let non_mapper = provider
+        .describe_domain_action(
+            &principal,
+            "export_coretax_xml_batch",
+            Some("Sales Invoice"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(non_mapper["method"], "export_coretax_xml_batch");
+    assert_eq!(non_mapper["matched_by"], "action");
+
+    // Doctype-only callers still get a fallback, marked as such.
+    let fallback = provider
+        .describe_domain_action(&principal, "bukan_nama_aksi", Some("Delivery Note"))
+        .await
+        .unwrap();
+    assert_eq!(fallback["matched_by"], "doctype");
+    assert_eq!(fallback["target_doctype"], "Delivery Note");
 }
 
 #[tokio::test]
