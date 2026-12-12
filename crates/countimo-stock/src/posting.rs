@@ -77,6 +77,100 @@ fn detail_or_index(detail: Option<&String>, idx: usize) -> Option<String> {
         .or_else(|| Some(idx.to_string()))
 }
 
+/// Keeps SLE names unique when one voucher line expands into many serial rows.
+const SEQ_STRIDE: u64 = 1_000_000;
+
+/// One physical movement derived from a voucher line. A line with serials
+/// expands into one slice per serial so each tracked unit gets its own SLE.
+#[derive(Debug, Clone, Copy)]
+struct MovementSlice<'a> {
+    qty: Decimal,
+    serial_no: Option<&'a str>,
+    batch_no: Option<&'a str>,
+    bundle: Option<&'a str>,
+    offset: u64,
+}
+
+fn trimmed(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|text| !text.is_empty())
+}
+
+fn parsed_serials(line: &StockMovementLine) -> Vec<&str> {
+    line.serial_no
+        .as_deref()
+        .map(|raw| {
+            raw.split([',', '\n', '\r'])
+                .map(str::trim)
+                .filter(|serial| !serial.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn split_line<'a>(
+    line: &'a StockMovementLine,
+    idx: usize,
+) -> Result<Vec<MovementSlice<'a>>, StockError> {
+    let batch_no = trimmed(line.batch_no.as_deref());
+    let bundle = trimmed(line.serial_and_batch_bundle.as_deref());
+    let serials = parsed_serials(line);
+    if serials.is_empty() {
+        return Ok(vec![MovementSlice {
+            qty: line.qty.as_decimal(),
+            serial_no: None,
+            batch_no,
+            bundle,
+            offset: 0,
+        }]);
+    }
+
+    let mut seen = BTreeSet::new();
+    for serial in &serials {
+        if !seen.insert(*serial) {
+            return Err(StockError::InvalidVoucherInput(format!(
+                "serial '{serial}' duplikat pada baris {idx}"
+            )));
+        }
+    }
+    let qty = line.qty.as_decimal();
+    if !qty.is_sign_positive() || qty != Decimal::from(serials.len()) {
+        return Err(StockError::InvalidVoucherInput(format!(
+            "jumlah serial ({}) harus sama dengan quantity ({qty}) pada baris {idx}",
+            serials.len()
+        )));
+    }
+    Ok(serials
+        .into_iter()
+        .enumerate()
+        .map(|(index, serial)| MovementSlice {
+            qty: Decimal::ONE,
+            serial_no: Some(serial),
+            batch_no,
+            bundle,
+            offset: index as u64 * 2,
+        })
+        .collect())
+}
+
+fn line_seq(idx: usize, slice: &MovementSlice<'_>) -> u64 {
+    idx as u64 * SEQ_STRIDE + slice.offset
+}
+
+fn pro_rata_additional_cost(
+    line: &StockMovementLine,
+    slice: &MovementSlice<'_>,
+) -> Result<Decimal, StockError> {
+    let total = line.additional_cost.as_decimal();
+    let line_qty = line.qty.as_decimal();
+    if total.is_zero() || line_qty.is_zero() {
+        return Ok(Decimal::ZERO);
+    }
+    total
+        .checked_mul(slice.qty)
+        .and_then(|value| value.checked_div(line_qty))
+        .ok_or_else(|| StockError::DecimalOverflow("alokasi biaya tambahan per serial".to_owned()))
+}
+
 fn validate_line(line: &StockMovementLine, idx: usize) -> Result<(), StockError> {
     if line.item_code.trim().is_empty() {
         return Err(StockError::MissingItemCode {
@@ -92,9 +186,16 @@ fn validate_line(line: &StockMovementLine, idx: usize) -> Result<(), StockError>
     Ok(())
 }
 
-fn with_dimensions(mut entry: StockLedgerEntry, line: &StockMovementLine) -> StockLedgerEntry {
+fn with_trace(
+    mut entry: StockLedgerEntry,
+    line: &StockMovementLine,
+    slice: &MovementSlice<'_>,
+) -> StockLedgerEntry {
     entry.cost_center = line.cost_center.clone();
     entry.project = line.project.clone();
+    entry.serial_no = slice.serial_no.map(str::to_owned);
+    entry.batch_no = slice.batch_no.map(str::to_owned);
+    entry.serial_and_batch_bundle = slice.bundle.map(str::to_owned);
     entry
 }
 
@@ -261,44 +362,48 @@ pub fn plan_submit_impl(
             for (idx, line) in voucher.lines.iter().enumerate() {
                 validate_line(line, idx)?;
                 let warehouse = require_warehouse(line, true, voucher_type)?;
-                let entry = movement(
-                    &mut state,
-                    ctx,
-                    &line.item_code,
-                    warehouse,
-                    -line.qty.as_decimal(),
-                    Decimal::ZERO,
-                    Decimal::ZERO,
-                    voucher_type,
-                    &voucher.voucher_no,
-                    detail_or_index(line.detail_no.as_ref(), idx),
-                    None,
-                    posting_date,
-                    idx as u64,
-                )?;
-                entries.push(with_dimensions(entry, line));
+                for slice in split_line(line, idx)? {
+                    let entry = movement(
+                        &mut state,
+                        ctx,
+                        &line.item_code,
+                        warehouse,
+                        -slice.qty,
+                        Decimal::ZERO,
+                        Decimal::ZERO,
+                        voucher_type,
+                        &voucher.voucher_no,
+                        detail_or_index(line.detail_no.as_ref(), idx),
+                        None,
+                        posting_date,
+                        line_seq(idx, &slice),
+                    )?;
+                    entries.push(with_trace(entry, line, &slice));
+                }
             }
         }
         StockVoucherInput::PurchaseReceipt(voucher) => {
             for (idx, line) in voucher.lines.iter().enumerate() {
                 validate_line(line, idx)?;
                 let warehouse = require_warehouse(line, false, voucher_type)?;
-                let entry = movement(
-                    &mut state,
-                    ctx,
-                    &line.item_code,
-                    warehouse,
-                    line.qty.as_decimal(),
-                    line.incoming_rate.as_decimal(),
-                    line.additional_cost.as_decimal(),
-                    voucher_type,
-                    &voucher.voucher_no,
-                    detail_or_index(line.detail_no.as_ref(), idx),
-                    None,
-                    posting_date,
-                    idx as u64,
-                )?;
-                entries.push(with_dimensions(entry, line));
+                for slice in split_line(line, idx)? {
+                    let entry = movement(
+                        &mut state,
+                        ctx,
+                        &line.item_code,
+                        warehouse,
+                        slice.qty,
+                        line.incoming_rate.as_decimal(),
+                        pro_rata_additional_cost(line, &slice)?,
+                        voucher_type,
+                        &voucher.voucher_no,
+                        detail_or_index(line.detail_no.as_ref(), idx),
+                        None,
+                        posting_date,
+                        line_seq(idx, &slice),
+                    )?;
+                    entries.push(with_trace(entry, line, &slice));
+                }
             }
         }
         StockVoucherInput::StockReconciliation(voucher) => {
@@ -367,137 +472,122 @@ fn plan_stock_entry(
     let voucher_type = "Stock Entry";
     for (idx, line) in voucher.lines.iter().enumerate() {
         validate_line(line, idx)?;
-        let qty = line.qty.as_decimal();
         let detail = detail_or_index(line.detail_no.as_ref(), idx);
-        let seq = idx as u64 * 2;
+        let slices = split_line(line, idx)?;
 
         match voucher.purpose {
             StockEntryPurpose::MaterialIssue => {
                 let source = require_warehouse(line, true, voucher_type)?;
-                let entry = movement(
-                    state,
-                    ctx,
-                    &line.item_code,
-                    source,
-                    -qty,
-                    Decimal::ZERO,
-                    Decimal::ZERO,
-                    voucher_type,
-                    &voucher.voucher_no,
-                    detail,
-                    Some(voucher.purpose),
-                    posting_date,
-                    seq,
-                )?;
-                entries.push(with_dimensions(entry, line));
-            }
-            StockEntryPurpose::MaterialReceipt => {
-                let target = require_warehouse(line, false, voucher_type)?;
-                let entry = movement(
-                    state,
-                    ctx,
-                    &line.item_code,
-                    target,
-                    qty,
-                    line.incoming_rate.as_decimal(),
-                    line.additional_cost.as_decimal(),
-                    voucher_type,
-                    &voucher.voucher_no,
-                    detail,
-                    Some(voucher.purpose),
-                    posting_date,
-                    seq,
-                )?;
-                entries.push(with_dimensions(entry, line));
-            }
-            StockEntryPurpose::MaterialTransfer
-            | StockEntryPurpose::MaterialTransferForManufacture => {
-                let source = require_warehouse(line, true, voucher_type)?;
-                let target = require_warehouse(line, false, voucher_type)?;
-                let outgoing = movement(
-                    state,
-                    ctx,
-                    &line.item_code,
-                    source,
-                    -qty,
-                    Decimal::ZERO,
-                    Decimal::ZERO,
-                    voucher_type,
-                    &voucher.voucher_no,
-                    detail.clone(),
-                    Some(voucher.purpose),
-                    posting_date,
-                    seq,
-                )?;
-                let carry = outgoing.outgoing_rate.as_decimal();
-                entries.push(with_dimensions(outgoing, line));
-                let incoming = movement(
-                    state,
-                    ctx,
-                    &line.item_code,
-                    target,
-                    qty,
-                    carry,
-                    Decimal::ZERO,
-                    voucher_type,
-                    &voucher.voucher_no,
-                    detail,
-                    Some(voucher.purpose),
-                    posting_date,
-                    seq + 1,
-                )?;
-                entries.push(with_dimensions(incoming, line));
-            }
-            StockEntryPurpose::Manufacture => {
-                if line.is_finished_item {
-                    let target = require_warehouse(line, false, voucher_type)?;
-                    let entry = movement(
-                        state,
-                        ctx,
-                        &line.item_code,
-                        target,
-                        qty,
-                        line.incoming_rate.as_decimal(),
-                        line.additional_cost.as_decimal(),
-                        voucher_type,
-                        &voucher.voucher_no,
-                        detail,
-                        Some(voucher.purpose),
-                        posting_date,
-                        seq,
-                    )?;
-                    entries.push(with_dimensions(entry, line));
-                } else {
-                    let source = require_warehouse(line, true, voucher_type)?;
+                for slice in &slices {
                     let entry = movement(
                         state,
                         ctx,
                         &line.item_code,
                         source,
-                        -qty,
+                        -slice.qty,
                         Decimal::ZERO,
                         Decimal::ZERO,
                         voucher_type,
                         &voucher.voucher_no,
-                        detail,
+                        detail.clone(),
                         Some(voucher.purpose),
                         posting_date,
-                        seq,
+                        line_seq(idx, slice),
                     )?;
-                    entries.push(with_dimensions(entry, line));
+                    entries.push(with_trace(entry, line, slice));
                 }
             }
-            _ => {
-                let source = line.source_warehouse.as_deref().filter(|w| !w.is_empty());
-                let target = line.target_warehouse.as_deref().filter(|w| !w.is_empty());
-                match (source, target) {
-                    (Some(source), Some(target)) => {
-                        let outgoing = movement(
+            StockEntryPurpose::MaterialReceipt => {
+                let target = require_warehouse(line, false, voucher_type)?;
+                for slice in &slices {
+                    let entry = movement(
+                        state,
+                        ctx,
+                        &line.item_code,
+                        target,
+                        slice.qty,
+                        line.incoming_rate.as_decimal(),
+                        pro_rata_additional_cost(line, slice)?,
+                        voucher_type,
+                        &voucher.voucher_no,
+                        detail.clone(),
+                        Some(voucher.purpose),
+                        posting_date,
+                        line_seq(idx, slice),
+                    )?;
+                    entries.push(with_trace(entry, line, slice));
+                }
+            }
+            StockEntryPurpose::MaterialTransfer
+            | StockEntryPurpose::MaterialTransferForManufacture => {
+                let source = require_warehouse(line, true, voucher_type)?;
+                let target = require_warehouse(line, false, voucher_type)?;
+                for slice in &slices {
+                    let outgoing = movement(
+                        state,
+                        ctx,
+                        &line.item_code,
+                        source,
+                        -slice.qty,
+                        Decimal::ZERO,
+                        Decimal::ZERO,
+                        voucher_type,
+                        &voucher.voucher_no,
+                        detail.clone(),
+                        Some(voucher.purpose),
+                        posting_date,
+                        line_seq(idx, slice),
+                    )?;
+                    let carry = outgoing.outgoing_rate.as_decimal();
+                    entries.push(with_trace(outgoing, line, slice));
+                    let incoming = movement(
+                        state,
+                        ctx,
+                        &line.item_code,
+                        target,
+                        slice.qty,
+                        carry,
+                        Decimal::ZERO,
+                        voucher_type,
+                        &voucher.voucher_no,
+                        detail.clone(),
+                        Some(voucher.purpose),
+                        posting_date,
+                        line_seq(idx, slice) + 1,
+                    )?;
+                    entries.push(with_trace(incoming, line, slice));
+                }
+            }
+            StockEntryPurpose::Manufacture => {
+                if line.is_finished_item {
+                    let target = require_warehouse(line, false, voucher_type)?;
+                    for slice in &slices {
+                        let entry = movement(
+                            state,
+                            ctx,
+                            &line.item_code,
+                            target,
+                            slice.qty,
+                            line.incoming_rate.as_decimal(),
+                            pro_rata_additional_cost(line, slice)?,
+                            voucher_type,
+                            &voucher.voucher_no,
+                            detail.clone(),
+                            Some(voucher.purpose),
+                            posting_date,
+                            line_seq(idx, slice),
+                        )?;
+                        entries.push(with_trace(entry, line, slice));
+                    }
+                } else {
+                    let source = require_warehouse(line, true, voucher_type)?;
+                    for slice in &slices {
+                        let entry = movement(
                             state,
                             ctx,
                             &line.item_code,
                             source,
-                            -qty,
+                            -slice.qty,
                             Decimal::ZERO,
                             Decimal::ZERO,
                             voucher_type,
@@ -505,62 +595,92 @@ fn plan_stock_entry(
                             detail.clone(),
                             Some(voucher.purpose),
                             posting_date,
-                            seq,
+                            line_seq(idx, slice),
                         )?;
-                        let carry = outgoing.outgoing_rate.as_decimal();
-                        entries.push(with_dimensions(outgoing, line));
-                        let incoming = movement(
-                            state,
-                            ctx,
-                            &line.item_code,
-                            target,
-                            qty,
-                            carry,
-                            Decimal::ZERO,
-                            voucher_type,
-                            &voucher.voucher_no,
-                            detail,
-                            Some(voucher.purpose),
-                            posting_date,
-                            seq + 1,
-                        )?;
-                        entries.push(with_dimensions(incoming, line));
+                        entries.push(with_trace(entry, line, slice));
+                    }
+                }
+            }
+            _ => {
+                let source = line.source_warehouse.as_deref().filter(|w| !w.is_empty());
+                let target = line.target_warehouse.as_deref().filter(|w| !w.is_empty());
+                match (source, target) {
+                    (Some(source), Some(target)) => {
+                        for slice in &slices {
+                            let outgoing = movement(
+                                state,
+                                ctx,
+                                &line.item_code,
+                                source,
+                                -slice.qty,
+                                Decimal::ZERO,
+                                Decimal::ZERO,
+                                voucher_type,
+                                &voucher.voucher_no,
+                                detail.clone(),
+                                Some(voucher.purpose),
+                                posting_date,
+                                line_seq(idx, slice),
+                            )?;
+                            let carry = outgoing.outgoing_rate.as_decimal();
+                            entries.push(with_trace(outgoing, line, slice));
+                            let incoming = movement(
+                                state,
+                                ctx,
+                                &line.item_code,
+                                target,
+                                slice.qty,
+                                carry,
+                                Decimal::ZERO,
+                                voucher_type,
+                                &voucher.voucher_no,
+                                detail.clone(),
+                                Some(voucher.purpose),
+                                posting_date,
+                                line_seq(idx, slice) + 1,
+                            )?;
+                            entries.push(with_trace(incoming, line, slice));
+                        }
                     }
                     (Some(source), None) => {
-                        let entry = movement(
-                            state,
-                            ctx,
-                            &line.item_code,
-                            source,
-                            -qty,
-                            Decimal::ZERO,
-                            Decimal::ZERO,
-                            voucher_type,
-                            &voucher.voucher_no,
-                            detail,
-                            Some(voucher.purpose),
-                            posting_date,
-                            seq,
-                        )?;
-                        entries.push(with_dimensions(entry, line));
+                        for slice in &slices {
+                            let entry = movement(
+                                state,
+                                ctx,
+                                &line.item_code,
+                                source,
+                                -slice.qty,
+                                Decimal::ZERO,
+                                Decimal::ZERO,
+                                voucher_type,
+                                &voucher.voucher_no,
+                                detail.clone(),
+                                Some(voucher.purpose),
+                                posting_date,
+                                line_seq(idx, slice),
+                            )?;
+                            entries.push(with_trace(entry, line, slice));
+                        }
                     }
                     (None, Some(target)) => {
-                        let entry = movement(
-                            state,
-                            ctx,
-                            &line.item_code,
-                            target,
-                            qty,
-                            line.incoming_rate.as_decimal(),
-                            line.additional_cost.as_decimal(),
-                            voucher_type,
-                            &voucher.voucher_no,
-                            detail,
-                            Some(voucher.purpose),
-                            posting_date,
-                            seq,
-                        )?;
-                        entries.push(with_dimensions(entry, line));
+                        for slice in &slices {
+                            let entry = movement(
+                                state,
+                                ctx,
+                                &line.item_code,
+                                target,
+                                slice.qty,
+                                line.incoming_rate.as_decimal(),
+                                pro_rata_additional_cost(line, slice)?,
+                                voucher_type,
+                                &voucher.voucher_no,
+                                detail.clone(),
+                                Some(voucher.purpose),
+                                posting_date,
+                                line_seq(idx, slice),
+                            )?;
+                            entries.push(with_trace(entry, line, slice));
+                        }
                     }
                     (None, None) => {
                         return Err(StockError::MissingWarehouse {

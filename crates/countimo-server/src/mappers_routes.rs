@@ -50,11 +50,14 @@ pub struct MapperSpec {
     /// Source date columns tried in order; the first non-null wins.
     /// Empty means the target draft is dated today.
     pub date_sources: &'static [&'static str],
-    /// Target column receiving the resolved date.
-    pub date_target: &'static str,
+    /// Target column receiving the resolved date. `None` when the target has no date column.
+    pub date_target: Option<&'static str>,
     pub copy_title: bool,
     /// Copy `set_warehouse` from the source header when both sides have it.
     pub copy_warehouse: bool,
+    /// Source column used as the item warehouse fallback (and as the target
+    /// `set_warehouse` value when `copy_warehouse` is true).
+    pub warehouse_source: Option<&'static str>,
     /// Extra header columns copied by name or re-pointed (source column → target column).
     pub header_fields: &'static [HeaderFieldSpec],
     /// Child columns copied or computed; fields the target lacks are omitted.
@@ -80,6 +83,9 @@ pub enum ItemValue {
     Warehouse(&'static str),
     /// Compute `qty * rate` from the source row.
     QtyTimesRate,
+    /// Write the source document header `name` (used for back-links such as
+    /// `material_request` / `against_pick_list`).
+    SourceName,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -105,8 +111,18 @@ pub struct TotalsSpec {
     pub net_total_col: Option<&'static str>,
     pub total_col: Option<&'static str>,
     pub tax_total_col: Option<&'static str>,
-    pub grand_total_col: &'static str,
+    pub grand_total_col: Option<&'static str>,
     pub tax: Option<TaxSpec>,
+}
+
+impl TotalsSpec {
+    /// Whether the target child rows carry monetary `amount` values worth summing.
+    fn tracks_amounts(&self) -> bool {
+        self.net_total_col.is_some()
+            || self.total_col.is_some()
+            || self.tax_total_col.is_some()
+            || self.grand_total_col.is_some()
+    }
 }
 
 const fn text(source: &'static str, target: &'static str) -> ItemFieldSpec {
@@ -236,7 +252,7 @@ const SALES_TOTALS: TotalsSpec = TotalsSpec {
     net_total_col: Some("net_total"),
     total_col: Some("total"),
     tax_total_col: Some("total_taxes_and_charges"),
-    grand_total_col: "grand_total",
+    grand_total_col: Some("grand_total"),
     tax: Some(SALES_TAX),
 };
 
@@ -244,7 +260,7 @@ const PURCHASE_TOTALS: TotalsSpec = TotalsSpec {
     net_total_col: Some("net_total"),
     total_col: Some("total"),
     tax_total_col: Some("total_taxes_and_charges"),
-    grand_total_col: "grand_total",
+    grand_total_col: Some("grand_total"),
     tax: Some(PURCHASE_TAX),
 };
 
@@ -252,7 +268,7 @@ const LINE_ONLY_TOTALS: TotalsSpec = TotalsSpec {
     net_total_col: Some("net_total"),
     total_col: Some("total"),
     tax_total_col: Some("total_taxes_and_charges"),
-    grand_total_col: "grand_total",
+    grand_total_col: Some("grand_total"),
     tax: None,
 };
 
@@ -260,9 +276,67 @@ const PROFORMA_TOTALS: TotalsSpec = TotalsSpec {
     net_total_col: None,
     total_col: None,
     tax_total_col: None,
-    grand_total_col: "grand_total",
+    grand_total_col: Some("grand_total"),
     tax: None,
 };
+
+/// Pick List has no monetary totals; only its child quantities are copied.
+const QUANTITY_ONLY_TOTALS: TotalsSpec = TotalsSpec {
+    net_total_col: None,
+    total_col: None,
+    tax_total_col: None,
+    grand_total_col: None,
+    tax: None,
+};
+
+const MATERIAL_REQUEST_TO_PICK_LIST_HEADERS: &[HeaderFieldSpec] = &[
+    HeaderFieldSpec {
+        source: "name",
+        target: "material_request",
+    },
+    HeaderFieldSpec {
+        source: "set_warehouse",
+        target: "parent_warehouse",
+    },
+];
+
+const PICK_LIST_TO_DELIVERY_NOTE_HEADERS: &[HeaderFieldSpec] = &[HeaderFieldSpec {
+    source: "parent_warehouse",
+    target: "set_warehouse",
+}];
+
+/// Material Request Item → Pick List Item: qty/warehouse plus both back-links.
+const MATERIAL_REQUEST_ITEM_FIELDS: &[ItemFieldSpec] = &[
+    copied("item_code"),
+    copied_decimal("qty"),
+    copied_decimal("stock_qty"),
+    WAREHOUSE,
+    copied("stock_uom"),
+    copied("uom"),
+    ItemFieldSpec {
+        source: ItemValue::SourceName,
+        target: "material_request",
+    },
+    text("name", "material_request_item"),
+];
+
+/// Pick List Item → Delivery Note Item: copies picked quantities, warehouse and
+/// serial/batch trace without inventing a selling `rate` the source lacks.
+const PICK_LIST_ITEM_FIELDS: &[ItemFieldSpec] = &[
+    copied("item_code"),
+    copied_decimal("qty"),
+    copied_decimal("stock_qty"),
+    WAREHOUSE,
+    copied("stock_uom"),
+    copied("uom"),
+    copied("serial_no"),
+    copied("batch_no"),
+    ItemFieldSpec {
+        source: ItemValue::SourceName,
+        target: "against_pick_list",
+    },
+    text("name", "pick_list_item"),
+];
 
 /// Single source of truth for the O2C/P2P mapper catalog.
 pub static MAPPER_SPECS: &[MapperSpec] = &[
@@ -281,9 +355,10 @@ pub static MAPPER_SPECS: &[MapperSpec] = &[
         suffix: "SO",
         description_id: "Petakan Penawaran Penjualan menjadi draf Pesanan Penjualan (Fase 2).",
         date_sources: &["transaction_date"],
-        date_target: "transaction_date",
+        date_target: Some("transaction_date"),
         copy_title: true,
         copy_warehouse: false,
+        warehouse_source: None,
         header_fields: CUSTOMER_NAME,
         item_fields: COMMON_ITEM_FIELDS,
         totals: SALES_TOTALS,
@@ -303,9 +378,10 @@ pub static MAPPER_SPECS: &[MapperSpec] = &[
         suffix: "PFI",
         description_id: "Petakan Pesanan Penjualan menjadi draf Faktur Proforma (Fase 2).",
         date_sources: &[],
-        date_target: "proforma_date",
+        date_target: Some("proforma_date"),
         copy_title: false,
         copy_warehouse: false,
+        warehouse_source: None,
         header_fields: SOURCE_LINK,
         item_fields: PROFORMA_ITEM_FIELDS,
         totals: PROFORMA_TOTALS,
@@ -325,9 +401,10 @@ pub static MAPPER_SPECS: &[MapperSpec] = &[
         suffix: "DN",
         description_id: "Petakan Pesanan Penjualan menjadi draf Surat Jalan (Fase 2).",
         date_sources: &["delivery_date"],
-        date_target: "posting_date",
+        date_target: Some("posting_date"),
         copy_title: true,
         copy_warehouse: true,
+        warehouse_source: Some("set_warehouse"),
         header_fields: PO_NO,
         item_fields: COMMON_ITEM_FIELDS,
         totals: SALES_TOTALS,
@@ -347,9 +424,10 @@ pub static MAPPER_SPECS: &[MapperSpec] = &[
         suffix: "SI",
         description_id: "Petakan Surat Jalan menjadi draf Faktur Penjualan (Fase 2).",
         date_sources: &["posting_date"],
-        date_target: "posting_date",
+        date_target: Some("posting_date"),
         copy_title: true,
         copy_warehouse: true,
+        warehouse_source: Some("set_warehouse"),
         header_fields: PO_NO,
         item_fields: COMMON_ITEM_FIELDS,
         totals: SALES_TOTALS,
@@ -369,9 +447,10 @@ pub static MAPPER_SPECS: &[MapperSpec] = &[
         suffix: "SI",
         description_id: "Petakan Pesanan Penjualan menjadi draf Faktur Penjualan (Fase 2).",
         date_sources: &[],
-        date_target: "posting_date",
+        date_target: Some("posting_date"),
         copy_title: true,
         copy_warehouse: true,
+        warehouse_source: Some("set_warehouse"),
         header_fields: PO_NO,
         item_fields: COMMON_ITEM_FIELDS,
         totals: SALES_TOTALS,
@@ -391,9 +470,10 @@ pub static MAPPER_SPECS: &[MapperSpec] = &[
         suffix: "SQ",
         description_id: "Petakan Permintaan Penawaran menjadi draf Penawaran Pemasok (Fase 2).",
         date_sources: &["transaction_date"],
-        date_target: "transaction_date",
+        date_target: Some("transaction_date"),
         copy_title: true,
         copy_warehouse: false,
+        warehouse_source: None,
         header_fields: NO_HEADER_FIELDS,
         item_fields: RFQ_ITEM_FIELDS,
         totals: LINE_ONLY_TOTALS,
@@ -413,9 +493,10 @@ pub static MAPPER_SPECS: &[MapperSpec] = &[
         suffix: "PO",
         description_id: "Petakan Penawaran Pemasok menjadi draf Pesanan Pembelian (Fase 2).",
         date_sources: &["transaction_date"],
-        date_target: "transaction_date",
+        date_target: Some("transaction_date"),
         copy_title: true,
         copy_warehouse: false,
+        warehouse_source: None,
         header_fields: SUPPLIER_QUOTATION_LINK,
         item_fields: COMMON_ITEM_FIELDS,
         totals: PURCHASE_TOTALS,
@@ -435,9 +516,10 @@ pub static MAPPER_SPECS: &[MapperSpec] = &[
         suffix: "PR",
         description_id: "Petakan Pesanan Pembelian menjadi draf Penerimaan Barang (Fase 2).",
         date_sources: &[],
-        date_target: "posting_date",
+        date_target: Some("posting_date"),
         copy_title: true,
         copy_warehouse: true,
+        warehouse_source: Some("set_warehouse"),
         header_fields: NO_HEADER_FIELDS,
         item_fields: COMMON_ITEM_FIELDS,
         totals: PURCHASE_TOTALS,
@@ -457,9 +539,10 @@ pub static MAPPER_SPECS: &[MapperSpec] = &[
         suffix: "PI",
         description_id: "Petakan Penerimaan Barang menjadi draf Faktur Pembelian (Fase 2).",
         date_sources: &["posting_date"],
-        date_target: "posting_date",
+        date_target: Some("posting_date"),
         copy_title: true,
         copy_warehouse: true,
+        warehouse_source: Some("set_warehouse"),
         header_fields: NO_HEADER_FIELDS,
         item_fields: COMMON_ITEM_FIELDS,
         totals: PURCHASE_TOTALS,
@@ -479,12 +562,59 @@ pub static MAPPER_SPECS: &[MapperSpec] = &[
         suffix: "PI",
         description_id: "Petakan Pesanan Pembelian menjadi draf Faktur Pembelian (Fase 2).",
         date_sources: &[],
-        date_target: "posting_date",
+        date_target: Some("posting_date"),
         copy_title: true,
         copy_warehouse: true,
+        warehouse_source: Some("set_warehouse"),
         header_fields: NO_HEADER_FIELDS,
         item_fields: COMMON_ITEM_FIELDS,
         totals: PURCHASE_TOTALS,
+    },
+    MapperSpec {
+        action: "make_pick_list_from_material_request",
+        source_slug: "material_request",
+        source_doctype: "Material Request",
+        source_table: "doc_material_request",
+        source_child: "doc_material_request_item",
+        target_slug: "pick_list",
+        target_doctype: "Pick List",
+        target_table: "doc_pick_list",
+        target_child: "doc_pick_list_item",
+        source_party_col: "customer",
+        target_party_col: "customer",
+        suffix: "PL",
+        description_id: "Petakan Permintaan Barang menjadi draf Daftar Ambil dengan tautan baris sumber (Fase 2).",
+        date_sources: &[],
+        date_target: None,
+        copy_title: false,
+        copy_warehouse: false,
+        warehouse_source: Some("set_warehouse"),
+        header_fields: MATERIAL_REQUEST_TO_PICK_LIST_HEADERS,
+        item_fields: MATERIAL_REQUEST_ITEM_FIELDS,
+        totals: QUANTITY_ONLY_TOTALS,
+    },
+    MapperSpec {
+        action: "make_delivery_note_from_pick_list",
+        source_slug: "pick_list",
+        source_doctype: "Pick List",
+        source_table: "doc_pick_list",
+        source_child: "doc_pick_list_item",
+        target_slug: "delivery_note",
+        target_doctype: "Delivery Note",
+        target_table: "doc_delivery_note",
+        target_child: "doc_delivery_note_item",
+        source_party_col: "customer",
+        target_party_col: "customer",
+        suffix: "DN",
+        description_id: "Petakan Daftar Ambil menjadi draf Surat Jalan dengan tautan baris Pick List (Fase 2).",
+        date_sources: &[],
+        date_target: Some("posting_date"),
+        copy_title: true,
+        copy_warehouse: false,
+        warehouse_source: Some("parent_warehouse"),
+        header_fields: PICK_LIST_TO_DELIVERY_NOTE_HEADERS,
+        item_fields: PICK_LIST_ITEM_FIELDS,
+        totals: SALES_TOTALS,
     },
 ];
 
@@ -550,13 +680,17 @@ pub async fn map_document(
     )
     .await?;
     let tax_total = copy_target_taxes(&mut tx, spec, &body.source_name, &new_name).await?;
-    let net_total: Decimal = sqlx::query_scalar(&format!(
-        "SELECT COALESCE(SUM(amount), 0) FROM \"{}\" WHERE parent = $1",
-        spec.target_child
-    ))
-    .bind(&new_name)
-    .fetch_one(&mut **tx.tx_mut())
-    .await?;
+    let net_total: Decimal = if spec.totals.tracks_amounts() {
+        sqlx::query_scalar(&format!(
+            "SELECT COALESCE(SUM(amount), 0) FROM \"{}\" WHERE parent = $1",
+            spec.target_child
+        ))
+        .bind(&new_name)
+        .fetch_one(&mut **tx.tx_mut())
+        .await?
+    } else {
+        Decimal::ZERO
+    };
     let grand_total = update_target_totals(&mut tx, spec, &new_name, net_total, tax_total).await?;
     tx.commit().await?;
 
@@ -585,8 +719,8 @@ async fn read_source_header(
     body: &MapperRequest,
 ) -> Result<SourceHeader, ServerError> {
     let mut select = vec![format!("\"{}\" AS party", spec.source_party_col)];
-    if spec.copy_warehouse {
-        select.push("\"set_warehouse\" AS set_warehouse".to_owned());
+    if let Some(source) = spec.warehouse_source {
+        select.push(format!("\"{source}\" AS set_warehouse"));
     }
     for (index, source) in spec.date_sources.iter().enumerate() {
         select.push(format!("\"{source}\" AS date_{index}"));
@@ -607,7 +741,7 @@ async fn read_source_header(
         .ok_or_else(|| ServerError::NotFound(format!("sumber '{}'", body.source_name)))?;
 
     let party: Option<String> = header.try_get("party")?;
-    let set_warehouse: Option<String> = if spec.copy_warehouse {
+    let set_warehouse: Option<String> = if spec.warehouse_source.is_some() {
         header.try_get("set_warehouse")?
     } else {
         None
@@ -644,19 +778,18 @@ async fn insert_target_header(
         "name".to_owned(),
         "company".to_owned(),
         spec.target_party_col.to_owned(),
-        spec.date_target.to_owned(),
-        "docstatus".to_owned(),
-        "status".to_owned(),
     ];
-    let mut placeholders = vec![
-        "$1".to_owned(),
-        "$2".to_owned(),
-        "$3".to_owned(),
-        "$4".to_owned(),
-        "0".to_owned(),
-        "'Draft'".to_owned(),
-    ];
-    let mut next_bind = 5;
+    let mut placeholders = vec!["$1".to_owned(), "$2".to_owned(), "$3".to_owned()];
+    let mut next_bind = 4;
+    if let Some(date_target) = spec.date_target {
+        columns.push(date_target.to_owned());
+        placeholders.push(format!("${next_bind}"));
+        next_bind += 1;
+    }
+    columns.push("docstatus".to_owned());
+    placeholders.push("0".to_owned());
+    columns.push("status".to_owned());
+    placeholders.push("'Draft'".to_owned());
     if spec.copy_title {
         // `title` is seeded from the document name ($1), so it adds no bind.
         columns.push("title".to_owned());
@@ -681,8 +814,10 @@ async fn insert_target_header(
     let mut query = sqlx::query(&sql)
         .bind(new_name)
         .bind(company)
-        .bind(&header.party)
-        .bind(header.posting_date);
+        .bind(&header.party);
+    if spec.date_target.is_some() {
+        query = query.bind(header.posting_date);
+    }
     if spec.copy_warehouse {
         query = query.bind(&header.set_warehouse);
     }
@@ -715,6 +850,7 @@ async fn copy_target_items(
                     }
                 }
             }
+            ItemValue::SourceName => {}
         }
     }
     let source_columns = source_columns
@@ -763,7 +899,7 @@ async fn copy_target_items(
             .bind(spec.target_doctype)
             .bind(index as i32 + 1);
         for field in spec.item_fields {
-            query = bind_item_field(query, row, *field, fallback_warehouse)?;
+            query = bind_item_field(query, row, *field, fallback_warehouse, source_name)?;
         }
         query.execute(&mut **tx.tx_mut()).await?;
     }
@@ -775,6 +911,7 @@ fn bind_item_field<'q>(
     row: &PgRow,
     field: ItemFieldSpec,
     fallback_warehouse: Option<&str>,
+    source_name: &'q str,
 ) -> Result<Query<'q, Postgres, PgArguments>, ServerError> {
     Ok(match field.source {
         ItemValue::Text(source) => query.bind(row.try_get::<Option<String>, _>(source)?),
@@ -788,6 +925,7 @@ fn bind_item_field<'q>(
             let rate: Decimal = row.try_get("rate")?;
             query.bind(qty * rate)
         }
+        ItemValue::SourceName => query.bind(source_name),
     })
 }
 
@@ -909,8 +1047,13 @@ async fn update_target_totals(
         values.push(tax_total);
     }
     let grand_total = net_total + tax_total;
-    columns.push(spec.totals.grand_total_col);
-    values.push(grand_total);
+    if let Some(column) = spec.totals.grand_total_col {
+        columns.push(column);
+        values.push(grand_total);
+    }
+    if columns.is_empty() {
+        return Ok(grand_total);
+    }
 
     let assignments = columns
         .iter()
@@ -955,7 +1098,7 @@ mod tests {
         assert_eq!(amount.source, ItemValue::QtyTimesRate);
 
         // Totals/tax configuration is part of the spec as well.
-        assert_eq!(quote_to_order.totals.grand_total_col, "grand_total");
+        assert_eq!(quote_to_order.totals.grand_total_col, Some("grand_total"));
         assert!(quote_to_order.totals.tax.is_some());
     }
 

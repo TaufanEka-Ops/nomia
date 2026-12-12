@@ -99,6 +99,15 @@ pub struct StockLedgerEntry {
     pub stock_queue: Vec<StockQueueLayer>,
     pub cost_center: Option<String>,
     pub project: Option<String>,
+    /// Serial number tracked by this row (one row per serial).
+    #[serde(default)]
+    pub serial_no: Option<String>,
+    /// Batch number tracked by this row.
+    #[serde(default)]
+    pub batch_no: Option<String>,
+    /// Optional `Serial and Batch Bundle` link carried from the voucher line.
+    #[serde(default)]
+    pub serial_and_batch_bundle: Option<String>,
     pub is_cancelled: bool,
 }
 
@@ -133,6 +142,15 @@ pub struct StockMovementLine {
     pub secondary_item_type: Option<SecondaryItemType>,
     pub cost_center: Option<String>,
     pub project: Option<String>,
+    /// Newline/comma separated serial numbers. One SLE is emitted per serial.
+    #[serde(default)]
+    pub serial_no: Option<String>,
+    /// Batch number stamped on the resulting SLEs.
+    #[serde(default)]
+    pub batch_no: Option<String>,
+    /// Optional `Serial and Batch Bundle` link carried through to the SLE.
+    #[serde(default)]
+    pub serial_and_batch_bundle: Option<String>,
 }
 
 impl StockMovementLine {
@@ -149,6 +167,9 @@ impl StockMovementLine {
             secondary_item_type: None,
             cost_center: None,
             project: None,
+            serial_no: None,
+            batch_no: None,
+            serial_and_batch_bundle: None,
         }
     }
 }

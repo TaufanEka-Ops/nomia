@@ -249,6 +249,9 @@ pub fn apply_delta(
         stock_queue: new_queue,
         cost_center: None,
         project: None,
+        serial_no: None,
+        batch_no: None,
+        serial_and_batch_bundle: None,
         is_cancelled: false,
     })
 }
@@ -354,6 +357,9 @@ pub fn apply_value_adjustment(
         stock_queue: queue,
         cost_center: None,
         project: None,
+        serial_no: None,
+        batch_no: None,
+        serial_and_batch_bundle: None,
         is_cancelled: false,
     })
 }

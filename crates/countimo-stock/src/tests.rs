@@ -420,3 +420,112 @@ proptest! {
         prop_assert_eq!(keys.len(), 1);
     }
 }
+
+#[test]
+fn serial_receipt_splits_into_one_sle_per_serial() {
+    let ctx = test_ctx(ValuationMethod::Fifo);
+    let mut line = StockMovementLine::new("BARANG-A", Decimal::from(2));
+    line.target_warehouse = Some("GUDANG-UTAMA".to_owned());
+    line.incoming_rate = Money::new(Decimal::from(100));
+    line.serial_no = Some("SN-1\nSN-2".to_owned());
+    let voucher = StockVoucherInput::PurchaseReceipt(PurchaseReceiptVoucher {
+        voucher_no: "PR-SERIAL".to_owned(),
+        posting_date: posting_date(),
+        lines: vec![line],
+    });
+    let plan = StockEngine
+        .plan_submit(&voucher, &ctx, &empty_state())
+        .unwrap();
+    assert_eq!(plan.stock_ledger_entries.len(), 2);
+    let serials: Vec<_> = plan
+        .stock_ledger_entries
+        .iter()
+        .map(|entry| entry.serial_no.as_deref().unwrap())
+        .collect();
+    assert_eq!(serials, vec!["SN-1", "SN-2"]);
+    for entry in &plan.stock_ledger_entries {
+        assert_eq!(entry.actual_qty, Quantity::new(Decimal::ONE));
+        assert_eq!(entry.incoming_rate, Money::new(Decimal::from(100)));
+    }
+    assert_eq!(
+        bin(&plan.resulting_state, "BARANG-A", "GUDANG-UTAMA").qty,
+        Quantity::new(Decimal::from(2))
+    );
+    assert_balanced(&ctx, &plan);
+}
+
+#[test]
+fn serial_duplicates_are_rejected() {
+    let ctx = test_ctx(ValuationMethod::Fifo);
+    let mut line = StockMovementLine::new("BARANG-A", Decimal::from(2));
+    line.target_warehouse = Some("GUDANG-UTAMA".to_owned());
+    line.incoming_rate = Money::new(Decimal::from(100));
+    line.serial_no = Some("SN-1, SN-1".to_owned());
+    let voucher = StockVoucherInput::PurchaseReceipt(PurchaseReceiptVoucher {
+        voucher_no: "PR-DUP".to_owned(),
+        posting_date: posting_date(),
+        lines: vec![line],
+    });
+    let err = StockEngine
+        .plan_submit(&voucher, &ctx, &empty_state())
+        .unwrap_err();
+    assert!(matches!(err, crate::StockError::InvalidVoucherInput(_)));
+    assert!(err.to_string().contains("duplikat"), "{err}");
+}
+
+#[test]
+fn serial_count_must_match_quantity() {
+    let ctx = test_ctx(ValuationMethod::Fifo);
+    let mut line = StockMovementLine::new("BARANG-A", Decimal::from(3));
+    line.target_warehouse = Some("GUDANG-UTAMA".to_owned());
+    line.incoming_rate = Money::new(Decimal::from(100));
+    line.serial_no = Some("SN-1,SN-2".to_owned());
+    let voucher = StockVoucherInput::PurchaseReceipt(PurchaseReceiptVoucher {
+        voucher_no: "PR-MISMATCH".to_owned(),
+        posting_date: posting_date(),
+        lines: vec![line],
+    });
+    let err = StockEngine
+        .plan_submit(&voucher, &ctx, &empty_state())
+        .unwrap_err();
+    assert!(matches!(err, crate::StockError::InvalidVoucherInput(_)));
+}
+
+#[test]
+fn batch_no_is_stamped_on_sle_and_carried_by_transfer() {
+    let ctx = test_ctx(ValuationMethod::Fifo);
+    let mut seed_line = StockMovementLine::new("BARANG-A", Decimal::from(5));
+    seed_line.target_warehouse = Some("GUDANG-UTAMA".to_owned());
+    seed_line.incoming_rate = Money::new(Decimal::from(100));
+    seed_line.batch_no = Some("BATCH-01".to_owned());
+    let seed = StockVoucherInput::PurchaseReceipt(PurchaseReceiptVoucher {
+        voucher_no: "PR-BATCH".to_owned(),
+        posting_date: posting_date(),
+        lines: vec![seed_line],
+    });
+    let seeded = StockEngine
+        .plan_submit(&seed, &ctx, &empty_state())
+        .unwrap();
+    assert_eq!(
+        seeded.stock_ledger_entries[0].batch_no.as_deref(),
+        Some("BATCH-01")
+    );
+
+    let mut transfer_line = StockMovementLine::new("BARANG-A", Decimal::from(5));
+    transfer_line.source_warehouse = Some("GUDANG-UTAMA".to_owned());
+    transfer_line.target_warehouse = Some("GUDANG-CABANG".to_owned());
+    transfer_line.batch_no = Some("BATCH-01".to_owned());
+    let transfer = StockVoucherInput::StockEntry(StockEntryVoucher {
+        voucher_no: "SE-BATCH".to_owned(),
+        posting_date: posting_date(),
+        purpose: StockEntryPurpose::MaterialTransfer,
+        lines: vec![transfer_line],
+    });
+    let plan = StockEngine
+        .plan_submit(&transfer, &ctx, &seeded.resulting_state)
+        .unwrap();
+    assert_eq!(plan.stock_ledger_entries.len(), 2);
+    for entry in &plan.stock_ledger_entries {
+        assert_eq!(entry.batch_no.as_deref(), Some("BATCH-01"));
+    }
+}

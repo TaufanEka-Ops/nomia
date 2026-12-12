@@ -13,13 +13,15 @@ use chrono::{NaiveDate, NaiveTime};
 use countimo_ledger::{ExistingGlEntry, PlannedGlEntry, YesNoFlag};
 use countimo_rbac::AuthorizedTx;
 use countimo_stock::{
-    DeliveryNoteVoucher, PurchaseReceiptVoucher, StockBin, StockEngine, StockEntryVoucher,
-    StockLedgerEntry, StockLockKey, StockMovementLine, StockQueueLayer, StockState,
+    DeliveryNoteVoucher, LandedCostLine, LandedCostVoucher, PurchaseReceiptVoucher, StockBin,
+    StockEngine, StockEntryVoucher, StockLedgerEntry, StockLockKey, StockMovementLine,
+    StockQueueLayer, StockReconciliationLine, StockReconciliationVoucher, StockState,
     StockVoucherInput, empty_state,
 };
 use countimo_types::{
     AuthPrincipal, DoctypeSlug, Money, PermissionAction, Quantity, StockEntryPurpose,
 };
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, Row};
@@ -80,6 +82,12 @@ pub struct StockDocItem {
     pub t_warehouse: Option<String>,
     #[serde(default)]
     pub is_finished_item: Option<bool>,
+    #[serde(default)]
+    pub serial_no: Option<String>,
+    #[serde(default)]
+    pub batch_no: Option<String>,
+    #[serde(default)]
+    pub serial_and_batch_bundle: Option<String>,
 }
 
 /// Maps a generic document payload to the typed engine voucher for the three stock doctypes.
@@ -96,6 +104,58 @@ pub fn map_stock_payload(
             "dokumen stok harus memiliki minimal satu item".to_owned(),
         ));
     }
+    if slug == "stock_reconciliation" {
+        let mut lines = Vec::with_capacity(payload.items.len());
+        for item in &payload.items {
+            let warehouse = item
+                .warehouse
+                .clone()
+                .or_else(|| payload.set_warehouse.clone())
+                .ok_or_else(|| {
+                    ServerError::Validation(format!("baris {} memerlukan gudang", item.item_code))
+                })?;
+            lines.push(StockReconciliationLine {
+                detail_no: None,
+                item_code: item.item_code.clone(),
+                warehouse,
+                target_qty: Quantity::new(item.qty),
+                valuation_rate: Money::new(item.rate.unwrap_or_default()),
+            });
+        }
+        return Ok(StockVoucherInput::StockReconciliation(
+            StockReconciliationVoucher {
+                voucher_no: voucher_no.to_owned(),
+                posting_date,
+                lines,
+            },
+        ));
+    }
+    if slug == "landed_cost_voucher" {
+        let mut lines = Vec::with_capacity(payload.items.len());
+        for item in &payload.items {
+            let warehouse = item
+                .warehouse
+                .clone()
+                .or_else(|| payload.set_warehouse.clone())
+                .ok_or_else(|| {
+                    ServerError::Validation(format!(
+                        "baris {} memerlukan gudang alokasi",
+                        item.item_code
+                    ))
+                })?;
+            lines.push(LandedCostLine {
+                detail_no: None,
+                item_code: item.item_code.clone(),
+                warehouse,
+                amount: Money::new(item.rate.unwrap_or_default()),
+            });
+        }
+        return Ok(StockVoucherInput::LandedCostVoucher(LandedCostVoucher {
+            voucher_no: voucher_no.to_owned(),
+            posting_date,
+            lines,
+        }));
+    }
     let mut lines = Vec::with_capacity(payload.items.len());
     for item in &payload.items {
         if item.item_code.trim().is_empty() {
@@ -108,6 +168,9 @@ pub fn map_stock_payload(
         let mut line = StockMovementLine::new(&item.item_code, item.qty);
         line.incoming_rate = Money::new(item.rate.unwrap_or_default());
         line.is_finished_item = item.is_finished_item.unwrap_or(false);
+        line.serial_no = item.serial_no.clone();
+        line.batch_no = item.batch_no.clone();
+        line.serial_and_batch_bundle = item.serial_and_batch_bundle.clone();
         match slug {
             "purchase_receipt" => {
                 line.target_warehouse = item.t_warehouse.clone().or(fallback);
@@ -162,6 +225,8 @@ fn voucher_type_for_slug(slug: &str) -> Result<&'static str, ServerError> {
         "purchase_receipt" => Ok("Purchase Receipt"),
         "delivery_note" => Ok("Delivery Note"),
         "stock_entry" => Ok("Stock Entry"),
+        "stock_reconciliation" => Ok("Stock Reconciliation"),
+        "landed_cost_voucher" => Ok("Landed Cost Voucher"),
         other => Err(ServerError::Validation(format!(
             "slug '{other}' bukan dokumen stok"
         ))),
@@ -180,6 +245,8 @@ fn stock_tables_for_slug(slug: &str) -> Result<(&'static str, &'static str), Ser
         "delivery_note" => Ok(("doc_delivery_note", "doc_delivery_note_item")),
         "purchase_receipt" => Ok(("doc_purchase_receipt", "doc_purchase_receipt_item")),
         "stock_entry" => Ok(("doc_stock_entry", "doc_stock_entry_detail")),
+        "stock_reconciliation" => Ok(("doc_stock_reconciliation", "doc_stock_reconciliation_item")),
+        "landed_cost_voucher" => Ok(("doc_landed_cost_voucher", "doc_landed_cost_item")),
         other => Err(ServerError::Validation(format!(
             "slug '{other}' bukan dokumen stok"
         ))),
@@ -193,16 +260,23 @@ pub async fn load_stored_document(
     name: &str,
 ) -> Result<StoredStockDoc, ServerError> {
     let (parent_table, child_table) = stock_tables_for_slug(slug)?;
-    let parent_sql = if slug == "stock_entry" {
-        format!(
+    let parent_sql = match slug {
+        "stock_entry" => format!(
+            "SELECT company, posting_date, to_warehouse AS set_warehouse, docstatus, purpose \
+             FROM \"{parent_table}\" WHERE name = $1"
+        ),
+        "stock_reconciliation" => format!(
             "SELECT company, posting_date, set_warehouse, docstatus, purpose \
              FROM \"{parent_table}\" WHERE name = $1"
-        )
-    } else {
-        format!(
+        ),
+        "landed_cost_voucher" => format!(
+            "SELECT company, posting_date, docstatus \
+             FROM \"{parent_table}\" WHERE name = $1"
+        ),
+        _ => format!(
             "SELECT company, posting_date, set_warehouse, docstatus \
              FROM \"{parent_table}\" WHERE name = $1"
-        )
+        ),
     };
     let parent = sqlx::query(&parent_sql)
         .bind(name)
@@ -214,8 +288,12 @@ pub async fn load_stored_document(
         ServerError::Validation(format!("dokumen '{name}' tidak memiliki company"))
     })?;
     let posting_date: Option<NaiveDate> = parent.try_get("posting_date")?;
-    let set_warehouse: Option<String> = parent.try_get("set_warehouse")?;
-    let purpose: Option<String> = if slug == "stock_entry" {
+    let set_warehouse: Option<String> = if slug == "landed_cost_voucher" {
+        None
+    } else {
+        parent.try_get("set_warehouse")?
+    };
+    let purpose: Option<String> = if matches!(slug, "stock_entry" | "stock_reconciliation") {
         parent.try_get("purpose")?
     } else {
         None
@@ -223,16 +301,31 @@ pub async fn load_stored_document(
 
     let child_sql = match slug {
         "delivery_note" => format!(
-            "SELECT item_code, qty, rate, warehouse, target_warehouse FROM \"{child_table}\" \
+            "SELECT item_code, qty, rate, warehouse, target_warehouse, serial_no, batch_no, \
+                    serial_and_batch_bundle FROM \"{child_table}\" \
              WHERE parent = $1 AND parentfield = 'items' ORDER BY idx, name"
         ),
         "purchase_receipt" => format!(
-            "SELECT item_code, qty, rate, warehouse FROM \"{child_table}\" \
+            "SELECT item_code, qty, rate, warehouse, serial_no, batch_no, \
+                    serial_and_batch_bundle FROM \"{child_table}\" \
              WHERE parent = $1 AND parentfield = 'items' ORDER BY idx, name"
+        ),
+        "stock_reconciliation" => format!(
+            "SELECT item_code, qty, valuation_rate AS rate, warehouse, serial_no, batch_no, \
+                    serial_and_batch_bundle FROM \"{child_table}\" \
+             WHERE parent = $1 AND parentfield = 'items' ORDER BY idx, name"
+        ),
+        "landed_cost_voucher" => format!(
+            "SELECT lci.item_code, lci.qty, lci.amount AS rate, pri.warehouse AS warehouse \
+             FROM \"{child_table}\" lci \
+             LEFT JOIN doc_purchase_receipt_item pri ON pri.name = lci.purchase_receipt_item \
+             WHERE lci.parent = $1 AND lci.parentfield = 'items' \
+             ORDER BY lci.idx, lci.name"
         ),
         _ => format!(
             "SELECT item_code, qty, basic_rate AS rate, s_warehouse, t_warehouse, \
-                    is_finished_item FROM \"{child_table}\" \
+                    is_finished_item, serial_no, batch_no, serial_and_batch_bundle \
+             FROM \"{child_table}\" \
              WHERE parent = $1 AND parentfield = 'items' ORDER BY idx, name"
         ),
     };
@@ -257,6 +350,12 @@ pub async fn load_stored_document(
                 row.try_get::<Option<String>, _>("warehouse")?,
                 false,
             ),
+            "stock_reconciliation" | "landed_cost_voucher" => (
+                row.try_get::<Option<String>, _>("warehouse")?,
+                None,
+                None,
+                false,
+            ),
             _ => (
                 None,
                 row.try_get::<Option<String>, _>("s_warehouse")?,
@@ -264,14 +363,22 @@ pub async fn load_stored_document(
                 row.try_get("is_finished_item")?,
             ),
         };
+        let serial_no: Option<String> = row.try_get("serial_no").unwrap_or_default();
+        let batch_no: Option<String> = row.try_get("batch_no").unwrap_or_default();
+        let bundle: Option<String> = row.try_get("serial_and_batch_bundle").unwrap_or_default();
         items.push(StockDocItem {
             item_code,
-            qty: row.try_get("qty")?,
+            qty: row
+                .try_get::<Option<Decimal>, _>("qty")?
+                .unwrap_or_default(),
             rate: Some(row.try_get("rate")?),
             warehouse,
             s_warehouse: source,
             t_warehouse: target,
             is_finished_item: Some(finished),
+            serial_no,
+            batch_no,
+            serial_and_batch_bundle: bundle,
         });
     }
 
@@ -531,6 +638,7 @@ impl DocumentLifecycleEngine {
         let mut tx = AuthorizedTx::begin(&self.pool, principal).await?;
         let ctx = load_stock_context(tx.tx_mut(), company).await?;
         acquire_locks(tx.tx_mut(), &locks).await?;
+        ensure_serials_available(tx.tx_mut(), company, voucher).await?;
         let initial = load_bins(tx.tx_mut(), company, &locks).await?;
         let plan = StockEngine
             .plan_submit(voucher, &ctx, &initial)
@@ -784,9 +892,9 @@ async fn insert_sle(
             (name, posting_date, posting_time, item_code, warehouse, voucher_type, voucher_no, \
              voucher_detail_no, actual_qty, qty_after_transaction, incoming_rate, outgoing_rate, \
              valuation_rate, stock_value, stock_value_difference, stock_queue, company, \
-             is_cancelled) \
+             serial_no, batch_no, serial_and_batch_bundle, is_cancelled) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, \
-                 FALSE)",
+                 $18, $19, $20, FALSE)",
     )
     .bind(&entry.name)
     .bind(entry.posting_date)
@@ -805,8 +913,90 @@ async fn insert_sle(
     .bind(entry.stock_value_difference.as_decimal())
     .bind(serde_json::to_string(&entry.stock_queue).unwrap_or_default())
     .bind(&entry.company)
+    .bind(&entry.serial_no)
+    .bind(&entry.batch_no)
+    .bind(&entry.serial_and_batch_bundle)
     .execute(&mut *conn)
     .await?;
+    Ok(())
+}
+
+/// Serial-tracked incoming lines must not reuse a serial already held by an active SLE,
+/// and batch-tracked outgoing lines may not exceed the batch's on-hand ledger quantity.
+async fn ensure_serials_available(
+    conn: &mut PgConnection,
+    company: &str,
+    voucher: &StockVoucherInput,
+) -> Result<(), ServerError> {
+    let (incoming, outgoing): (&[StockMovementLine], &[StockMovementLine]) = match voucher {
+        StockVoucherInput::PurchaseReceipt(voucher) => (&voucher.lines, &[]),
+        StockVoucherInput::DeliveryNote(voucher) => (&[], &voucher.lines),
+        StockVoucherInput::StockEntry(voucher) => match voucher.purpose {
+            StockEntryPurpose::MaterialReceipt => (&voucher.lines, &[]),
+            StockEntryPurpose::MaterialIssue => (&[], &voucher.lines),
+            _ => (&[], &[]),
+        },
+        StockVoucherInput::StockReconciliation(_) | StockVoucherInput::LandedCostVoucher(_) => {
+            (&[], &[])
+        }
+    };
+    let mut seen_serials = BTreeSet::new();
+    for line in incoming {
+        let Some(raw) = line.serial_no.as_deref() else {
+            continue;
+        };
+        for serial in raw
+            .split([',', '\n', '\r'])
+            .map(str::trim)
+            .filter(|serial| !serial.is_empty())
+        {
+            if !seen_serials.insert(serial.to_owned()) {
+                return Err(ServerError::Validation(format!(
+                    "serial '{serial}' duplikat pada voucher yang sama"
+                )));
+            }
+            let existing: Option<String> = sqlx::query_scalar(
+                "SELECT name FROM doc_stock_ledger_entry \
+                 WHERE company = $1 AND serial_no = $2 AND is_cancelled = FALSE LIMIT 1",
+            )
+            .bind(company)
+            .bind(serial)
+            .fetch_optional(&mut *conn)
+            .await?;
+            if existing.is_some() {
+                return Err(ServerError::Validation(format!(
+                    "serial '{serial}' sudah tercatat pada stok aktif"
+                )));
+            }
+        }
+    }
+    for line in outgoing {
+        let Some(batch_no) = line.batch_no.as_deref().filter(|batch| !batch.is_empty()) else {
+            continue;
+        };
+        let Some(warehouse) = line.source_warehouse.as_deref().filter(|w| !w.is_empty()) else {
+            continue;
+        };
+        let available: Decimal = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(actual_qty), 0) FROM doc_stock_ledger_entry \
+             WHERE company = $1 AND item_code = $2 AND warehouse = $3 AND batch_no = $4 \
+               AND is_cancelled = FALSE",
+        )
+        .bind(company)
+        .bind(&line.item_code)
+        .bind(warehouse)
+        .bind(batch_no)
+        .fetch_one(&mut *conn)
+        .await?;
+        if available < line.qty.as_decimal() {
+            return Err(ServerError::Validation(format!(
+                "batch '{batch_no}' untuk {} di gudang {warehouse} tidak mencukupi: \
+                 diminta {}, tersedia {available}",
+                line.item_code,
+                line.qty.as_decimal()
+            )));
+        }
+    }
     Ok(())
 }
 
@@ -899,7 +1089,7 @@ async fn load_sles_for_voucher(
                 (EXTRACT(EPOCH FROM creation) * 1000000)::bigint AS creation_us, voucher_type, \
                 voucher_no, voucher_detail_no, actual_qty, qty_after_transaction, incoming_rate, \
                 outgoing_rate, valuation_rate, stock_value, stock_value_difference, stock_queue, \
-                project, is_cancelled \
+                project, serial_no, batch_no, serial_and_batch_bundle, is_cancelled \
          FROM doc_stock_ledger_entry \
          WHERE company = $1 AND voucher_no = $2 AND is_cancelled = FALSE \
          ORDER BY posting_date, posting_time, creation, name",
@@ -944,6 +1134,9 @@ async fn load_sles_for_voucher(
                 .unwrap_or_default(),
             cost_center: None,
             project: row.try_get("project")?,
+            serial_no: row.try_get("serial_no")?,
+            batch_no: row.try_get("batch_no")?,
+            serial_and_batch_bundle: row.try_get("serial_and_batch_bundle")?,
             is_cancelled: row.try_get("is_cancelled")?,
         });
     }
