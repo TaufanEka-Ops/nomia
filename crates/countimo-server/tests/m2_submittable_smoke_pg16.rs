@@ -159,17 +159,23 @@ fn error_message(body: &Value) -> String {
         .unwrap_or_else(|| body.to_string())
 }
 
-fn classify(status: StatusCode, message: &str, stage: &str) -> Status {
+/// Maps an HTTP failure to an allowed gap category. Anything not explicitly
+/// recognised is `Unexpected`, so an authorization/routing/conflict bug can
+/// never be silently relabelled as an allowed gap.
+fn classify(status: StatusCode, message: &str) -> Status {
     if status.is_server_error() {
         return Status::Unexpected;
     }
+    // Explicit required-field / validation messages.
     if message.contains("kolom wajib")
+        || message.contains("belum diisi")
         || message.contains("wajib diisi")
         || message.contains("minimal satu item")
         || message.contains("harus memiliki")
     {
         return Status::NeedsPayload;
     }
+    // Explicit "no engine wired for this DocType" messages.
     if message.contains("bukan dokumen stok")
         || message.contains("tidak didukung")
         || message.contains("baca-saja")
@@ -177,19 +183,16 @@ fn classify(status: StatusCode, message: &str, stage: &str) -> Status {
     {
         return Status::Unsupported;
     }
+    // Explicit missing-reference / stock-shortage phrases only.
     if message.contains("tidak mencukupi")
         || message.contains("tidak ditemukan")
-        || message.contains("gudang")
-        || message.contains("warehouse")
-        || message.contains("stok")
-        || message.contains("akun")
+        || message.contains("gudang tidak")
+        || message.contains("warehouse tidak")
+        || message.contains("akun tidak")
     {
         return Status::NeedsSeed;
     }
-    match stage {
-        "create" => Status::NeedsPayload,
-        _ => Status::NeedsSeed,
-    }
+    Status::Unexpected
 }
 
 fn has_field(spec: &DoctypeSpec, name: &str) -> bool {
@@ -274,7 +277,7 @@ async fn run_one(
     if !st.is_success() {
         let msg = error_message(&body);
         return Outcome {
-            status: classify(st, &msg, "create"),
+            status: classify(st, &msg),
             detail: format!("create {st}: {msg}"),
             ..base
         };
@@ -296,7 +299,7 @@ async fn run_one(
     if !st_submit.is_success() {
         let msg = error_message(&body_submit);
         return Outcome {
-            status: classify(st_submit, &msg, "submit"),
+            status: classify(st_submit, &msg),
             detail: format!("draft '{name}' dibuat; submit {st_submit}: {msg}"),
             ..base
         };
@@ -313,7 +316,7 @@ async fn run_one(
     if !st_cancel.is_success() {
         let msg = error_message(&body_cancel);
         return Outcome {
-            status: classify(st_cancel, &msg, "cancel"),
+            status: classify(st_cancel, &msg),
             detail: format!("'{name}' submitted; cancel {st_cancel}: {msg}"),
             ..base
         };
@@ -437,6 +440,55 @@ async fn m2_phase2_submittables_smoke_create_submit_cancel() {
             Status::Ok,
             "core set '{slug}' harus create->submit->cancel: {}",
             outcome.detail
+        );
+    }
+}
+
+#[cfg(test)]
+mod classifier_tests {
+    use super::*;
+
+    #[test]
+    fn unmatched_errors_are_unexpected_and_seed_matching_is_narrow() {
+        // Authorization / conflict / routing bugs must never become an allowed gap.
+        assert_eq!(
+            classify(StatusCode::FORBIDDEN, "akses ditolak: peran tidak berwenang"),
+            Status::Unexpected
+        );
+        assert_eq!(
+            classify(StatusCode::CONFLICT, "konflik data: dokumen sudah disubmit"),
+            Status::Unexpected
+        );
+        assert_eq!(
+            classify(StatusCode::INTERNAL_SERVER_ERROR, "kesalahan basis data"),
+            Status::Unexpected
+        );
+        // A bare "gudang"/"stok"/"akun" mention is not enough for NeedsSeed.
+        assert_eq!(
+            classify(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "validasi gagal: gudang tidak ditemukan"
+            ),
+            Status::NeedsSeed
+        );
+        assert_eq!(
+            classify(StatusCode::UNPROCESSABLE_ENTITY, "validasi gagal: gudang XYZ"),
+            Status::Unexpected
+        );
+        // Explicit required-field and stock-shortage messages still classify.
+        assert_eq!(
+            classify(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "validasi gagal: kolom wajib 'X' (x) belum diisi"
+            ),
+            Status::NeedsPayload
+        );
+        assert_eq!(
+            classify(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "validasi gagal: stok tidak mencukupi"
+            ),
+            Status::NeedsSeed
         );
     }
 }

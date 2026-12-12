@@ -17,6 +17,7 @@ Seluruh perubahan dicatat secara kronologis sesuai gerbang validasi (*Phase Gate
 ### Verifikasi
 - `cargo run --offline -p countimo-codegen -- --specs-dir specs --out-root . check`: `826/826 DocType up-to-date, 0 drift, 0 errors`.
 - `cargo clippy --workspace --all-targets --offline -- -D warnings`: `0` warning/error.
+- `cargo deny --offline --target x86_64-unknown-linux-gnu check licenses`: `licenses ok` (3 peringatan *allowance* tak terpakai, non-blocking).
 - `DATABASE_URL=postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev COUNTIMO_PG_DUMP_BIN=/nonexistent/pg_dump COUNTIMO_PG_RESTORE_BIN=/nonexistent/pg_restore cargo test --offline --workspace`: `173 passed, 0 failed` (backend `pg_dump`/`pg_restore` container dipaksa karena klien host 17.x tidak kompatibel dengan PG16).
 - `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline`: `2 passed, 0 failed`.
 - `npm --prefix apps/desktop run typecheck && npm --prefix apps/desktop run test && npm --prefix apps/desktop run build`: exit `0` (7 berkas / 37 tes lulus, `vite build` sukses).
