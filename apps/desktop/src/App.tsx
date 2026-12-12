@@ -7,6 +7,11 @@ import { AuthProvider, BootstrapWizard, LoginView, useAuth } from "./auth";
 import { MetadataFormView } from "./components/MetadataFormView";
 import { MetadataTreeView } from "./components/MetadataTreeView";
 import { WorkspaceRenderer } from "./components/WorkspaceRenderer";
+import { ReportViewer } from "./components/ReportViewer";
+import { PrintPreview } from "./components/PrintPreview";
+import { BankReconcileView } from "./components/BankReconcileView";
+import { ManufacturingProgressView } from "./components/ManufacturingProgressView";
+import { PosView } from "./components/PosView";
 import {
   apiClient,
   getApiAccessToken,
@@ -30,6 +35,39 @@ interface ActiveFormState {
   docName: string; // "__new__" when creating
   initialDoc: Record<string, unknown>;
   mode: "modal" | "fullscreen";
+}
+
+export type ShellViewKind =
+  | "doctype"
+  | "overview"
+  | "experience"
+  | "admin_server"
+  | "report"
+  | "print"
+  | "bank_reconcile"
+  | "manufacturing"
+  | "pos";
+
+/** Maps a navigation tab to the shell view that renders it. */
+export function resolveTabViewKind(tab: NavSubTab): ShellViewKind {
+  switch (tab.targetType) {
+    case "overview":
+      return "overview";
+    case "experience":
+      return "experience";
+    case "report":
+      return "report";
+    case "print":
+      return "print";
+    case "bank_reconcile":
+      return "bank_reconcile";
+    case "manufacturing":
+      return "manufacturing";
+    case "pos":
+      return "pos";
+    default:
+      return "doctype";
+  }
 }
 
 export const AREA_WORKSPACES: Record<AreaNavId, string[]> = {
@@ -267,9 +305,7 @@ export function CountimoShell() {
   const [activeAreaId, setActiveAreaId] = useState<AreaNavId>("penjualan");
   const [activeTabId, setActiveTabId] = useState<string>("faktur");
   const [activeDoctypeSlug, setActiveDoctypeSlug] = useState<string | null>("sales_invoice");
-  const [viewKind, setViewKind] = useState<"doctype" | "overview" | "experience" | "admin_server">(
-    "doctype",
-  );
+  const [viewKind, setViewKind] = useState<ShellViewKind>("doctype");
   const [treeMode, setTreeMode] = useState(false);
 
   const [bootPayload, setBootPayload] = useState<BootPayload | null>(null);
@@ -466,12 +502,9 @@ export function CountimoShell() {
     setActiveForm(null);
     setActiveChipKey(null);
     setSelectedWorkspaceName(null);
-    if (tab.targetType === "overview") {
-      setViewKind("overview");
-      setActiveDoctypeSlug(null);
-      setTreeMode(false);
-    } else if (tab.targetType === "experience") {
-      setViewKind("experience");
+    const kind = resolveTabViewKind(tab);
+    if (kind !== "doctype") {
+      setViewKind(kind);
       setActiveDoctypeSlug(null);
       setTreeMode(false);
     } else {
@@ -913,6 +946,16 @@ export function CountimoShell() {
               <div className="flex-1 min-h-0 overflow-y-auto pr-1">
                 <AdminServerConsole />
               </div>
+            ) : viewKind === "report" ? (
+              <ReportViewer />
+            ) : viewKind === "print" ? (
+              <PrintPreview />
+            ) : viewKind === "bank_reconcile" ? (
+              <BankReconcileView />
+            ) : viewKind === "manufacturing" ? (
+              <ManufacturingProgressView />
+            ) : viewKind === "pos" ? (
+              <PosView />
             ) : viewKind === "experience" ? (
               <ExperienceSettingsView />
             ) : viewKind === "doctype" && currentSchema && treeMode && currentSchema.kind === "tree" ? (

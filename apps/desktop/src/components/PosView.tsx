@@ -1,0 +1,536 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Plus, Printer, Receipt, ShoppingCart, Trash2 } from "lucide-react";
+import {
+  apiClient,
+  type PosSubmitOutcome,
+} from "../engine/apiClient";
+import {
+  docOptions,
+  errorMessage,
+  formatCurrency,
+  toNumber,
+  type DocOption,
+} from "./domainViewUtils";
+
+const inputStyle = {
+  backgroundColor: "var(--bg-subtle)",
+  border: "1px solid var(--border-default)",
+  color: "var(--text-primary)",
+} as const;
+
+interface ItemRow {
+  key: number;
+  item_code: string;
+  qty: string;
+  rate: string;
+}
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export function PosView() {
+  const nextKey = useRef(2);
+  const [customers, setCustomers] = useState<DocOption[]>([]);
+  const [accounts, setAccounts] = useState<DocOption[]>([]);
+  const [items, setItems] = useState<DocOption[]>([]);
+  const [paymentModes, setPaymentModes] = useState<DocOption[]>([]);
+  const [masterError, setMasterError] = useState<string | null>(null);
+
+  const [company, setCompany] = useState("");
+  const [customer, setCustomer] = useState("");
+  const [postingDate, setPostingDate] = useState(todayIso);
+  const [debitTo, setDebitTo] = useState("");
+  const [cashAccount, setCashAccount] = useState("");
+  const [incomeAccount, setIncomeAccount] = useState("");
+  const [warehouse, setWarehouse] = useState("");
+  const [paymentMode, setPaymentMode] = useState("Cash");
+  const [paymentAccount, setPaymentAccount] = useState("");
+  const [amount, setAmount] = useState("");
+  const [rows, setRows] = useState<ItemRow[]>([{ key: 1, item_code: "", qty: "1", rate: "" }]);
+
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<PosSubmitOutcome | null>(null);
+  const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
+  const [receiptError, setReceiptError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loads = [
+      apiClient.listDocs("customer").then((res) => {
+        if (cancelled) return;
+        const options = docOptions(res.items, "customer_name");
+        setCustomers(options);
+        setCustomer((prev) => prev || options[0]?.value || "");
+      }),
+      apiClient.listDocs("account").then((res) => {
+        if (cancelled) return;
+        const options = docOptions(res.items, "account_name");
+        setAccounts(options);
+        setDebitTo((prev) => prev || options[0]?.value || "");
+        setCashAccount((prev) => prev || options[0]?.value || "");
+        setIncomeAccount((prev) => prev || options[0]?.value || "");
+        setPaymentAccount((prev) => prev || options[0]?.value || "");
+      }),
+      apiClient.listDocs("item").then((res) => {
+        if (cancelled) return;
+        setItems(docOptions(res.items, "item_name"));
+      }),
+      apiClient.listDocs("mode_of_payment").then((res) => {
+        if (cancelled) return;
+        const options = docOptions(res.items, "mode_of_payment");
+        setPaymentModes(options);
+        setPaymentMode((prev) => prev || options[0]?.value || "Cash");
+      }),
+    ];
+    void Promise.allSettled(loads).then((results) => {
+      if (cancelled) return;
+      const failed = results.find((result) => result.status === "rejected");
+      if (failed && failed.status === "rejected") {
+        setMasterError(errorMessage(failed.reason, "Sebagian data induk gagal dimuat"));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (receiptUrl) URL.revokeObjectURL(receiptUrl);
+    };
+  }, [receiptUrl]);
+
+  const grandTotal = useMemo(
+    () => rows.reduce((sum, row) => sum + toNumber(row.qty) * toNumber(row.rate), 0),
+    [rows],
+  );
+  const paid = toNumber(amount);
+  const change = paid - grandTotal;
+
+  const updateRow = (key: number, patch: Partial<ItemRow>) => {
+    setRows((prev) => prev.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  };
+
+  const addRow = () => {
+    setRows((prev) => [...prev, { key: nextKey.current++, item_code: "", qty: "1", rate: "" }]);
+  };
+
+  const removeRow = (key: number) => {
+    setRows((prev) => (prev.length === 1 ? prev : prev.filter((row) => row.key !== key)));
+  };
+
+  const submit = useCallback(async () => {
+    setError(null);
+    setOutcome(null);
+    setReceiptError(null);
+    const cleanItems = rows.filter((row) => row.item_code.trim() && toNumber(row.qty) > 0);
+    if (!company.trim() || !customer.trim() || cleanItems.length === 0) {
+      setError("Perusahaan, pelanggan, dan minimal satu item wajib diisi.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const created = await apiClient.createDoc("pos_invoice", {
+        company: company.trim(),
+        customer: customer.trim(),
+        posting_date: postingDate,
+        currency: "IDR",
+        conversion_rate: 1,
+        debit_to: debitTo || undefined,
+        cash_bank_account: cashAccount || undefined,
+        grand_total: grandTotal,
+        items: cleanItems.map((row) => ({
+          item_code: row.item_code.trim(),
+          qty: toNumber(row.qty),
+          rate: toNumber(row.rate),
+          income_account: incomeAccount || undefined,
+          warehouse: warehouse.trim() || undefined,
+        })),
+        payments: [
+          {
+            mode_of_payment: paymentMode,
+            account: paymentAccount || cashAccount || undefined,
+            amount: paid,
+          },
+        ],
+      });
+      const result = await apiClient.submitPosInvoice(String(created.name));
+      setOutcome(result);
+    } catch (err) {
+      setError(errorMessage(err, "Gagal membuat atau membayar POS Invoice"));
+    } finally {
+      setSaving(false);
+    }
+  }, [
+    company,
+    customer,
+    postingDate,
+    debitTo,
+    cashAccount,
+    grandTotal,
+    rows,
+    incomeAccount,
+    warehouse,
+    paymentMode,
+    paymentAccount,
+    paid,
+  ]);
+
+  const printReceipt = useCallback(
+    async (paper: "58" | "80") => {
+      if (!outcome) return;
+      setReceiptError(null);
+      try {
+        const blob = await apiClient.printDocPdf("pos_invoice", outcome.voucher_no, { paper });
+        if (receiptUrl) URL.revokeObjectURL(receiptUrl);
+        setReceiptUrl(URL.createObjectURL(blob));
+      } catch (err) {
+        setReceiptError(errorMessage(err, "Gagal mencetak struk"));
+      }
+    },
+    [outcome, receiptUrl],
+  );
+
+  return (
+    <div className="space-y-4 overflow-y-auto h-full pr-1" data-countimo-view="pos">
+      <div>
+        <h1 className="m-0 font-semibold" style={{ fontSize: "var(--fs-h1)" }}>
+          Kasir (POS)
+        </h1>
+        <p className="m-0 mt-0.5" style={{ fontSize: "var(--fs-hint)", color: "var(--text-secondary)" }}>
+          Buat POS Invoice, terima pembayaran, lalu cetak struk 58/80 mm.
+        </p>
+      </div>
+
+      {masterError && (
+        <div className="countimo-card p-2.5 text-[12px]" style={{ color: "var(--status-warn)" }}>
+          {masterError}
+        </div>
+      )}
+
+      <section className="countimo-card p-4 space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+          <label className="flex flex-col gap-1 text-[12px]">
+            <span style={{ color: "var(--text-secondary)" }}>Perusahaan</span>
+            <input
+              value={company}
+              onChange={(e) => setCompany(e.target.value)}
+              placeholder="Nama perusahaan"
+              className="px-2.5 py-1.5 rounded-[10px]"
+              style={inputStyle}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-[12px]">
+            <span style={{ color: "var(--text-secondary)" }}>Pelanggan</span>
+            <select
+              value={customer}
+              onChange={(e) => setCustomer(e.target.value)}
+              className="px-2.5 py-1.5 rounded-[10px]"
+              style={inputStyle}
+            >
+              <option value="">Pilih pelanggan...</option>
+              {customers.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-[12px]">
+            <span style={{ color: "var(--text-secondary)" }}>Tanggal</span>
+            <input
+              type="date"
+              value={postingDate}
+              onChange={(e) => setPostingDate(e.target.value)}
+              className="px-2.5 py-1.5 rounded-[10px]"
+              style={inputStyle}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-[12px]">
+            <span style={{ color: "var(--text-secondary)" }}>Gudang (opsional)</span>
+            <input
+              value={warehouse}
+              onChange={(e) => setWarehouse(e.target.value)}
+              placeholder="Gudang pengeluaran stok"
+              className="px-2.5 py-1.5 rounded-[10px]"
+              style={inputStyle}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-[12px]">
+            <span style={{ color: "var(--text-secondary)" }}>Akun Piutang</span>
+            <select
+              value={debitTo}
+              onChange={(e) => setDebitTo(e.target.value)}
+              className="px-2.5 py-1.5 rounded-[10px]"
+              style={inputStyle}
+            >
+              <option value="">Pilih akun...</option>
+              {accounts.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-[12px]">
+            <span style={{ color: "var(--text-secondary)" }}>Akun Kas/Bank</span>
+            <select
+              value={cashAccount}
+              onChange={(e) => setCashAccount(e.target.value)}
+              className="px-2.5 py-1.5 rounded-[10px]"
+              style={inputStyle}
+            >
+              <option value="">Pilih akun...</option>
+              {accounts.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-[12px]">
+            <span style={{ color: "var(--text-secondary)" }}>Akun Pendapatan Item</span>
+            <select
+              value={incomeAccount}
+              onChange={(e) => setIncomeAccount(e.target.value)}
+              className="px-2.5 py-1.5 rounded-[10px]"
+              style={inputStyle}
+            >
+              <option value="">Pilih akun...</option>
+              {accounts.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <section className="countimo-card p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 font-semibold text-[13px]">
+            <ShoppingCart size={14} style={{ color: "var(--accent-emerald)" }} />
+            <span>Keranjang</span>
+          </div>
+          <button
+            type="button"
+            onClick={addRow}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] cursor-pointer"
+            style={{
+              backgroundColor: "var(--bg-subtle)",
+              border: "1px solid var(--border-default)",
+              color: "var(--text-primary)",
+            }}
+          >
+            <Plus size={12} /> Tambah Baris
+          </button>
+        </div>
+
+        <div className="space-y-2">
+          {rows.map((row) => (
+            <div key={row.key} className="grid grid-cols-[minmax(0,2fr)_70px_110px_32px] gap-2 items-end">
+              <label className="flex flex-col gap-1 text-[11px]">
+                <span style={{ color: "var(--text-muted)" }}>Barang</span>
+                <select
+                  value={row.item_code}
+                  onChange={(e) => updateRow(row.key, { item_code: e.target.value })}
+                  className="px-2 py-1.5 rounded-[8px]"
+                  style={inputStyle}
+                >
+                  <option value="">Pilih barang...</option>
+                  {items.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-[11px]">
+                <span style={{ color: "var(--text-muted)" }}>Qty</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={row.qty}
+                  onChange={(e) => updateRow(row.key, { qty: e.target.value })}
+                  className="px-2 py-1.5 rounded-[8px] tabular-nums"
+                  style={inputStyle}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-[11px]">
+                <span style={{ color: "var(--text-muted)" }}>Harga</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={row.rate}
+                  onChange={(e) => updateRow(row.key, { rate: e.target.value })}
+                  className="px-2 py-1.5 rounded-[8px] tabular-nums"
+                  style={inputStyle}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => removeRow(row.key)}
+                disabled={rows.length === 1}
+                aria-label="Hapus baris"
+                className="h-[30px] rounded-[8px] cursor-pointer disabled:opacity-40"
+                style={{
+                  backgroundColor: "var(--bg-subtle)",
+                  border: "1px solid var(--border-default)",
+                  color: "var(--status-danger)",
+                }}
+              >
+                <Trash2 size={13} className="mx-auto" />
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex justify-end text-[13px] font-semibold">
+          Total:&nbsp;
+          <span className="tabular-nums" style={{ color: "var(--accent-emerald)" }}>
+            {formatCurrency(grandTotal)}
+          </span>
+        </div>
+      </section>
+
+      <section className="countimo-card p-4 space-y-3">
+        <div className="font-semibold text-[13px]">Pembayaran</div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <label className="flex flex-col gap-1 text-[12px]">
+            <span style={{ color: "var(--text-secondary)" }}>Metode Bayar</span>
+            <select
+              value={paymentMode}
+              onChange={(e) => setPaymentMode(e.target.value)}
+              className="px-2.5 py-1.5 rounded-[10px]"
+              style={inputStyle}
+            >
+              {paymentModes.length === 0 && <option value="Cash">Cash</option>}
+              {paymentModes.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-[12px]">
+            <span style={{ color: "var(--text-secondary)" }}>Akun Pembayaran</span>
+            <select
+              value={paymentAccount}
+              onChange={(e) => setPaymentAccount(e.target.value)}
+              className="px-2.5 py-1.5 rounded-[10px]"
+              style={inputStyle}
+            >
+              <option value="">Ikuti akun kas/bank</option>
+              {accounts.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-[12px]">
+            <span style={{ color: "var(--text-secondary)" }}>Nominal Dibayar</span>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              className="px-2.5 py-1.5 rounded-[10px] tabular-nums"
+              style={inputStyle}
+            />
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-[12px]" style={{ color: "var(--text-secondary)" }}>
+            Kembalian:&nbsp;
+            <span className="font-semibold tabular-nums" style={{ color: change < 0 ? "var(--status-danger)" : "var(--accent-emerald)" }}>
+              {formatCurrency(change)}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void submit()}
+            disabled={saving}
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer disabled:opacity-60"
+            style={{ backgroundColor: "var(--accent-emerald)", color: "#FFFFFF", border: "none" }}
+          >
+            <Receipt size={13} />
+            {saving ? "Memproses..." : "Buat & Bayar"}
+          </button>
+        </div>
+
+        {error && (
+          <div role="alert" className="text-[12.5px]" style={{ color: "var(--status-danger)" }}>
+            {error}
+          </div>
+        )}
+      </section>
+
+      {outcome && (
+        <section className="countimo-card p-4 space-y-3" data-countimo-outcome="pos_submit">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="font-semibold text-[13px]">POS Invoice {outcome.voucher_no} berhasil dibayar</div>
+              <div className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+                Total {formatCurrency(outcome.grand_total)} · Dibayar {formatCurrency(outcome.paid_amount)}
+              </div>
+            </div>
+            <div className="text-right">
+              <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                Kembalian
+              </div>
+              <div className="font-semibold tabular-nums text-[15px]" style={{ color: "var(--accent-emerald)" }}>
+                {formatCurrency(outcome.change_amount)}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[12px]" style={{ color: "var(--text-secondary)" }}>
+              Cetak struk:
+            </span>
+            {(["58", "80"] as const).map((paper) => (
+              <button
+                key={paper}
+                type="button"
+                onClick={() => void printReceipt(paper)}
+                data-countimo-action={`print_receipt_${paper}`}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11.5px] cursor-pointer"
+                style={{
+                  backgroundColor: "var(--bg-subtle)",
+                  border: "1px solid var(--border-default)",
+                  color: "var(--text-primary)",
+                }}
+              >
+                <Printer size={12} /> {paper} mm
+              </button>
+            ))}
+          </div>
+
+          {receiptError && (
+            <div role="alert" className="text-[12px]" style={{ color: "var(--status-danger)" }}>
+              {receiptError}
+            </div>
+          )}
+
+          {receiptUrl && (
+            <iframe
+              title="Struk PDF"
+              src={receiptUrl}
+              data-countimo-receipt-preview
+              className="w-full rounded-[10px]"
+              style={{ height: "360px", border: "1px solid var(--border-default)" }}
+            />
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

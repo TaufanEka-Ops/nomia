@@ -14,6 +14,46 @@ export interface DocListResponse {
   total: number;
 }
 
+export interface ReportCatalogItem {
+  id: string;
+  label: string;
+  available: boolean;
+}
+
+export interface ReportCatalogResponse {
+  items: ReportCatalogItem[];
+  total: number;
+}
+
+export interface RunReportFilters {
+  company: string;
+  from_date?: string | null;
+  to_date?: string | null;
+}
+
+export interface PrintFormatItem {
+  name: string;
+  doc_type: string | null;
+  paper_size: string | null;
+  standard: string | null;
+  disabled: boolean;
+}
+
+export interface PrintFormatsResponse {
+  items: PrintFormatItem[];
+  total: number;
+}
+
+export interface PosSubmitOutcome {
+  voucher_no: string;
+  grand_total: string | number;
+  paid_amount: string | number;
+  change_amount: string | number;
+  gl_entries: number;
+  stock_ledger_entries: number;
+  repost_queued: number;
+}
+
 export interface TreeNodeItem {
   name: string;
   title: string;
@@ -370,6 +410,52 @@ export const apiClient = {
         method: "PUT",
         body: JSON.stringify(payload),
       },
+    );
+  },
+
+  listReports(): Promise<ReportCatalogResponse> {
+    return requestJson("/api/v1/reports");
+  },
+
+  runReport(id: string, filters: RunReportFilters): Promise<Record<string, unknown>> {
+    return requestJson(`/api/v1/reports/${encodeURIComponent(id)}/run`, {
+      method: "POST",
+      body: JSON.stringify(filters),
+    });
+  },
+
+  listPrintFormats(): Promise<PrintFormatsResponse> {
+    return requestJson("/api/v1/print/formats");
+  },
+
+  async printDocPdf(
+    slug: string,
+    name: string,
+    options: { paper?: string; action?: "pdf" | "preview" | "escpos" } = {},
+  ): Promise<Blob> {
+    const action = options.action ?? "pdf";
+    const paper = options.paper ? `?paper=${encodeURIComponent(options.paper)}` : "";
+    const resp = await authorizedFetch(
+      `/api/v1/print/${encodeURIComponent(slug)}/${encodeURIComponent(name)}/${action}${paper}`,
+    );
+    if (!resp.ok) {
+      const text = await resp.text();
+      let message = `Gagal mencetak dokumen (${resp.status})`;
+      try {
+        const parsed = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+        if (typeof parsed.error === "string") message = parsed.error;
+      } catch {
+        // Non-JSON error body: keep the generic message.
+      }
+      throw new ApiHttpError(resp.status, message);
+    }
+    return resp.blob();
+  },
+
+  submitPosInvoice(name: string): Promise<PosSubmitOutcome> {
+    return requestJson(
+      `/api/v1/pos/invoices/${encodeURIComponent(name)}/submit`,
+      { method: "POST" },
     );
   },
 

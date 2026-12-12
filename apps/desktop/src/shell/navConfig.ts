@@ -3,8 +3,16 @@ import type { AreaNavId } from "../engine/types";
 export interface NavSubTab {
   id: string;
   label: string;
-  /** Target DocType slug, or special view (`overview` | `experience`) */
-  targetType: "doctype" | "overview" | "experience";
+  /** Target DocType slug, or special view (`overview` | `experience` | domain views) */
+  targetType:
+    | "doctype"
+    | "overview"
+    | "experience"
+    | "report"
+    | "print"
+    | "bank_reconcile"
+    | "manufacturing"
+    | "pos";
   slug?: string;
   /** Optional level-3 dropdown sub-items inside this tab */
   dropdown?: { label: string; slug: string }[];
@@ -47,6 +55,8 @@ export const NAV_AREAS: NavAreaConfig[] = [
       { id: "pengiriman", label: "Pengiriman", targetType: "doctype", slug: "delivery_note" },
       { id: "faktur", label: "Faktur", targetType: "doctype", slug: "sales_invoice" },
       { id: "pelanggan", label: "Pelanggan", targetType: "doctype", slug: "customer" },
+      { id: "pos", label: "Kasir (POS)", targetType: "pos" },
+      { id: "cetak", label: "Cetak Dokumen", targetType: "print" },
       {
         id: "penjualan_lainnya",
         label: "Lainnya",
@@ -111,6 +121,7 @@ export const NAV_AREAS: NavAreaConfig[] = [
       { id: "rencana", label: "Rencana Produksi", targetType: "doctype", slug: "production_plan" },
       { id: "perintah", label: "Perintah Kerja", targetType: "doctype", slug: "work_order" },
       { id: "kartu_kerja", label: "Kartu Kerja", targetType: "doctype", slug: "job_card" },
+      { id: "progres_produksi", label: "Progres Produksi", targetType: "manufacturing" },
       {
         id: "stasiun_op",
         label: "Stasiun & Operasi",
@@ -130,6 +141,7 @@ export const NAV_AREAS: NavAreaConfig[] = [
     icon: "wallet",
     tabs: [
       { id: "pembayaran", label: "Bukti Pembayaran", targetType: "doctype", slug: "payment_entry" },
+      { id: "rekonsiliasi", label: "Rekonsiliasi Bank", targetType: "bank_reconcile" },
     ],
   },
   {
@@ -140,6 +152,7 @@ export const NAV_AREAS: NavAreaConfig[] = [
       { id: "jurnal", label: "Jurnal Umum", targetType: "doctype", slug: "journal_entry" },
       { id: "coa", label: "Bagan Akun (COA)", targetType: "doctype", slug: "account" },
       { id: "pusat_biaya", label: "Pusat Biaya", targetType: "doctype", slug: "cost_center" },
+      { id: "laporan_keuangan", label: "Laporan Keuangan", targetType: "report" },
       {
         id: "buku_pembantu",
         label: "Buku & Detail",
