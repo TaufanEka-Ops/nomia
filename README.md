@@ -6,7 +6,7 @@
 
 ---
 
-## Arsitektur Monorepo (Status: Fase 2 Gate Passed — `v0.3.0-phase-2`)
+## Arsitektur Monorepo (Status: Fase 2 Gap Closure Passed — `v0.3.1-phase-2-closure`)
 
 ```text
 countimo/
@@ -45,6 +45,8 @@ Untuk peta lengkap arsitektur, roadmap Fase 0–4, dan sistem desain visual, lih
    cargo run --offline -p countimo-codegen -- --specs-dir specs --out-root . check
    cargo deny --offline --target x86_64-unknown-linux-gnu check licenses
    DATABASE_URL=postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev cargo test --offline --workspace
+   # Jika pg_dump/pg_restore host ber-versi 17.x sementara server PG16, paksa backend container:
+   # COUNTIMO_PG_DUMP_BIN=/nonexistent/pg_dump COUNTIMO_PG_RESTORE_BIN=/nonexistent/pg_restore
    cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline
    npm --prefix apps/desktop run typecheck && npm --prefix apps/desktop run test && npm --prefix apps/desktop run build
    ```

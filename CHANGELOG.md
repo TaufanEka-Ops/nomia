@@ -4,6 +4,25 @@ Seluruh perubahan dicatat secara kronologis sesuai gerbang validasi (*Phase Gate
 
 ---
 
+## `[v0.3.1-phase-2-closure]` — 2026-12-12 (Bukti Cakupan & Dokumentasi Submittable Fase 2)
+
+### Ditambahkan
+- **Tes smoke Submittable Fase 2** [`crates/countimo-server/tests/m2_submittable_smoke_pg16.rs`](./crates/countimo-server/tests/m2_submittable_smoke_pg16.rs): menurunkan 61 DocType `submittable` modul Fase 2 langsung dari `specs/doctypes/*.json` (Accounts 27, Buying 4, ERPNext Indonesia Localisation 2, Manufacturing 8, Selling 4, Setup 1, Stock 15), lalu untuk tiap DocType mencoba draf create → submit → cancel lewat router HTTP nyata dan mengklasifikasikan hasilnya secara jujur (`ok`, `needs_payload`, `needs_seed`, `unsupported`). Tes menolak 5xx/panic tak terduga dan mewajibkan core set `delivery_note`, `purchase_receipt`, `stock_entry`, `stock_reconciliation` benar-benar menyelesaikan create → submit → cancel.
+- **Apendiks status implementasi** di [`docs/09-Matriks-Paritas-dan-Ketertelusuran.md`](./docs/09-Matriks-Paritas-dan-Ketertelusuran.md): tabel 61 DocType + ringkasan kategori (tanpa mengubah angka paritas yang ada).
+
+### Hasil cakupan (bukti otomatis, bukan klaim)
+- Total 61 | `ok` 4 | `needs_payload` 45 | `needs_seed` 0 | `unsupported` 12.
+- 12 DocType `unsupported` berhasil dibuat sebagai draf tetapi endpoint submit generik belum punya engine selain voucher stok; 45 DocType berhenti di validasi field wajib sehingga butuh payload domain khusus.
+
+### Verifikasi
+- `cargo run --offline -p countimo-codegen -- --specs-dir specs --out-root . check`: `826/826 DocType up-to-date, 0 drift, 0 errors`.
+- `cargo clippy --workspace --all-targets --offline -- -D warnings`: `0` warning/error.
+- `DATABASE_URL=postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev COUNTIMO_PG_DUMP_BIN=/nonexistent/pg_dump COUNTIMO_PG_RESTORE_BIN=/nonexistent/pg_restore cargo test --offline --workspace`: `173 passed, 0 failed` (backend `pg_dump`/`pg_restore` container dipaksa karena klien host 17.x tidak kompatibel dengan PG16).
+- `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline`: `2 passed, 0 failed`.
+- `npm --prefix apps/desktop run typecheck && npm --prefix apps/desktop run test && npm --prefix apps/desktop run build`: exit `0` (7 berkas / 37 tes lulus, `vite build` sukses).
+
+---
+
 ## `[v0.3.0-phase-2]` — 2026-12-10 (Fase 2: ERP Inti UMKM — Akuntansi, Stok, Manufaktur, O2C/P2P, CoreTax & Cetak)
 
 ### Ditambahkan
