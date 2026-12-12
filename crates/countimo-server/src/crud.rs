@@ -455,6 +455,46 @@ async fn attach_children(
     Ok(())
 }
 
+/// Serializes and checks the `(production_plan, production_plan_item)` key of
+/// a Work Order. The tuple has no DB unique constraint because the spec/codegen
+/// surface only supports single-field unique indexes, so every write path must
+/// take this transaction-scoped advisory lock before checking.
+///
+/// Returns the name of another non-cancelled Work Order holding the tuple.
+pub(crate) async fn lock_work_order_production_plan_item(
+    tx: &mut Transaction<'_, Postgres>,
+    company: &str,
+    production_plan: Option<&str>,
+    production_plan_item: Option<&str>,
+    exclude_name: Option<&str>,
+) -> Result<Option<String>, ServerError> {
+    let (Some(plan), Some(item)) = (production_plan, production_plan_item) else {
+        return Ok(None);
+    };
+    let (plan, item) = (plan.trim(), item.trim());
+    if plan.is_empty() || item.is_empty() {
+        return Ok(None);
+    }
+    let lock_key = format!("work_order:{company}:{plan}:{item}");
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(&lock_key)
+        .execute(&mut **tx)
+        .await?;
+    let existing: Option<String> = sqlx::query_scalar(
+        "SELECT name FROM doc_work_order \
+         WHERE company = $1 AND production_plan = $2 AND production_plan_item = $3 \
+           AND docstatus <> 2 AND ($4::text IS NULL OR name <> $4) \
+         ORDER BY name LIMIT 1",
+    )
+    .bind(company)
+    .bind(plan)
+    .bind(item)
+    .bind(exclude_name)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(existing)
+}
+
 pub(crate) async fn insert_physical_row(
     tx: &mut Transaction<'_, Postgres>,
     spec: &DoctypeSpec,
@@ -999,6 +1039,22 @@ async fn v1_create_doc_inner(
     let mut auth_tx = AuthorizedTx::begin(&state.pool, principal).await?;
     FetchFromResolver::resolve_for_write(auth_tx.tx_mut(), &state.registry, spec, &mut payload)
         .await?;
+    if spec.slug == "work_order" {
+        let company = payload
+            .get("company")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let plan = payload.get("production_plan").and_then(Value::as_str);
+        let item = payload.get("production_plan_item").and_then(Value::as_str);
+        if let Some(existing) =
+            lock_work_order_production_plan_item(auth_tx.tx_mut(), company, plan, item, None)
+                .await?
+        {
+            return Err(ServerError::Conflict(format!(
+                "Work Order '{existing}' sudah memakai Production Plan item tersebut"
+            )));
+        }
+    }
 
     let name = generate_doc_name(auth_tx.tx_mut(), spec, &payload).await?;
     let parent_ctx = if spec.kind == EntityKind::ChildTable {
@@ -1233,6 +1289,33 @@ async fn v1_update_doc_inner(
     if current_status == DocStatus::Draft {
         FetchFromResolver::resolve_for_write(auth_tx.tx_mut(), &state.registry, spec, &mut payload)
             .await?;
+    }
+
+    if spec.slug == "work_order" {
+        let existing_company: Option<String> = existing_row.try_get("company")?;
+        let existing_plan: Option<String> = existing_row.try_get("production_plan")?;
+        let existing_item: Option<String> = existing_row.try_get("production_plan_item")?;
+        let resolved = |key: &str, existing: Option<String>| match payload.get(key) {
+            Some(Value::Null) => None,
+            Some(value) => value.as_str().map(str::to_owned),
+            None => existing,
+        };
+        let company = resolved("company", existing_company);
+        let plan = resolved("production_plan", existing_plan);
+        let item = resolved("production_plan_item", existing_item);
+        if let Some(existing) = lock_work_order_production_plan_item(
+            auth_tx.tx_mut(),
+            company.as_deref().unwrap_or_default(),
+            plan.as_deref(),
+            item.as_deref(),
+            Some(name),
+        )
+        .await?
+        {
+            return Err(ServerError::Conflict(format!(
+                "Work Order '{existing}' sudah memakai Production Plan item tersebut"
+            )));
+        }
     }
 
     let physical_map: BTreeMap<&str, &FieldSpec> = physical_field_specs(spec)

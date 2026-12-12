@@ -800,15 +800,15 @@ pub async fn make_work_orders_from_production_plan(
     let mut skipped = 0usize;
     let mut names = Vec::new();
     for (index, work_order) in planned.iter().enumerate() {
-        let exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM doc_work_order \
-             WHERE production_plan = $1 AND production_plan_item = $2)",
+        let existing = crate::crud::lock_work_order_production_plan_item(
+            tx.tx_mut(),
+            &body.company,
+            Some(&work_order.production_plan),
+            Some(&work_order.production_plan_item),
+            None,
         )
-        .bind(&work_order.production_plan)
-        .bind(&work_order.production_plan_item)
-        .fetch_one(&mut **tx.tx_mut())
         .await?;
-        if exists {
+        if existing.is_some() {
             skipped += 1;
             continue;
         }

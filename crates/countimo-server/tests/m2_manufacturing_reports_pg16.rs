@@ -502,3 +502,99 @@ async fn workstation_rate_is_persisted_when_routing_has_no_rate() {
     assert_eq!(costing.hpp_per_unit, Money::new(Decimal::from(110)));
     assert_eq!(planned_cost, costing.operation_cost.as_decimal());
 }
+
+fn work_order_payload(
+    company: &str,
+    plan_item: Option<(&str, &str)>,
+) -> serde_json::Value {
+    let mut payload = json!({
+        "company": company,
+        "naming_series": "MFG-WO-.YYYY.-",
+        "production_item": "FG",
+        "bom_no": "BOM-GENERIC",
+        "qty": 1,
+        "planned_start_date": "2026-12-12T00:00:00Z",
+    });
+    if let Some((plan, item)) = plan_item {
+        payload["production_plan"] = json!(plan);
+        payload["production_plan_item"] = json!(item);
+    }
+    payload
+}
+
+async fn create_work_order(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, countimo_server::ServerError> {
+    countimo_server::crud::v1_create_doc(
+        axum::extract::State(state.clone()),
+        axum::extract::Path("work_order".to_owned()),
+        countimo_server::auth_routes::ApiV1Principal(principal.clone()),
+        axum::Json(payload),
+    )
+    .await
+    .map(|(_, axum::Json(value))| value)
+}
+
+#[tokio::test]
+async fn generic_work_order_create_rejects_duplicate_production_plan_item() {
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company = format!("PT MFG CRUD {suffix}");
+    let principal = principal(&company, suffix);
+    let state = AppState::new(pool.clone(), registry());
+    let plan = format!("PP-CRUD-{suffix}");
+    let item = format!("PPI-CRUD-{suffix}");
+
+    let first = create_work_order(
+        &state,
+        &principal,
+        work_order_payload(&company, Some((&plan, &item))),
+    )
+    .await
+    .unwrap();
+
+    let duplicate = create_work_order(
+        &state,
+        &principal,
+        work_order_payload(&company, Some((&plan, &item))),
+    )
+    .await;
+    assert!(
+        matches!(duplicate, Err(countimo_server::ServerError::Conflict(_))),
+        "duplikat harus ditolak, dapat {duplicate:?}"
+    );
+
+    // Unrelated Work Order without production plan fields still succeeds.
+    create_work_order(&state, &principal, work_order_payload(&company, None))
+        .await
+        .unwrap();
+
+    // Updating an unrelated Work Order onto the same tuple is rejected too.
+    let unrelated: String = sqlx::query_scalar(
+        "SELECT name FROM doc_work_order WHERE company = $1 AND production_plan IS NULL LIMIT 1",
+    )
+    .bind(&company)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let updated = countimo_server::crud::v1_update_doc(
+        axum::extract::State(state.clone()),
+        axum::extract::Path(("work_order".to_owned(), unrelated)),
+        countimo_server::auth_routes::ApiV1Principal(principal.clone()),
+        axum::Json(json!({
+            "production_plan": plan,
+            "production_plan_item": item,
+        })),
+    )
+    .await;
+    assert!(
+        matches!(updated, Err(countimo_server::ServerError::Conflict(_))),
+        "update ke tuple yang sama harus ditolak, dapat {updated:?}"
+    );
+    assert_eq!(first["production_plan"], json!(plan));
+}
