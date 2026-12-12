@@ -5,10 +5,13 @@ import {
   type PosSubmitOutcome,
 } from "../engine/apiClient";
 import {
+  addDecimal,
+  compareDecimal,
   docOptions,
   errorMessage,
   formatCurrency,
-  toNumber,
+  multiplyDecimal,
+  subtractDecimal,
   type DocOption,
 } from "./domainViewUtils";
 
@@ -52,6 +55,7 @@ export function PosView() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<PosSubmitOutcome | null>(null);
+  const [pendingInvoice, setPendingInvoice] = useState<string | null>(null);
   const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
   const [receiptError, setReceiptError] = useState<string | null>(null);
 
@@ -68,10 +72,22 @@ export function PosView() {
         if (cancelled) return;
         const options = docOptions(res.items, "account_name");
         setAccounts(options);
-        setDebitTo((prev) => prev || options[0]?.value || "");
-        setCashAccount((prev) => prev || options[0]?.value || "");
-        setIncomeAccount((prev) => prev || options[0]?.value || "");
-        setPaymentAccount((prev) => prev || options[0]?.value || "");
+        const receivable = res.items.find(
+          (item) => String(item.account_type ?? "") === "Receivable",
+        )?.name;
+        const cashOrBank = res.items.find((item) =>
+          ["Cash", "Bank"].includes(String(item.account_type ?? "")),
+        )?.name;
+        const income = res.items.find(
+          (item) =>
+            String(item.root_type ?? "") === "Income" ||
+            String(item.account_type ?? "") === "Income Account",
+        )?.name;
+        // Never guess: leave a field empty when no account of the right kind exists.
+        setDebitTo((prev) => prev || String(receivable ?? ""));
+        setCashAccount((prev) => prev || String(cashOrBank ?? ""));
+        setIncomeAccount((prev) => prev || String(income ?? ""));
+        setPaymentAccount((prev) => prev || String(cashOrBank ?? ""));
       }),
       apiClient.listDocs("item").then((res) => {
         if (cancelled) return;
@@ -102,12 +118,14 @@ export function PosView() {
     };
   }, [receiptUrl]);
 
-  const grandTotal = useMemo(
-    () => rows.reduce((sum, row) => sum + toNumber(row.qty) * toNumber(row.rate), 0),
+  const lineAmounts = useMemo(
+    () => rows.map((row) => multiplyDecimal(row.qty || "0", row.rate || "0")),
     [rows],
   );
-  const paid = toNumber(amount);
-  const change = paid - grandTotal;
+  const grandTotal = useMemo(() => addDecimal(lineAmounts), [lineAmounts]);
+  const paid = amount.trim();
+  const change = useMemo(() => subtractDecimal(paid || "0", grandTotal), [paid, grandTotal]);
+  const underpaid = compareDecimal(paid || "0", grandTotal) < 0;
 
   const updateRow = (key: number, patch: Partial<ItemRow>) => {
     setRows((prev) => prev.map((row) => (row.key === key ? { ...row, ...patch } : row)));
@@ -121,16 +139,53 @@ export function PosView() {
     setRows((prev) => (prev.length === 1 ? prev : prev.filter((row) => row.key !== key)));
   };
 
+  const submitExisting = useCallback(async (name: string) => {
+    setSaving(true);
+    setError(null);
+    setReceiptError(null);
+    try {
+      const result = await apiClient.submitPosInvoice(name);
+      setOutcome(result);
+      setPendingInvoice(null);
+    } catch (err) {
+      setError(
+        `POS Invoice ${name} sudah dibuat tetapi gagal dibayar: ${errorMessage(
+          err,
+          "submit gagal",
+        )}. Gunakan "Coba submit lagi".`,
+      );
+    } finally {
+      setSaving(false);
+    }
+  }, []);
+
   const submit = useCallback(async () => {
     setError(null);
-    setOutcome(null);
     setReceiptError(null);
-    const cleanItems = rows.filter((row) => row.item_code.trim() && toNumber(row.qty) > 0);
+    if (pendingInvoice) {
+      await submitExisting(pendingInvoice);
+      return;
+    }
+    setOutcome(null);
+    const cleanItems = rows.filter(
+      (row) => row.item_code.trim() && compareDecimal(row.qty || "0", "0") > 0,
+    );
     if (!company.trim() || !customer.trim() || cleanItems.length === 0) {
       setError("Perusahaan, pelanggan, dan minimal satu item wajib diisi.");
       return;
     }
+    if (!debitTo || !cashAccount || !incomeAccount || !paymentAccount) {
+      setError("Akun piutang, kas/bank, pendapatan item, dan akun pembayaran wajib dipilih.");
+      return;
+    }
+    if (compareDecimal(paid || "0", grandTotal) < 0) {
+      setError(
+        `Nominal pembayaran (${formatCurrency(paid)}) kurang dari total (${formatCurrency(grandTotal)}).`,
+      );
+      return;
+    }
     setSaving(true);
+    let createdName: string;
     try {
       const created = await apiClient.createDoc("pos_invoice", {
         company: company.trim(),
@@ -138,28 +193,42 @@ export function PosView() {
         posting_date: postingDate,
         currency: "IDR",
         conversion_rate: 1,
-        debit_to: debitTo || undefined,
-        cash_bank_account: cashAccount || undefined,
+        debit_to: debitTo,
+        cash_bank_account: cashAccount,
         grand_total: grandTotal,
         items: cleanItems.map((row) => ({
           item_code: row.item_code.trim(),
-          qty: toNumber(row.qty),
-          rate: toNumber(row.rate),
-          income_account: incomeAccount || undefined,
+          qty: row.qty.trim(),
+          rate: row.rate.trim(),
+          income_account: incomeAccount,
           warehouse: warehouse.trim() || undefined,
         })),
         payments: [
           {
             mode_of_payment: paymentMode,
-            account: paymentAccount || cashAccount || undefined,
+            account: paymentAccount,
             amount: paid,
           },
         ],
       });
-      const result = await apiClient.submitPosInvoice(String(created.name));
-      setOutcome(result);
+      createdName = String(created.name);
+      setPendingInvoice(createdName);
     } catch (err) {
-      setError(errorMessage(err, "Gagal membuat atau membayar POS Invoice"));
+      setError(errorMessage(err, "Gagal membuat POS Invoice"));
+      setSaving(false);
+      return;
+    }
+    try {
+      const result = await apiClient.submitPosInvoice(createdName);
+      setOutcome(result);
+      setPendingInvoice(null);
+    } catch (err) {
+      setError(
+        `POS Invoice ${createdName} sudah dibuat tetapi gagal dibayar: ${errorMessage(
+          err,
+          "submit gagal",
+        )}. Gunakan "Coba submit lagi".`,
+      );
     } finally {
       setSaving(false);
     }
@@ -176,6 +245,8 @@ export function PosView() {
     paymentMode,
     paymentAccount,
     paid,
+    pendingInvoice,
+    submitExisting,
   ]);
 
   const printReceipt = useCallback(
@@ -450,20 +521,42 @@ export function PosView() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-[12px]" style={{ color: "var(--text-secondary)" }}>
             Kembalian:&nbsp;
-            <span className="font-semibold tabular-nums" style={{ color: change < 0 ? "var(--status-danger)" : "var(--accent-emerald)" }}>
+            <span
+              className="font-semibold tabular-nums"
+              style={{ color: underpaid ? "var(--status-danger)" : "var(--accent-emerald)" }}
+            >
               {formatCurrency(change)}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => void submit()}
-            disabled={saving}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer disabled:opacity-60"
-            style={{ backgroundColor: "var(--accent-emerald)", color: "#FFFFFF", border: "none" }}
-          >
-            <Receipt size={13} />
-            {saving ? "Memproses..." : "Buat & Bayar"}
-          </button>
+          <div className="flex items-center gap-2">
+            {pendingInvoice && (
+              <button
+                type="button"
+                onClick={() => void submitExisting(pendingInvoice)}
+                disabled={saving}
+                data-countimo-action="retry_pos_submit"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer disabled:opacity-60"
+                style={{
+                  backgroundColor: "var(--bg-subtle)",
+                  border: "1px solid var(--status-warn)",
+                  color: "var(--text-primary)",
+                }}
+              >
+                <Receipt size={13} />
+                Coba submit lagi ({pendingInvoice})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void submit()}
+              disabled={saving || pendingInvoice !== null || underpaid}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer disabled:opacity-60"
+              style={{ backgroundColor: "var(--accent-emerald)", color: "#FFFFFF", border: "none" }}
+            >
+              <Receipt size={13} />
+              {saving ? "Memproses..." : "Buat & Bayar"}
+            </button>
+          </div>
         </div>
 
         {error && (

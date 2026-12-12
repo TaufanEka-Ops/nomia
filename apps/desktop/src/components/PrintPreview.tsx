@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, Printer, RefreshCw } from "lucide-react";
 import {
   ApiHttpError,
@@ -28,6 +28,7 @@ export function PrintPreview({ initialSlug = "pos_invoice", initialName = "" }: 
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const requestSeq = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -57,12 +58,15 @@ export function PrintPreview({ initialSlug = "pos_invoice", initialName = "" }: 
     }
     setLoading(true);
     setError(null);
+    const seq = ++requestSeq.current;
     try {
       const blob = await apiClient.printDocPdf(slug.trim(), name.trim(), {
         paper: slug === "pos_invoice" ? paper : undefined,
       });
+      if (seq !== requestSeq.current) return;
       setPdfUrl(URL.createObjectURL(blob));
     } catch (err) {
+      if (seq !== requestSeq.current) return;
       setPdfUrl(null);
       if (err instanceof ApiHttpError && err.status === 404) {
         setError("Dokumen tidak ditemukan pada server.");
@@ -72,7 +76,7 @@ export function PrintPreview({ initialSlug = "pos_invoice", initialName = "" }: 
         setError(errorMessage(err, "Gagal memuat pratinjau cetak"));
       }
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
   }, [slug, name, paper]);
 

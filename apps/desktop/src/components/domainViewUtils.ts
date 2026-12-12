@@ -15,6 +15,86 @@ export function toNumber(value: unknown): number {
   return 0;
 }
 
+export interface ScaledDecimal {
+  units: bigint;
+  scale: number;
+}
+
+/** Parses a decimal string exactly (no float round-trip). */
+export function parseDecimal(value: string): ScaledDecimal | null {
+  const trimmed = value.trim();
+  if (!/^-?\d+(\.\d+)?$/.test(trimmed)) return null;
+  const negative = trimmed.startsWith("-");
+  const body = negative ? trimmed.slice(1) : trimmed;
+  const [intPart, fracPart = ""] = body.split(".");
+  const digits = BigInt(`${intPart || "0"}${fracPart}`);
+  return { units: negative ? -digits : digits, scale: fracPart.length };
+}
+
+function divRoundHalfUp(value: bigint, factor: bigint): bigint {
+  if (factor === 1n) return value;
+  const negative = value < 0n;
+  const abs = negative ? -value : value;
+  let quotient = abs / factor;
+  const remainder = abs % factor;
+  if (remainder * 2n >= factor) quotient += 1n;
+  return negative ? -quotient : quotient;
+}
+
+function rescale(units: bigint, fromScale: number, toScale: number): bigint {
+  if (fromScale === toScale) return units;
+  if (toScale > fromScale) return units * 10n ** BigInt(toScale - fromScale);
+  return divRoundHalfUp(units, 10n ** BigInt(fromScale - toScale));
+}
+
+export function formatScaled(units: bigint, scale = 2): string {
+  const negative = units < 0n;
+  const abs = negative ? -units : units;
+  const factor = 10n ** BigInt(scale);
+  const intPart = abs / factor;
+  const fracPart = (abs % factor).toString().padStart(scale, "0");
+  return `${negative ? "-" : ""}${intPart}${scale > 0 ? `.${fracPart}` : ""}`;
+}
+
+/** Exact qty × rate rounded half-up to `scale` decimals, returned as a string. */
+export function multiplyDecimal(a: string, b: string, scale = 2): string {
+  const left = parseDecimal(a);
+  const right = parseDecimal(b);
+  if (!left || !right) return formatScaled(0n, scale);
+  const product = left.units * right.units;
+  return formatScaled(rescale(product, left.scale + right.scale, scale), scale);
+}
+
+/** Exact sum of decimal strings, returned as a string at `scale` decimals. */
+export function addDecimal(values: string[], scale = 2): string {
+  let total = 0n;
+  for (const value of values) {
+    const parsed = parseDecimal(value);
+    if (parsed) total += rescale(parsed.units, parsed.scale, scale);
+  }
+  return formatScaled(total, scale);
+}
+
+/** Compares two decimal strings: -1, 0, or 1. */
+export function compareDecimal(a: string, b: string, scale = 2): number {
+  const left = parseDecimal(a);
+  const right = parseDecimal(b);
+  const leftUnits = left ? rescale(left.units, left.scale, scale) : 0n;
+  const rightUnits = right ? rescale(right.units, right.scale, scale) : 0n;
+  if (leftUnits < rightUnits) return -1;
+  if (leftUnits > rightUnits) return 1;
+  return 0;
+}
+
+/** Exact `a - b` at `scale` decimals, returned as a string. */
+export function subtractDecimal(a: string, b: string, scale = 2): string {
+  const left = parseDecimal(a);
+  const right = parseDecimal(b);
+  const leftUnits = left ? rescale(left.units, left.scale, scale) : 0n;
+  const rightUnits = right ? rescale(right.units, right.scale, scale) : 0n;
+  return formatScaled(leftUnits - rightUnits, scale);
+}
+
 export function formatNumber(value: unknown, maxFractionDigits = 2): string {
   return new Intl.NumberFormat("id-ID", { maximumFractionDigits: maxFractionDigits }).format(
     toNumber(value),

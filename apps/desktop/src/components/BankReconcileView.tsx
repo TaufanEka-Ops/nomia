@@ -37,6 +37,7 @@ function statusColor(status: string): string {
 
 export function BankReconcileView() {
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
+  const [serverTotal, setServerTotal] = useState(0);
   const [statusFilter, setStatusFilter] = useState("Semua");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,10 +47,23 @@ export function BankReconcileView() {
     setLoading(true);
     setError(null);
     try {
-      const res = await apiClient.listDocs("bank_transaction");
-      setRows(res.items);
+      const pageSize = 200;
+      const maxPages = 100;
+      let all: Record<string, unknown>[] = [];
+      let offset = 0;
+      let total = 0;
+      for (let page = 0; page < maxPages; page += 1) {
+        const res = await apiClient.listDocs("bank_transaction", "", pageSize, offset);
+        total = res.total;
+        all = all.concat(res.items);
+        offset += res.items.length;
+        if (res.items.length === 0 || all.length >= total) break;
+      }
+      setRows(all);
+      setServerTotal(total);
     } catch (err) {
       setRows([]);
+      setServerTotal(0);
       setError(errorMessage(err, "Gagal memuat transaksi bank"));
     } finally {
       setLoading(false);
@@ -156,6 +170,12 @@ export function BankReconcileView() {
           </div>
         </div>
       </div>
+
+      {serverTotal > rows.length && (
+        <div className="text-[11.5px]" style={{ color: "var(--status-warn)" }}>
+          Total di atas hanya menghitung {rows.length} dari {serverTotal} transaksi yang berhasil dimuat.
+        </div>
+      )}
 
       <section className="countimo-card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

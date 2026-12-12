@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BarChart3, Play, RefreshCw } from "lucide-react";
 import { apiClient, type ReportCatalogItem } from "../engine/apiClient";
 import {
@@ -39,6 +39,7 @@ export function ReportViewer() {
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const requestSeq = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -70,6 +71,7 @@ export function ReportViewer() {
 
   const run = useCallback(async () => {
     if (!reportId) return;
+    const seq = ++requestSeq.current;
     setLoading(true);
     setError(null);
     try {
@@ -78,12 +80,14 @@ export function ReportViewer() {
         from_date: fromDate || null,
         to_date: toDate || null,
       });
+      if (seq !== requestSeq.current) return;
       setResult(res);
     } catch (err) {
+      if (seq !== requestSeq.current) return;
       setResult(null);
       setError(errorMessage(err, "Gagal menjalankan laporan"));
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
   }, [reportId, company, fromDate, toDate]);
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Factory, RefreshCw } from "lucide-react";
 import { apiClient } from "../engine/apiClient";
 import {
@@ -18,6 +18,8 @@ export function ManufacturingProgressView() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ran, setRan] = useState(false);
+  const requestSeq = useRef(0);
+  const lastAutoRunCompany = useRef<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -38,6 +40,7 @@ export function ManufacturingProgressView() {
   }, []);
 
   const run = useCallback(async () => {
+    const seq = ++requestSeq.current;
     setLoading(true);
     setError(null);
     try {
@@ -46,23 +49,29 @@ export function ManufacturingProgressView() {
         from_date: fromDate || null,
         to_date: toDate || null,
       });
+      if (seq !== requestSeq.current) return;
       const raw = res.items;
       setRows(Array.isArray(raw) ? (raw as Record<string, unknown>[]) : []);
       setRan(true);
     } catch (err) {
+      if (seq !== requestSeq.current) return;
       setRows([]);
       setRan(true);
       setError(errorMessage(err, "Gagal memuat progres produksi"));
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
   }, [company, fromDate, toDate]);
 
   useEffect(() => {
-    if (company) void run();
-    // Auto-run only when the company changes; date edits apply on the next manual refresh.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [company]);
+    if (!company) {
+      lastAutoRunCompany.current = null;
+      return;
+    }
+    if (lastAutoRunCompany.current === company) return;
+    lastAutoRunCompany.current = company;
+    void run();
+  }, [company, run]);
 
   const summary = useMemo(() => {
     let planned = 0;

@@ -1,7 +1,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resolveTabViewKind } from "../App";
+import { App, resolveTabViewKind } from "../App";
 import { BankReconcileView } from "../components/BankReconcileView";
+import {
+  addDecimal,
+  compareDecimal,
+  multiplyDecimal,
+  subtractDecimal,
+} from "../components/domainViewUtils";
 import { ManufacturingProgressView } from "../components/ManufacturingProgressView";
 import { PosView } from "../components/PosView";
 import { PrintPreview } from "../components/PrintPreview";
@@ -10,6 +16,7 @@ import { apiClient, clearApiSession, configureApiSession } from "../engine/apiCl
 import { NAV_AREAS } from "../shell/navConfig";
 import { TopSegTrack } from "../shell/TopSegTrack";
 import { ThemeProvider } from "../theme/ThemeProvider";
+import salesInvoiceFixture from "./fixtures/sales_invoice.json";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -48,6 +55,14 @@ describe("Domain desktop views (P4)", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("computes money exactly with scaled decimals (3 × 33333.33)", () => {
+    expect(multiplyDecimal("3", "33333.33")).toBe("99999.99");
+    expect(addDecimal(["99999.99", "0.01"])).toBe("100000.00");
+    expect(subtractDecimal("100000", "99999.99")).toBe("0.01");
+    expect(compareDecimal("99999.99", "100000")).toBe(-1);
+    expect(compareDecimal("100000.00", "100000")).toBe(0);
   });
 
   it("routes each new navigation tab to its domain view kind", () => {
@@ -98,6 +113,107 @@ describe("Domain desktop views (P4)", () => {
     expect(onSelectTab).toHaveBeenCalledWith(
       expect.objectContaining({ id: "laporan_keuangan", targetType: "report" }),
     );
+  });
+
+  it("drives the shell into the POS, print, bank, manufacturing and report views", async () => {
+    const principal = {
+      auth_account_id: "t0-acc",
+      user_id: "Administrator",
+      username: "admin_server",
+      tier: "tier0_admin_server",
+      device_id: "srv-dev",
+      session_id: "sess-t0",
+      roles: ["Administrator", "System Manager"],
+      module_profile: null,
+      allowed_companies: [],
+      ai_policy: {
+        ai_enabled: true,
+        ai_mode: "full_with_confirmation",
+        allowed_llm_providers: ["ollama"],
+        max_transaction_amount_ai: "999999999",
+        blocked_tools: [],
+      },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/api/v1/auth/bootstrap/status")) {
+          return jsonResponse({
+            locked: true,
+            tier0_exists: true,
+            setup_token_issued: false,
+            is_loopback: true,
+            has_proxy_headers: false,
+          });
+        }
+        if (url.endsWith("/api/v1/auth/login")) {
+          return jsonResponse({
+            principal,
+            tokens: { access_token: "jwt-t0", refresh_token: "ref-t0", expires_in_seconds: 900 },
+          });
+        }
+        if (url.endsWith("/api/v1/boot")) {
+          return jsonResponse({
+            principal,
+            manifest: [],
+            glossary: [],
+            sidebars: [],
+            workspaces: [],
+            allowed_modules: [],
+            kill_switch: { global_disabled: false, disabled_accounts: [], reason: null },
+          });
+        }
+        if (url.includes("/api/v1/meta/doctypes/")) {
+          return jsonResponse(salesInvoiceFixture);
+        }
+        if (url.includes("/api/v1/docs/")) {
+          return jsonResponse({ items: [], total: 0 });
+        }
+        if (url.endsWith("/api/v1/reports")) {
+          return jsonResponse({ items: [], total: 0 });
+        }
+        if (url.includes("/api/v1/reports/")) {
+          return jsonResponse({ items: [], total: 0 });
+        }
+        if (url.endsWith("/api/v1/print/formats")) {
+          return jsonResponse({ items: [], total: 0 });
+        }
+        void init;
+        return jsonResponse({});
+      }),
+    );
+
+    render(<App />);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: /Masuk ke Countimo/i })).toBeInTheDocument(),
+    );
+    fireEvent.change(screen.getByLabelText(/Nama Pengguna/i), {
+      target: { value: "admin_server" },
+    });
+    fireEvent.change(screen.getByLabelText(/Kata Sandi/i), {
+      target: { value: "AdminServer!2026" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^Masuk$/i }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Kasir (POS)" })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Kasir (POS)" }));
+    expect(await screen.findByRole("heading", { name: "Kasir (POS)" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cetak Dokumen" }));
+    expect(await screen.findByRole("heading", { name: "Cetak Dokumen" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Kas & Bank" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Rekonsiliasi Bank" }));
+    expect(await screen.findByRole("heading", { name: "Rekonsiliasi Bank" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Manufaktur" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Progres Produksi" }));
+    expect(await screen.findByRole("heading", { name: "Progres Produksi" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Buku Besar" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Laporan Keuangan" }));
+    expect(await screen.findByRole("heading", { name: "Laporan Keuangan" })).toBeInTheDocument();
   });
 
   it("ReportViewer loads the catalog, runs a report, and renders rows with totals", async () => {
@@ -272,7 +388,7 @@ describe("Domain desktop views (P4)", () => {
     };
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url.endsWith("/api/v1/docs/bank_transaction") && (init?.method ?? "GET") === "GET") {
+      if (url.includes("/api/v1/docs/bank_transaction?") && (init?.method ?? "GET") === "GET") {
         return jsonResponse({ items: [row], total: 1 });
       }
       if (url.endsWith("/api/v1/docs/bank_transaction/BTN-1") && init?.method === "PUT") {
@@ -286,6 +402,10 @@ describe("Domain desktop views (P4)", () => {
     expect(await screen.findByText("Transfer masuk")).toBeInTheDocument();
     expect(screen.getAllByText("Belum Cocok").length).toBeGreaterThan(0);
     expect(screen.getAllByText(/150\.000/).length).toBeGreaterThan(0);
+    const listCall = fetchMock.mock.calls.find(([input]) =>
+      String(input).includes("/api/v1/docs/bank_transaction?"),
+    );
+    expect(String(listCall![0])).toContain("limit=200");
 
     fireEvent.click(screen.getByRole("button", { name: /Tandai Cocok/i }));
     expect(await screen.findByRole("button", { name: /Batalkan Cocok/i })).toBeInTheDocument();
@@ -348,6 +468,51 @@ describe("Domain desktop views (P4)", () => {
     expect(screen.getByText(/Progres total 60%/)).toBeInTheDocument();
   });
 
+  it("ManufacturingProgressView shows an empty state when no work orders match", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/api/v1/docs/company")) {
+          return jsonResponse({ items: [{ name: "PT Contoh" }], total: 1 });
+        }
+        if (url.includes("/api/v1/reports/work_order_progress/run")) {
+          return jsonResponse({
+            report: "work_order_progress",
+            company: "PT Contoh",
+            items: [],
+            total: 0,
+          });
+        }
+        return jsonResponse({}, 404);
+      }),
+    );
+
+    render(<ManufacturingProgressView />);
+    expect(
+      await screen.findByText("Belum ada Perintah Kerja pada filter ini."),
+    ).toBeInTheDocument();
+  });
+
+  it("ManufacturingProgressView surfaces report errors", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/api/v1/docs/company")) {
+          return jsonResponse({ items: [{ name: "PT Contoh" }], total: 1 });
+        }
+        if (url.includes("/api/v1/reports/work_order_progress/run")) {
+          return jsonResponse({ error: "Gagal menghitung progres" }, 500);
+        }
+        return jsonResponse({}, 404);
+      }),
+    );
+
+    render(<ManufacturingProgressView />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Gagal menghitung progres");
+  });
+
   it("PosView creates and submits a POS invoice, then shows the change", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -357,9 +522,9 @@ describe("Domain desktop views (P4)", () => {
       if (url.endsWith("/api/v1/docs/account")) {
         return jsonResponse({
           items: [
-            { name: "Kas", account_name: "Kas" },
-            { name: "Piutang", account_name: "Piutang" },
-            { name: "Pendapatan", account_name: "Pendapatan" },
+            { name: "Piutang", account_name: "Piutang", account_type: "Receivable", root_type: "Asset" },
+            { name: "Kas", account_name: "Kas", account_type: "Cash", root_type: "Asset" },
+            { name: "Pendapatan", account_name: "Pendapatan", account_type: "Income Account", root_type: "Income" },
           ],
           total: 3,
         });
@@ -414,13 +579,94 @@ describe("Domain desktop views (P4)", () => {
     const body = JSON.parse(String(createCall![1]?.body));
     expect(body.company).toBe("PT Contoh");
     expect(body.customer).toBe("CUST-1");
-    expect(body.grand_total).toBe(20000);
+    expect(body.grand_total).toBe("20000.00");
+    expect(body.debit_to).toBe("Piutang");
+    expect(body.cash_bank_account).toBe("Kas");
     expect(body.items).toEqual([
-      expect.objectContaining({ item_code: "ITEM-1", qty: 1, rate: 20000 }),
+      expect.objectContaining({
+        item_code: "ITEM-1",
+        qty: "1",
+        rate: "20000",
+        income_account: "Pendapatan",
+      }),
     ]);
     expect(body.payments).toEqual([
-      expect.objectContaining({ mode_of_payment: "Cash", amount: 25000 }),
+      expect.objectContaining({ mode_of_payment: "Cash", account: "Kas", amount: "25000" }),
     ]);
+  });
+
+  it("PosView blocks underpayment and retries submit without duplicating the draft", async () => {
+    let submitCalls = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/docs/customer")) {
+        return jsonResponse({ items: [{ name: "CUST-1", customer_name: "Toko A" }], total: 1 });
+      }
+      if (url.endsWith("/api/v1/docs/account")) {
+        return jsonResponse({
+          items: [
+            { name: "Piutang", account_name: "Piutang", account_type: "Receivable", root_type: "Asset" },
+            { name: "Kas", account_name: "Kas", account_type: "Cash", root_type: "Asset" },
+            { name: "Pendapatan", account_name: "Pendapatan", account_type: "Income Account", root_type: "Income" },
+          ],
+          total: 3,
+        });
+      }
+      if (url.endsWith("/api/v1/docs/item")) {
+        return jsonResponse({ items: [{ name: "ITEM-1", item_name: "Kopi" }], total: 1 });
+      }
+      if (url.endsWith("/api/v1/docs/mode_of_payment")) {
+        return jsonResponse({ items: [{ name: "Cash", mode_of_payment: "Cash" }], total: 1 });
+      }
+      if (url.endsWith("/api/v1/docs/pos_invoice") && init?.method === "POST") {
+        return jsonResponse({ name: "POS-RETRY" });
+      }
+      if (url.endsWith("/api/v1/pos/invoices/POS-RETRY/submit")) {
+        submitCalls += 1;
+        if (submitCalls === 1) {
+          return jsonResponse({ error: "stok tidak cukup" }, 500);
+        }
+        return jsonResponse({
+          voucher_no: "POS-RETRY",
+          grand_total: "20000",
+          paid_amount: "20000",
+          change_amount: "0",
+          gl_entries: 2,
+          stock_ledger_entries: 1,
+          repost_queued: 0,
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<PosView />);
+    await waitFor(() =>
+      expect((screen.getByLabelText("Pelanggan") as HTMLSelectElement).value).toBe("CUST-1"),
+    );
+    fireEvent.change(screen.getByPlaceholderText("Nama perusahaan"), {
+      target: { value: "PT Contoh" },
+    });
+    fireEvent.change(screen.getByLabelText("Barang"), { target: { value: "ITEM-1" } });
+    fireEvent.change(screen.getByLabelText("Harga"), { target: { value: "20000" } });
+
+    // No amount yet: the pay button is blocked instead of creating an underpaid draft.
+    expect(screen.getByRole("button", { name: /Buat & Bayar/i })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Nominal Dibayar"), { target: { value: "20000" } });
+    expect(screen.getByRole("button", { name: /Buat & Bayar/i })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: /Buat & Bayar/i }));
+
+    expect(await screen.findByText(/sudah dibuat tetapi gagal dibayar/)).toBeInTheDocument();
+    const retry = await screen.findByRole("button", { name: /Coba submit lagi \(POS-RETRY\)/i });
+    fireEvent.click(retry);
+
+    expect(await screen.findByText(/POS Invoice POS-RETRY berhasil dibayar/)).toBeInTheDocument();
+    const createCalls = fetchMock.mock.calls.filter(
+      ([input, init]) =>
+        String(input).endsWith("/api/v1/docs/pos_invoice") && init?.method === "POST",
+    );
+    expect(createCalls).toHaveLength(1);
+    expect(submitCalls).toBe(2);
   });
 
   it("keeps the cached schema when metadata answers 304 (stale-schema case)", async () => {

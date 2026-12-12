@@ -378,8 +378,12 @@ export const apiClient = {
     );
   },
 
-  listDocs(slug: string, q = ""): Promise<DocListResponse> {
-    const qs = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+  listDocs(slug: string, q = "", limit?: number, offset?: number): Promise<DocListResponse> {
+    const params = new URLSearchParams();
+    if (q.trim()) params.set("q", q.trim());
+    if (limit !== undefined) params.set("limit", String(limit));
+    if (offset !== undefined) params.set("offset", String(offset));
+    const qs = params.toString() ? `?${params.toString()}` : "";
     return requestJson(`/api/v1/docs/${encodeURIComponent(slug)}${qs}`);
   },
 
