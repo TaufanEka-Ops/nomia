@@ -62,7 +62,10 @@ pub fn router() -> axum::Router<AppState> {
             "/api/v1/print/assets/logo",
             get(get_logo_handler).post(upload_logo_handler),
         )
-        .route("/api/v1/print/{slug}/{name}/{action}", post(render_handler))
+        .route(
+            "/api/v1/print/{slug}/{name}/{action}",
+            post(render_handler).get(render_handler),
+        )
 }
 
 async fn list_formats(

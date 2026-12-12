@@ -4,6 +4,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
 use chrono::NaiveDate;
 use countimo_metadata::MetadataRegistry;
 use countimo_server::lifecycle::DocumentLifecycleEngine;
@@ -11,9 +13,11 @@ use countimo_server::pos_routes::submit_pos_invoice;
 use countimo_server::print_routes::{RenderedPrint, render_document_with_paper};
 use countimo_stock::{PurchaseReceiptVoucher, StockMovementLine, StockVoucherInput};
 use countimo_types::{AiAccountPolicy, AuthPrincipal, Money, UserTier};
+use http_body_util::BodyExt;
 use rust_decimal::Decimal;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
+use tower::ServiceExt;
 
 async fn setup_pool() -> PgPool {
     let db_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
@@ -125,6 +129,15 @@ async fn seed_stock(
         .unwrap();
 }
 
+struct PosTaxFixture<'a> {
+    name: &'a str,
+    account_head: Option<&'a str>,
+    charge_type: &'a str,
+    rate: Decimal,
+    tax_amount: Decimal,
+    row_id: Option<&'a str>,
+}
+
 struct PosFixture<'a> {
     name: &'a str,
     company: &'a str,
@@ -134,11 +147,13 @@ struct PosFixture<'a> {
     receivable: &'a str,
     cash: &'a str,
     grand_total: Decimal,
+    update_stock: bool,
     items: Vec<(i64, Decimal)>,
     payments: Vec<(&'a str, &'a str, Decimal)>,
+    taxes: Vec<PosTaxFixture<'a>>,
 }
 
-/// Inserts a draft POS Invoice with items + split payments.
+/// Inserts a draft POS Invoice with items, taxes, and split payments.
 async fn insert_pos_invoice(pool: &PgPool, fixture: PosFixture<'_>) {
     sqlx::query(
         "INSERT INTO doc_pos_invoice \
@@ -146,7 +161,7 @@ async fn insert_pos_invoice(pool: &PgPool, fixture: PosFixture<'_>) {
              is_pos, update_stock, set_warehouse, grand_total, base_grand_total, debit_to, \
              cash_bank_account, account_for_change_amount, docstatus) \
          VALUES ($1, $2, '2026-05-02'::date, 'Pelanggan Umum', 'Pelanggan Umum', 'IDR', 1, \
-             TRUE, TRUE, $3, $4, $4, $5, $6, $6, 0)",
+             TRUE, $7, $3, $4, $4, $5, $6, $6, 0)",
     )
     .bind(fixture.name)
     .bind(fixture.company)
@@ -154,9 +169,29 @@ async fn insert_pos_invoice(pool: &PgPool, fixture: PosFixture<'_>) {
     .bind(fixture.grand_total)
     .bind(fixture.receivable)
     .bind(fixture.cash)
+    .bind(fixture.update_stock)
     .execute(pool)
     .await
     .unwrap();
+    for (index, tax) in fixture.taxes.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO doc_sales_taxes_and_charges \
+                (name, parent, parenttype, parentfield, idx, charge_type, account_head, rate, \
+                 tax_amount, row_id, included_in_print_rate) \
+             VALUES ($1, $2, 'POS Invoice', 'taxes', $3, $4, $5, $6, $7, $8, FALSE)",
+        )
+        .bind(tax.name)
+        .bind(fixture.name)
+        .bind(index as i32 + 1)
+        .bind(tax.charge_type)
+        .bind(tax.account_head)
+        .bind(tax.rate)
+        .bind(tax.tax_amount)
+        .bind(tax.row_id)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
     for (index, (qty, rate)) in fixture.items.iter().enumerate() {
         sqlx::query(
             "INSERT INTO doc_pos_invoice_item \
@@ -239,9 +274,11 @@ async fn pos_invoice_submit_posts_balanced_gl_stock_and_prints_receipts() {
             receivable: &receivable,
             cash: &cash,
             grand_total: Decimal::from(300),
+            update_stock: true,
             items: vec![(2, Decimal::from(150))],
             // Tunai 200 + kartu 150 = 350 tender, kembalian 50.
             payments: vec![("Tunai", &cash, Decimal::from(200)), ("Kartu", &card, Decimal::from(150))],
+            taxes: vec![],
         },
     )
     .await;
@@ -404,8 +441,10 @@ async fn pos_invoice_underpayment_is_rejected_without_posting() {
             receivable: &format!("Piutang {suffix}"),
             cash: &format!("Kas {suffix}"),
             grand_total: Decimal::from(300),
+            update_stock: true,
             items: vec![(2, Decimal::from(150))],
             payments: vec![("Tunai", &format!("Kas {suffix}"), Decimal::from(100))],
+            taxes: vec![],
         },
     )
     .await;
@@ -469,8 +508,10 @@ async fn pos_invoice_duplicate_submit_is_rejected() {
             receivable: &format!("Piutang {suffix}"),
             cash: &format!("Kas {suffix}"),
             grand_total: Decimal::from(150),
+            update_stock: true,
             items: vec![(1, Decimal::from(150))],
             payments: vec![("Tunai", &format!("Kas {suffix}"), Decimal::from(150))],
+            taxes: vec![],
         },
     )
     .await;
@@ -519,4 +560,272 @@ async fn pos_invoice_duplicate_submit_is_rejected() {
             .unwrap();
     assert_eq!(sle_after, sle_before, "tidak ada SLE ganda");
     assert_eq!(gl_after, gl_before, "tidak ada GL ganda");
+}
+
+#[tokio::test]
+async fn pos_invoice_pdf_get_alias_serves_58_and_80_mm() {
+    let pool = setup_pool().await;
+    let suffix = unique_suffix();
+    let company = format!("PT POS GET {suffix}");
+    seed_company_and_accounts(&pool, &company, &suffix).await;
+    let principal = test_principal(&company, &suffix);
+    let cash = format!("Kas {suffix}");
+    let name = format!("ACC-PSINV-GET-{suffix}");
+    insert_pos_invoice(
+        &pool,
+        PosFixture {
+            name: &name,
+            company: &company,
+            item: &format!("POS-GET-{suffix}"),
+            warehouse: "GUDANG",
+            income_account: &format!("Pendapatan {suffix}"),
+            receivable: &format!("Piutang {suffix}"),
+            cash: &cash,
+            grand_total: Decimal::from(150),
+            update_stock: false,
+            items: vec![(1, Decimal::from(150))],
+            payments: vec![("Tunai", &cash, Decimal::from(150))],
+            taxes: vec![],
+        },
+    )
+    .await;
+    sqlx::query("UPDATE doc_pos_invoice SET docstatus = 1 WHERE name = $1")
+        .bind(&name)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let app = countimo_server::build_app_with_state(app_state(&pool));
+    for paper in ["58", "80"] {
+        let mut request = Request::builder()
+            .method("GET")
+            .uri(format!(
+                "/api/v1/print/pos_invoice/{name}/pdf?paper={paper}"
+            ))
+            .body(Body::empty())
+            .unwrap();
+        request.extensions_mut().insert(principal.clone());
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::OK,
+            "GET pdf {paper} mm harus 200"
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok()),
+            Some("application/pdf")
+        );
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        assert!(bytes.starts_with(b"%PDF"));
+    }
+}
+
+#[tokio::test]
+async fn pos_invoice_without_stock_update_posts_no_sle_or_cogs() {
+    let pool = setup_pool().await;
+    let suffix = unique_suffix();
+    let company = format!("PT POS Tanpa Stok {suffix}");
+    seed_company_and_accounts(&pool, &company, &suffix).await;
+    let principal = test_principal(&company, &suffix);
+    let cash = format!("Kas {suffix}");
+    let name = format!("ACC-PSINV-NOSTK-{suffix}");
+    insert_pos_invoice(
+        &pool,
+        PosFixture {
+            name: &name,
+            company: &company,
+            item: &format!("POS-NOSTK-{suffix}"),
+            warehouse: "GUDANG",
+            income_account: &format!("Pendapatan {suffix}"),
+            receivable: &format!("Piutang {suffix}"),
+            cash: &cash,
+            grand_total: Decimal::from(150),
+            update_stock: false,
+            items: vec![(1, Decimal::from(150))],
+            payments: vec![("Tunai", &cash, Decimal::from(150))],
+            taxes: vec![],
+        },
+    )
+    .await;
+
+    let state = app_state(&pool);
+    let outcome = submit_pos_invoice(&state, &principal, &name).await.unwrap();
+    assert_eq!(outcome.stock_ledger_entries, 0);
+    assert_eq!(outcome.change_amount, Decimal::ZERO);
+
+    let sle_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM doc_stock_ledger_entry WHERE company = $1 AND voucher_no = $2",
+    )
+    .bind(&company)
+    .bind(&name)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(sle_count, 0, "update_stock = false tidak boleh membuat SLE");
+
+    let cogs = format!("HPP {suffix}");
+    let cogs_debit: Decimal = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(debit), 0) FROM doc_gl_entry WHERE company = $1 AND account = $2",
+    )
+    .bind(&company)
+    .bind(&cogs)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(cogs_debit, Decimal::ZERO, "tanpa stok tidak ada COGS");
+
+    let (debit, credit): (Decimal, Decimal) = sqlx::query_as(
+        "SELECT COALESCE(SUM(debit), 0), COALESCE(SUM(credit), 0) FROM doc_gl_entry \
+         WHERE company = $1 AND is_cancelled = FALSE",
+    )
+    .bind(&company)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(debit, credit, "jurnal penjualan tetap seimbang");
+    let cash_debit: Decimal = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(debit), 0) FROM doc_gl_entry WHERE company = $1 AND account = $2",
+    )
+    .bind(&company)
+    .bind(&cash)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(cash_debit, Decimal::from(150));
+}
+
+#[tokio::test]
+async fn pos_invoice_tax_chain_maps_previous_row_after_skipped_row() {
+    let pool = setup_pool().await;
+    let suffix = unique_suffix();
+    let company = format!("PT POS Pajak {suffix}");
+    seed_company_and_accounts(&pool, &company, &suffix).await;
+    let principal = test_principal(&company, &suffix);
+    let cash = format!("Kas {suffix}");
+    let tax = format!("PPN Keluaran {suffix}");
+    let tax_skip = format!("TAX-TANPA-AKUN-{suffix}");
+    let tax_ppn = format!("TAX-PPN-{suffix}");
+    let tax_chain = format!("TAX-LANJUT-{suffix}");
+    let name = format!("ACC-PSINV-TAX-{suffix}");
+    insert_pos_invoice(
+        &pool,
+        PosFixture {
+            name: &name,
+            company: &company,
+            item: &format!("POS-TAX-{suffix}"),
+            warehouse: "GUDANG",
+            income_account: &format!("Pendapatan {suffix}"),
+            receivable: &format!("Piutang {suffix}"),
+            cash: &cash,
+            // 100 net + 10 (10%) + 11 (10% of previous row total) = 121.
+            grand_total: Decimal::from(121),
+            update_stock: false,
+            items: vec![(1, Decimal::from(100))],
+            payments: vec![("Tunai", &cash, Decimal::from(121))],
+            taxes: vec![
+                // Baris tanpa akun: tidak diposting, tetapi tetap menempati posisi asli 1.
+                PosTaxFixture {
+                    name: &tax_skip,
+                    account_head: None,
+                    charge_type: "Actual",
+                    rate: Decimal::ZERO,
+                    tax_amount: Decimal::from(5),
+                    row_id: None,
+                },
+                PosTaxFixture {
+                    name: &tax_ppn,
+                    account_head: Some(&tax),
+                    charge_type: "On Net Total",
+                    rate: Decimal::from(10),
+                    tax_amount: Decimal::from(10),
+                    row_id: None,
+                },
+                PosTaxFixture {
+                    name: &tax_chain,
+                    account_head: Some(&tax),
+                    charge_type: "On Previous Row Total",
+                    rate: Decimal::from(10),
+                    tax_amount: Decimal::from(11),
+                    // Merujuk baris asli ke-2 (TAX-PPN), bukan baris tanpa akun.
+                    row_id: Some("2"),
+                },
+            ],
+        },
+    )
+    .await;
+
+    let state = app_state(&pool);
+    submit_pos_invoice(&state, &principal, &name).await.unwrap();
+
+    let (count, credit): (i64, Decimal) = sqlx::query_as(
+        "SELECT COUNT(*), COALESCE(SUM(credit), 0) FROM doc_gl_entry \
+         WHERE company = $1 AND account = $2 AND is_cancelled = FALSE",
+    )
+    .bind(&company)
+    .bind(&tax)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(count, 2, "dua baris pajak berakun harus diposting");
+    assert_eq!(credit, Decimal::from(21), "10 + 11 sesuai rantai pajak");
+
+    let (debit, credit_total): (Decimal, Decimal) = sqlx::query_as(
+        "SELECT COALESCE(SUM(debit), 0), COALESCE(SUM(credit), 0) FROM doc_gl_entry \
+         WHERE company = $1 AND is_cancelled = FALSE",
+    )
+    .bind(&company)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(debit, credit_total);
+}
+
+#[tokio::test]
+async fn pos_invoice_submit_rejects_company_outside_principal_scope() {
+    let pool = setup_pool().await;
+    let suffix = unique_suffix();
+    let allowed_company = format!("PT POS Diizinkan {suffix}");
+    let other_company = format!("PT POS Lain {suffix}");
+    seed_company_and_accounts(&pool, &allowed_company, &suffix).await;
+    seed_company_and_accounts(&pool, &other_company, &format!("{suffix}-lain")).await;
+    let principal = test_principal(&allowed_company, &suffix);
+
+    let name = format!("ACC-PSINV-SCOPE-{suffix}");
+    let cash = format!("Kas {suffix}-lain");
+    insert_pos_invoice(
+        &pool,
+        PosFixture {
+            name: &name,
+            company: &other_company,
+            item: &format!("POS-SCOPE-{suffix}"),
+            warehouse: "GUDANG",
+            income_account: &format!("Pendapatan {suffix}-lain"),
+            receivable: &format!("Piutang {suffix}-lain"),
+            cash: &cash,
+            grand_total: Decimal::from(100),
+            update_stock: false,
+            items: vec![(1, Decimal::from(100))],
+            payments: vec![("Tunai", &cash, Decimal::from(100))],
+            taxes: vec![],
+        },
+    )
+    .await;
+
+    let state = app_state(&pool);
+    let error = submit_pos_invoice(&state, &principal, &name)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, countimo_server::ServerError::Forbidden(_)),
+        "unexpected error: {error}"
+    );
+    let docstatus: i16 = sqlx::query_scalar("SELECT docstatus FROM doc_pos_invoice WHERE name = $1")
+        .bind(&name)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(docstatus, 0);
 }

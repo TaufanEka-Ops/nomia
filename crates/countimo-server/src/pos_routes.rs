@@ -246,17 +246,44 @@ async fn load_taxes(
     .fetch_all(&mut *conn)
     .await?;
     let names: Vec<String> = rows.iter().map(|row| row.get("name")).collect();
-    let mut taxes = Vec::with_capacity(rows.len());
-    for (index, row) in rows.into_iter().enumerate() {
+    // Only rows with an account_head are posted. Previous-row references must be resolved in the
+    // ORIGINAL row order and then mapped into the KEPT (posted) indices, otherwise a skipped row
+    // silently shifts every chained reference.
+    let mut kept_original = Vec::with_capacity(rows.len());
+    for (index, row) in rows.iter().enumerate() {
         let account_head: Option<String> = row.try_get("account_head")?;
-        let Some(account_head) = account_head.filter(|value| !value.trim().is_empty()) else {
-            continue;
-        };
+        if account_head.is_some_and(|value| !value.trim().is_empty()) {
+            kept_original.push(index);
+        }
+    }
+    let kept_position = |original: usize| kept_original.iter().position(|&row| row == original);
+
+    let mut taxes = Vec::with_capacity(kept_original.len());
+    for (kept_index, &original) in kept_original.iter().enumerate() {
+        let row = &rows[original];
+        let account_head: String = row.try_get::<Option<String>, _>("account_head")?.unwrap_or_default();
         let charge_type_raw: Option<String> = row.try_get("charge_type")?;
         let rate: Decimal = row.try_get("rate")?;
         let tax_amount: Decimal = row.try_get("tax_amount")?;
         let included_in_print_rate: bool = row.try_get("included_in_print_rate")?;
         let row_id: Option<String> = row.try_get("row_id")?;
+        let referenced_kept = |kind: &str| -> Result<usize, ServerError> {
+            let referenced = previous_row_original(row_id.as_deref(), &names, original)?;
+            let mapped = kept_position(referenced).ok_or_else(|| {
+                ServerError::Validation(format!(
+                    "pajak baris {} ({kind}) merujuk baris {} yang tidak memiliki akun",
+                    original + 1,
+                    referenced + 1
+                ))
+            })?;
+            if mapped >= kept_index {
+                return Err(ServerError::Validation(format!(
+                    "pajak baris {} ({kind}) harus merujuk baris pajak sebelumnya",
+                    original + 1
+                )));
+            }
+            Ok(mapped)
+        };
         let charge_type = match charge_type_raw.as_deref().unwrap_or("Actual") {
             "Actual" => TaxChargeType::Actual {
                 amount_trx: tax_amount,
@@ -266,12 +293,12 @@ async fn load_taxes(
                 included_in_print_rate,
             },
             "On Previous Row Amount" => TaxChargeType::OnPreviousRowAmount {
-                row_index: previous_row_index(row_id.as_deref(), &names, index)?,
+                row_index: referenced_kept("On Previous Row Amount")?,
                 rate_percent: rate,
                 included_in_print_rate,
             },
             "On Previous Row Total" => TaxChargeType::OnPreviousRowTotal {
-                row_index: previous_row_index(row_id.as_deref(), &names, index)?,
+                row_index: referenced_kept("On Previous Row Total")?,
                 rate_percent: rate,
                 included_in_print_rate,
             },
@@ -293,7 +320,8 @@ async fn load_taxes(
     Ok(taxes)
 }
 
-fn previous_row_index(
+/// Resolves a previous-row reference to its ORIGINAL (unfiltered) row index.
+fn previous_row_original(
     row_id: Option<&str>,
     names: &[String],
     current: usize,
@@ -344,6 +372,16 @@ pub async fn submit_pos_invoice(
 
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let header = load_header(tx.tx_mut(), name).await?;
+    if !principal
+        .allowed_companies
+        .iter()
+        .any(|allowed| allowed == &header.company)
+    {
+        return Err(ServerError::Forbidden(format!(
+            "principal tidak berwenang pada company '{}'",
+            header.company
+        )));
+    }
     if header.docstatus != 0 {
         return Err(ServerError::Conflict(format!(
             "POS Invoice '{name}' berstatus {} (harus draft)",
