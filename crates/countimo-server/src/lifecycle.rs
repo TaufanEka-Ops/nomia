@@ -785,7 +785,7 @@ impl DocumentLifecycleEngine {
     }
 }
 
-async fn acquire_locks(
+pub(crate) async fn acquire_locks(
     conn: &mut PgConnection,
     locks: &BTreeSet<StockLockKey>,
 ) -> Result<(), ServerError> {
@@ -799,7 +799,7 @@ async fn acquire_locks(
     Ok(())
 }
 
-async fn load_bins(
+pub(crate) async fn load_bins(
     conn: &mut PgConnection,
     company: &str,
     locks: &BTreeSet<StockLockKey>,
@@ -860,7 +860,7 @@ async fn latest_queue(
         .unwrap_or_default())
 }
 
-async fn is_backdated(
+pub(crate) async fn is_backdated(
     conn: &mut PgConnection,
     company: &str,
     locks: &BTreeSet<StockLockKey>,
@@ -883,7 +883,7 @@ async fn is_backdated(
     Ok(false)
 }
 
-async fn insert_sle(
+pub(crate) async fn insert_sle(
     conn: &mut PgConnection,
     entry: &countimo_stock::StockLedgerEntry,
 ) -> Result<(), ServerError> {
@@ -928,7 +928,7 @@ async fn insert_sle(
 /// aggregated per `(item, warehouse, trace)` across all voucher lines before being compared
 /// with `SUM(actual_qty)` of non-cancelled SLEs. The caller has already acquired the
 /// deterministic warehouse locks, so these checks share the submit transaction's scope.
-async fn ensure_serials_available(
+pub(crate) async fn ensure_serials_available(
     conn: &mut PgConnection,
     company: &str,
     voucher: &StockVoucherInput,
@@ -1064,7 +1064,7 @@ async fn ensure_serials_available(
     Ok(())
 }
 
-async fn apply_bins(
+pub(crate) async fn apply_bins(
     conn: &mut PgConnection,
     company: &str,
     locks: &BTreeSet<StockLockKey>,
@@ -1111,7 +1111,7 @@ async fn apply_bins(
     Ok(())
 }
 
-async fn enqueue_repost(
+pub(crate) async fn enqueue_repost(
     conn: &mut PgConnection,
     voucher: &StockVoucherInput,
     locks: &BTreeSet<StockLockKey>,

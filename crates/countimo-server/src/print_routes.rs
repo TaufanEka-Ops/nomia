@@ -7,6 +7,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use base64::Engine;
+use chrono::NaiveDate;
 use countimo_print::image::detect_logo_format;
 use countimo_print::presets;
 use countimo_print::{
@@ -18,7 +19,7 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sqlx::Row;
+use sqlx::{PgConnection, Row};
 
 use crate::AppState;
 use crate::ServerError;
@@ -38,6 +39,12 @@ pub struct LogoUploadRequest {
 #[derive(Debug, Clone, Deserialize)]
 pub struct LogoQuery {
     pub company: String,
+}
+
+/// Optional print options (`?paper=58` / `?paper=80` for POS receipts).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct PrintOptions {
+    pub paper: Option<String>,
 }
 
 /// Rendered output kind.
@@ -167,11 +174,15 @@ pub async fn load_logo(
     }))
 }
 
-fn layout_for(slug: &str) -> PrintLayoutSpec {
+fn layout_for(slug: &str, paper: Option<&str>) -> PrintLayoutSpec {
     match slug {
         "delivery_note" => presets::delivery_note(),
         "purchase_receipt" => presets::purchase_order(),
         "stock_entry" => presets::work_order_slip(),
+        "pos_invoice" => match paper.map(str::trim) {
+            Some("58") | Some("58mm") | Some("Receipt 58 mm") => presets::pos_receipt_58(),
+            _ => presets::pos_receipt_80(),
+        },
         _ => presets::sales_invoice(),
     }
 }
@@ -181,11 +192,97 @@ fn title_for(slug: &str) -> &'static str {
         "delivery_note" => "Surat Jalan",
         "purchase_receipt" => "Penerimaan Barang",
         "stock_entry" => "Mutasi Stok",
+        "pos_invoice" => "Struk Kasir",
         _ => "Faktur Penjualan",
     }
 }
 
-/// Renders a stored document (`preview`, `pdf`, or `escpos`).
+struct PrintSourceItem {
+    item_code: String,
+    qty: Decimal,
+    rate: Decimal,
+}
+
+struct PrintSource {
+    company: String,
+    posting_date: Option<NaiveDate>,
+    party_label: &'static str,
+    party_name: String,
+    items: Vec<PrintSourceItem>,
+    grand_total: Option<Decimal>,
+}
+
+/// Loads the printable fields for either a stock document or a POS Invoice.
+async fn load_print_source(
+    conn: &mut PgConnection,
+    slug: &str,
+    name: &str,
+) -> Result<PrintSource, ServerError> {
+    if slug == "pos_invoice" {
+        let row = sqlx::query(
+            "SELECT company, posting_date, customer, customer_name, grand_total \
+             FROM doc_pos_invoice WHERE name = $1",
+        )
+        .bind(name)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or_else(|| ServerError::NotFound(format!("dokumen '{name}' tidak ditemukan")))?;
+        let company: Option<String> = row.try_get("company")?;
+        let company = company.ok_or_else(|| {
+            ServerError::Validation(format!("dokumen '{name}' tidak memiliki company"))
+        })?;
+        let rows = sqlx::query(
+            "SELECT item_code, qty, rate FROM doc_pos_invoice_item \
+             WHERE parent = $1 AND parentfield = 'items' ORDER BY idx, name",
+        )
+        .bind(name)
+        .fetch_all(&mut *conn)
+        .await?;
+        let mut items = Vec::with_capacity(rows.len());
+        for row in rows {
+            let item_code: Option<String> = row.try_get("item_code")?;
+            let Some(item_code) = item_code.filter(|value| !value.trim().is_empty()) else {
+                continue;
+            };
+            items.push(PrintSourceItem {
+                item_code,
+                qty: row.try_get("qty")?,
+                rate: row.try_get("rate")?,
+            });
+        }
+        let customer_name: Option<String> = row.try_get("customer_name")?;
+        let customer: Option<String> = row.try_get("customer")?;
+        return Ok(PrintSource {
+            party_name: customer_name.or(customer).unwrap_or_else(|| company.clone()),
+            party_label: "Pelanggan",
+            posting_date: row.try_get("posting_date")?,
+            grand_total: Some(row.try_get("grand_total")?),
+            company,
+            items,
+        });
+    }
+
+    let stored = load_stored_document(conn, slug, name).await?;
+    Ok(PrintSource {
+        company: stored.payload.company.clone(),
+        posting_date: stored.payload.posting_date,
+        party_label: "Perusahaan",
+        party_name: stored.payload.company.clone(),
+        items: stored
+            .payload
+            .items
+            .iter()
+            .map(|item| PrintSourceItem {
+                item_code: item.item_code.clone(),
+                qty: item.qty,
+                rate: item.rate.unwrap_or_default(),
+            })
+            .collect(),
+        grand_total: None,
+    })
+}
+
+/// Renders a stored document (`preview`, `pdf`, or `escpos`) with the default paper.
 pub async fn render_document(
     state: &AppState,
     principal: &AuthPrincipal,
@@ -193,13 +290,25 @@ pub async fn render_document(
     name: &str,
     action: &str,
 ) -> Result<RenderedPrint, ServerError> {
+    render_document_with_paper(state, principal, slug, name, action, None).await
+}
+
+/// Renders a stored document; `paper` selects 58/80 mm for POS receipts.
+pub async fn render_document_with_paper(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    slug: &str,
+    name: &str,
+    action: &str,
+    paper: Option<&str>,
+) -> Result<RenderedPrint, ServerError> {
     ensure_policy(state, principal, slug, PermissionAction::Print).await?;
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
-    let stored = load_stored_document(tx.tx_mut(), slug, name).await?;
+    let source = load_print_source(tx.tx_mut(), slug, name).await?;
     tx.commit().await?;
 
-    let mut layout = layout_for(slug);
-    if let Some(encoded) = load_logo(state, principal, &stored.payload.company)
+    let mut layout = layout_for(slug, paper);
+    if let Some(encoded) = load_logo(state, principal, &source.company)
         .await?
         .as_ref()
         .and_then(|logo| logo.get("data_base64"))
@@ -210,11 +319,10 @@ pub async fn render_document(
             .ok();
     }
 
-    let mut items = Vec::with_capacity(stored.payload.items.len());
+    let mut items = Vec::with_capacity(source.items.len());
     let mut subtotal = Decimal::ZERO;
-    for item in &stored.payload.items {
-        let rate = item.rate.unwrap_or_default();
-        let amount = (item.qty * rate).round_dp(2);
+    for item in &source.items {
+        let amount = (item.qty * item.rate).round_dp(2);
         subtotal = subtotal
             .checked_add(amount)
             .ok_or_else(|| ServerError::Internal("overflow total cetak".to_owned()))?;
@@ -222,24 +330,26 @@ pub async fn render_document(
             description: item.item_code.clone(),
             qty: Quantity::new(item.qty),
             uom: "Unit".to_owned(),
-            unit_price: Money::new(rate),
+            unit_price: Money::new(item.rate),
             amount: Money::new(amount),
         });
     }
+    let total = source.grand_total.unwrap_or(subtotal);
+    let tax = (total - subtotal).max(Decimal::ZERO);
     let doc = PrintDocument {
         meta: countimo_print::DocumentMeta {
             title: title_for(slug).to_owned(),
             document_no: name.to_owned(),
-            date: stored.payload.posting_date,
-            party_label: "Perusahaan".to_owned(),
-            party_name: stored.payload.company.clone(),
+            date: source.posting_date,
+            party_label: source.party_label.to_owned(),
+            party_name: source.party_name.clone(),
             notes: Vec::new(),
         },
         items,
         subtotal: Money::new(subtotal),
         discount: Money::new(Decimal::ZERO),
-        tax: Money::new(Decimal::ZERO),
-        total: Money::new(subtotal),
+        tax: Money::new(tax),
+        total: Money::new(total),
     };
     let engine = PrintEngine;
     match action {
@@ -281,9 +391,19 @@ async fn get_logo_handler(
 async fn render_handler(
     State(state): State<AppState>,
     Path((slug, name, action)): Path<(String, String, String)>,
+    Query(options): Query<PrintOptions>,
     ApiV1Principal(principal): ApiV1Principal,
 ) -> Result<Response, ServerError> {
-    match render_document(&state, &principal, &slug, &name, &action).await? {
+    match render_document_with_paper(
+        &state,
+        &principal,
+        &slug,
+        &name,
+        &action,
+        options.paper.as_deref(),
+    )
+    .await?
+    {
         RenderedPrint::Preview(html) => Ok(Json(json!({ "html": html })).into_response()),
         RenderedPrint::Pdf(bytes) => Ok((
             StatusCode::OK,

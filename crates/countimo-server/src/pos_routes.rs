@@ -1,0 +1,598 @@
+//! POS Invoice submit: validates tendered payments, posts GL + stock atomically, and records
+//! paid/change amounts on the document.
+//!
+//! Reuses the existing ledger (`LedgerVoucherInput::PosInvoice`) and stock (`Delivery Note`
+//! outgoing semantics) engines instead of duplicating valuation or double-entry logic.
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::routing::post;
+use chrono::NaiveDate;
+use countimo_ledger::{
+    InvoiceTaxChargeLine, LedgerEngine, LedgerVoucherInput, PosInvoiceVoucher, PosPaymentModeLine,
+    SalesInvoiceLine, TaxAddDeduct, TaxChargeType,
+};
+use countimo_rbac::AuthorizedTx;
+use countimo_stock::{
+    DeliveryNoteVoucher, StockEngine, StockMovementLine, StockVoucherInput,
+};
+use countimo_types::{AuthPrincipal, PermissionAction};
+use rust_decimal::Decimal;
+use serde::Serialize;
+use sqlx::{PgConnection, Row};
+
+use crate::AppState;
+use crate::ServerError;
+use crate::auth_routes::ApiV1Principal;
+use crate::lifecycle::{
+    acquire_locks, apply_bins, ensure_policy, ensure_serials_available, enqueue_repost, insert_sle,
+    is_backdated, load_bins,
+};
+use crate::repost_worker::{insert_gl_entry, load_stock_context};
+
+/// Result of one successful POS Invoice submit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PosSubmitOutcome {
+    pub voucher_no: String,
+    pub grand_total: Decimal,
+    pub paid_amount: Decimal,
+    pub change_amount: Decimal,
+    pub gl_entries: usize,
+    pub stock_ledger_entries: usize,
+    pub repost_queued: usize,
+}
+
+struct PosHeader {
+    company: String,
+    posting_date: NaiveDate,
+    customer: String,
+    currency: String,
+    conversion_rate: Decimal,
+    update_stock: bool,
+    set_warehouse: Option<String>,
+    grand_total: Decimal,
+    discount_amount: Decimal,
+    debit_to: String,
+    change_account: Option<String>,
+    cash_bank_account: Option<String>,
+    cost_center: Option<String>,
+    project: Option<String>,
+    docstatus: i16,
+}
+
+struct PosItem {
+    name: String,
+    item_code: String,
+    qty: Decimal,
+    rate: Decimal,
+    income_account: String,
+    warehouse: Option<String>,
+    cost_center: Option<String>,
+    project: Option<String>,
+    serial_no: Option<String>,
+    batch_no: Option<String>,
+    serial_and_batch_bundle: Option<String>,
+}
+
+struct PosPayment {
+    mode_of_payment: String,
+    account: String,
+    amount: Decimal,
+}
+
+async fn load_header(conn: &mut PgConnection, name: &str) -> Result<PosHeader, ServerError> {
+    let row = sqlx::query(
+        "SELECT company, posting_date, customer, customer_name, currency, conversion_rate, \
+                update_stock, set_warehouse, grand_total, discount_amount, debit_to, \
+                account_for_change_amount, cash_bank_account, cost_center, project, docstatus \
+         FROM doc_pos_invoice WHERE name = $1 FOR UPDATE",
+    )
+    .bind(name)
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or_else(|| ServerError::NotFound(format!("POS Invoice '{name}' tidak ditemukan")))?;
+
+    let company: Option<String> = row.try_get("company")?;
+    let company = company.ok_or_else(|| {
+        ServerError::Validation(format!("POS Invoice '{name}' tidak memiliki company"))
+    })?;
+    let posting_date: Option<NaiveDate> = row.try_get("posting_date")?;
+    let posting_date = posting_date.ok_or_else(|| {
+        ServerError::Validation("tanggal posting POS Invoice wajib diisi".to_owned())
+    })?;
+    let customer: Option<String> = row.try_get("customer")?;
+    let customer_name: Option<String> = row.try_get("customer_name")?;
+    let customer = customer
+        .filter(|value| !value.trim().is_empty())
+        .or(customer_name)
+        .ok_or_else(|| ServerError::Validation("pelanggan POS Invoice wajib diisi".to_owned()))?;
+    let currency: Option<String> = row.try_get("currency")?;
+    let currency = currency
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| ServerError::Validation("mata uang POS Invoice wajib diisi".to_owned()))?;
+    let conversion_rate: Decimal = row.try_get("conversion_rate")?;
+    let debit_to: Option<String> = row.try_get("debit_to")?;
+    let debit_to = debit_to.filter(|value| !value.trim().is_empty()).ok_or_else(|| {
+        ServerError::Validation("akun piutang (debit_to) POS Invoice wajib diisi".to_owned())
+    })?;
+    Ok(PosHeader {
+        company,
+        posting_date,
+        customer,
+        currency,
+        conversion_rate,
+        update_stock: row.try_get("update_stock")?,
+        set_warehouse: row.try_get("set_warehouse")?,
+        grand_total: row.try_get("grand_total")?,
+        discount_amount: row.try_get("discount_amount")?,
+        debit_to,
+        change_account: row.try_get("account_for_change_amount")?,
+        cash_bank_account: row.try_get("cash_bank_account")?,
+        cost_center: row.try_get("cost_center")?,
+        project: row.try_get("project")?,
+        docstatus: row.try_get("docstatus")?,
+    })
+}
+
+async fn load_items(conn: &mut PgConnection, name: &str) -> Result<Vec<PosItem>, ServerError> {
+    let rows = sqlx::query(
+        "SELECT name, item_code, qty, rate, income_account, warehouse, cost_center, project, \
+                serial_no, batch_no, serial_and_batch_bundle \
+         FROM doc_pos_invoice_item WHERE parent = $1 AND parentfield = 'items' \
+         ORDER BY idx, name",
+    )
+    .bind(name)
+    .fetch_all(&mut *conn)
+    .await?;
+    if rows.is_empty() {
+        return Err(ServerError::Validation(
+            "POS Invoice harus memiliki minimal satu item".to_owned(),
+        ));
+    }
+    let mut items = Vec::with_capacity(rows.len());
+    for (index, row) in rows.into_iter().enumerate() {
+        let item_code: Option<String> = row.try_get("item_code")?;
+        let item_code = item_code
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| ServerError::Validation(format!("item baris {} tanpa kode", index + 1)))?;
+        let income_account: Option<String> = row.try_get("income_account")?;
+        let income_account = income_account
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| {
+                ServerError::Validation(format!(
+                    "akun pendapatan item '{item_code}' wajib diisi"
+                ))
+            })?;
+        let qty: Decimal = row.try_get("qty")?;
+        if qty <= Decimal::ZERO {
+            return Err(ServerError::Validation(format!(
+                "kuantitas item '{item_code}' harus lebih besar dari 0"
+            )));
+        }
+        items.push(PosItem {
+            name: row.try_get("name")?,
+            item_code,
+            qty,
+            rate: row.try_get("rate")?,
+            income_account,
+            warehouse: row.try_get("warehouse")?,
+            cost_center: row.try_get("cost_center")?,
+            project: row.try_get("project")?,
+            serial_no: row.try_get("serial_no").unwrap_or_default(),
+            batch_no: row.try_get("batch_no").unwrap_or_default(),
+            serial_and_batch_bundle: row.try_get("serial_and_batch_bundle").unwrap_or_default(),
+        });
+    }
+    Ok(items)
+}
+
+async fn load_payments(
+    conn: &mut PgConnection,
+    name: &str,
+    header: &PosHeader,
+) -> Result<Vec<PosPayment>, ServerError> {
+    let rows = sqlx::query(
+        "SELECT mode_of_payment, account, amount FROM doc_sales_invoice_payment \
+         WHERE parent = $1 AND parentfield = 'payments' ORDER BY idx, name",
+    )
+    .bind(name)
+    .fetch_all(&mut *conn)
+    .await?;
+    if rows.is_empty() {
+        return Err(ServerError::Validation(
+            "POS Invoice memerlukan minimal satu pembayaran".to_owned(),
+        ));
+    }
+    let mut payments = Vec::with_capacity(rows.len());
+    for row in rows {
+        let mode_of_payment: Option<String> = row.try_get("mode_of_payment")?;
+        let account: Option<String> = row.try_get("account")?;
+        let account = account
+            .filter(|value| !value.trim().is_empty())
+            .or_else(|| header.cash_bank_account.clone())
+            .ok_or_else(|| {
+                ServerError::Validation(format!(
+                    "akun pembayaran '{}' wajib diisi",
+                    mode_of_payment.as_deref().unwrap_or("?")
+                ))
+            })?;
+        let amount: Decimal = row.try_get("amount")?;
+        if amount <= Decimal::ZERO {
+            return Err(ServerError::Validation(format!(
+                "nominal pembayaran '{}' harus lebih besar dari 0",
+                mode_of_payment.as_deref().unwrap_or("?")
+            )));
+        }
+        payments.push(PosPayment {
+            mode_of_payment: mode_of_payment.unwrap_or_default(),
+            account,
+            amount,
+        });
+    }
+    Ok(payments)
+}
+
+async fn load_taxes(
+    conn: &mut PgConnection,
+    name: &str,
+) -> Result<Vec<InvoiceTaxChargeLine>, ServerError> {
+    let rows = sqlx::query(
+        "SELECT name, charge_type, account_head, rate, tax_amount, row_id, description, \
+                cost_center, project, included_in_print_rate \
+         FROM doc_sales_taxes_and_charges WHERE parent = $1 AND parentfield = 'taxes' \
+         ORDER BY idx, name",
+    )
+    .bind(name)
+    .fetch_all(&mut *conn)
+    .await?;
+    let names: Vec<String> = rows.iter().map(|row| row.get("name")).collect();
+    let mut taxes = Vec::with_capacity(rows.len());
+    for (index, row) in rows.into_iter().enumerate() {
+        let account_head: Option<String> = row.try_get("account_head")?;
+        let Some(account_head) = account_head.filter(|value| !value.trim().is_empty()) else {
+            continue;
+        };
+        let charge_type_raw: Option<String> = row.try_get("charge_type")?;
+        let rate: Decimal = row.try_get("rate")?;
+        let tax_amount: Decimal = row.try_get("tax_amount")?;
+        let included_in_print_rate: bool = row.try_get("included_in_print_rate")?;
+        let row_id: Option<String> = row.try_get("row_id")?;
+        let charge_type = match charge_type_raw.as_deref().unwrap_or("Actual") {
+            "Actual" => TaxChargeType::Actual {
+                amount_trx: tax_amount,
+            },
+            "On Net Total" => TaxChargeType::OnNetTotal {
+                rate_percent: rate,
+                included_in_print_rate,
+            },
+            "On Previous Row Amount" => TaxChargeType::OnPreviousRowAmount {
+                row_index: previous_row_index(row_id.as_deref(), &names, index)?,
+                rate_percent: rate,
+                included_in_print_rate,
+            },
+            "On Previous Row Total" => TaxChargeType::OnPreviousRowTotal {
+                row_index: previous_row_index(row_id.as_deref(), &names, index)?,
+                rate_percent: rate,
+                included_in_print_rate,
+            },
+            other => {
+                return Err(ServerError::Validation(format!(
+                    "jenis pajak '{other}' belum didukung pada POS Invoice"
+                )));
+            }
+        };
+        taxes.push(InvoiceTaxChargeLine {
+            account_head,
+            charge_type,
+            add_deduct: TaxAddDeduct::Add,
+            cost_center: row.try_get("cost_center")?,
+            project: row.try_get("project")?,
+            description: row.try_get("description")?,
+        });
+    }
+    Ok(taxes)
+}
+
+fn previous_row_index(
+    row_id: Option<&str>,
+    names: &[String],
+    current: usize,
+) -> Result<usize, ServerError> {
+    let raw = row_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            ServerError::Validation(format!(
+                "pajak baris {} merujuk baris sebelumnya tanpa row_id",
+                current + 1
+            ))
+        })?;
+    let index = if let Ok(number) = raw.parse::<usize>() {
+        number.saturating_sub(1)
+    } else {
+        names
+            .iter()
+            .position(|name| name == raw)
+            .ok_or_else(|| {
+                ServerError::Validation(format!(
+                    "pajak baris {} merujuk row_id '{raw}' yang tidak ditemukan",
+                    current + 1
+                ))
+            })?
+    };
+    if index >= current {
+        return Err(ServerError::Validation(format!(
+            "pajak baris {} harus merujuk baris sebelumnya",
+            current + 1
+        )));
+    }
+    Ok(index)
+}
+
+fn quantize2(value: Decimal) -> Decimal {
+    value.round_dp(2)
+}
+
+/// Submits a stored POS Invoice: validates payment coverage, posts ledger + stock postings in
+/// one transaction, then marks the document submitted with paid/change amounts.
+pub async fn submit_pos_invoice(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    name: &str,
+) -> Result<PosSubmitOutcome, ServerError> {
+    ensure_policy(state, principal, "pos_invoice", PermissionAction::Submit).await?;
+
+    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    let header = load_header(tx.tx_mut(), name).await?;
+    if header.docstatus != 0 {
+        return Err(ServerError::Conflict(format!(
+            "POS Invoice '{name}' berstatus {} (harus draft)",
+            header.docstatus
+        )));
+    }
+    if header.grand_total <= Decimal::ZERO {
+        return Err(ServerError::Validation(
+            "grand total POS Invoice harus lebih besar dari 0".to_owned(),
+        ));
+    }
+    if header.conversion_rate <= Decimal::ZERO {
+        return Err(ServerError::Validation(
+            "kurs konversi POS Invoice harus lebih besar dari 0".to_owned(),
+        ));
+    }
+
+    let items = load_items(tx.tx_mut(), name).await?;
+    let payments = load_payments(tx.tx_mut(), name, &header).await?;
+    let taxes = load_taxes(tx.tx_mut(), name).await?;
+
+    let paid_amount = payments
+        .iter()
+        .try_fold(Decimal::ZERO, |total, payment| total.checked_add(payment.amount))
+        .ok_or_else(|| ServerError::Validation("total pembayaran meluap".to_owned()))?;
+    if paid_amount < header.grand_total {
+        return Err(ServerError::Validation(format!(
+            "pembayaran kurang: dibayar {paid_amount}, grand total {}",
+            header.grand_total
+        )));
+    }
+    let change_amount = paid_amount - header.grand_total;
+
+    let mut ctx = load_stock_context(tx.tx_mut(), &header.company).await?;
+    ctx.posting_time = chrono::NaiveTime::from_hms_opt(0, 0, 0).unwrap();
+
+    // Ledger plan: receivable, revenue, tax, split payments, change, and POS settlement.
+    let ledger_input = LedgerVoucherInput::PosInvoice(PosInvoiceVoucher {
+        voucher_no: name.to_owned(),
+        posting_date: header.posting_date,
+        transaction_date: None,
+        due_date: None,
+        customer: header.customer.clone(),
+        debit_to_account: header.debit_to.clone(),
+        currency: header.currency.clone(),
+        conversion_rate: header.conversion_rate,
+        is_return: false,
+        return_against: None,
+        payments: payments
+            .iter()
+            .map(|payment| PosPaymentModeLine {
+                mode_of_payment: payment.mode_of_payment.clone(),
+                account: payment.account.clone(),
+                amount_trx: payment.amount,
+            })
+            .collect(),
+        change_amount_trx: change_amount,
+        change_account: header
+            .change_account
+            .clone()
+            .or_else(|| payments.first().map(|payment| payment.account.clone())),
+        update_stock: header.update_stock,
+        global_discount_trx: header.discount_amount,
+        discount_account: None,
+        lines: items
+            .iter()
+            .map(|item| SalesInvoiceLine {
+                detail_no: Some(item.name.clone()),
+                qty: item.qty,
+                rate_trx: item.rate,
+                line_discount_trx: Decimal::ZERO,
+                income_account: item.income_account.clone(),
+                cost_center: item.cost_center.clone(),
+                project: item.project.clone(),
+                // COGS is posted by the stock engine from its valuation, not duplicated here.
+                stock_cogs: None,
+            })
+            .collect(),
+        taxes,
+        cost_center: header.cost_center.clone(),
+        project: header.project.clone(),
+        finance_book: None,
+        remarks: Some(format!("POS Invoice {name}")),
+    });
+    let ledger_plan = LedgerEngine
+        .plan_submit(&ledger_input, &ctx.ledger)
+        .map_err(|err| ServerError::Validation(err.to_string()))?;
+
+    // Stock plan (outgoing) reusing Delivery Note semantics when `update_stock` is set.
+    let mut stock_voucher = None;
+    if header.update_stock {
+        let mut lines = Vec::with_capacity(items.len());
+        for item in &items {
+            let warehouse = item
+                .warehouse
+                .clone()
+                .or_else(|| header.set_warehouse.clone())
+                .ok_or_else(|| {
+                    ServerError::Validation(format!(
+                        "item '{}' memerlukan gudang sumber",
+                        item.item_code
+                    ))
+                })?;
+            let mut line = StockMovementLine::new(&item.item_code, item.qty);
+            line.detail_no = Some(item.name.clone());
+            line.source_warehouse = Some(warehouse);
+            line.cost_center = item.cost_center.clone();
+            line.project = item.project.clone();
+            line.serial_no = item.serial_no.clone();
+            line.batch_no = item.batch_no.clone();
+            line.serial_and_batch_bundle = item.serial_and_batch_bundle.clone();
+            lines.push(line);
+        }
+        stock_voucher = Some(StockVoucherInput::DeliveryNote(DeliveryNoteVoucher {
+            voucher_no: name.to_owned(),
+            posting_date: header.posting_date,
+            lines,
+        }));
+    }
+
+    let mut stock_ledger_entries = 0usize;
+    let mut repost_queued = 0usize;
+    let mut stock_gl_entries = 0usize;
+    if let Some(voucher) = stock_voucher {
+        let locks = StockEngine.lock_keys_for(std::slice::from_ref(&voucher), &header.company);
+        if locks.is_empty() {
+            return Err(ServerError::Validation(
+                "POS Invoice tidak menyentuh gudang mana pun".to_owned(),
+            ));
+        }
+        acquire_locks(tx.tx_mut(), &locks).await?;
+        ensure_serials_available(tx.tx_mut(), &header.company, &voucher).await?;
+        let initial = load_bins(tx.tx_mut(), &header.company, &locks).await?;
+        let stock_plan = StockEngine
+            .plan_submit(&voucher, &ctx, &initial)
+            .map_err(|err| ServerError::Validation(err.to_string()))?;
+        let backdated =
+            is_backdated(tx.tx_mut(), &header.company, &locks, header.posting_date).await?;
+
+        for entry in &stock_plan.stock_ledger_entries {
+            insert_sle(tx.tx_mut(), entry).await?;
+        }
+        apply_bins(tx.tx_mut(), &header.company, &locks, &stock_plan.resulting_state).await?;
+        stock_ledger_entries = stock_plan.stock_ledger_entries.len();
+
+        if let Some(gl) = &stock_plan.ledger_posting_plan {
+            for (index, entry) in gl.gl_entries.iter().enumerate() {
+                insert_gl_entry(tx.tx_mut(), &format!("STKP-{name}"), index, entry).await?;
+                stock_gl_entries += 1;
+            }
+        }
+        if backdated {
+            repost_queued = enqueue_repost(tx.tx_mut(), &voucher, &locks).await?;
+        }
+    }
+
+    for (index, entry) in ledger_plan.gl_entries.iter().enumerate() {
+        insert_gl_entry(tx.tx_mut(), &format!("POSP-{name}"), index, entry).await?;
+    }
+    for (index, entry) in ledger_plan.payment_ledger_entries.iter().enumerate() {
+        insert_payment_ledger_entry(tx.tx_mut(), name, index, entry).await?;
+    }
+
+    let base_paid = quantize2(paid_amount * header.conversion_rate);
+    let base_change = quantize2(change_amount * header.conversion_rate);
+    let outstanding = (header.grand_total - paid_amount).max(Decimal::ZERO);
+    sqlx::query(
+        "UPDATE doc_pos_invoice SET docstatus = 1, status = 'Paid', paid_amount = $2, \
+                base_paid_amount = $3, change_amount = $4, base_change_amount = $5, \
+                outstanding_amount = $6, modified = NOW() WHERE name = $1",
+    )
+    .bind(name)
+    .bind(paid_amount)
+    .bind(base_paid)
+    .bind(change_amount)
+    .bind(base_change)
+    .bind(outstanding)
+    .execute(&mut **tx.tx_mut())
+    .await?;
+
+    tx.commit().await?;
+    Ok(PosSubmitOutcome {
+        voucher_no: name.to_owned(),
+        grand_total: header.grand_total,
+        paid_amount,
+        change_amount,
+        gl_entries: ledger_plan.gl_entries.len() + stock_gl_entries,
+        stock_ledger_entries,
+        repost_queued,
+    })
+}
+
+async fn insert_payment_ledger_entry(
+    conn: &mut PgConnection,
+    voucher_no: &str,
+    index: usize,
+    entry: &countimo_ledger::PlannedPaymentLedgerEntry,
+) -> Result<(), ServerError> {
+    let prefix: String = format!("POSP-{voucher_no}").chars().take(100).collect();
+    let name = format!("PLE-{prefix}-{index:03}");
+    sqlx::query(
+        "INSERT INTO doc_payment_ledger_entry \
+            (name, posting_date, company, account_type, account, party_type, party, due_date, \
+             voucher_detail_no, cost_center, finance_book, voucher_type, voucher_no, \
+             against_voucher_type, against_voucher_no, amount, account_currency, \
+             amount_in_account_currency, delinked, remarks, project) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, \
+                 $18, $19, $20, $21)",
+    )
+    .bind(name)
+    .bind(entry.posting_date)
+    .bind(&entry.company)
+    .bind(entry.account_type.as_str())
+    .bind(&entry.account)
+    .bind(&entry.party_type)
+    .bind(&entry.party)
+    .bind(entry.due_date)
+    .bind(&entry.voucher_detail_no)
+    .bind(&entry.cost_center)
+    .bind(&entry.finance_book)
+    .bind(&entry.voucher_type)
+    .bind(&entry.voucher_no)
+    .bind(&entry.against_voucher_type)
+    .bind(&entry.against_voucher_no)
+    .bind(entry.amount)
+    .bind(&entry.account_currency)
+    .bind(entry.amount_in_account_currency)
+    .bind(entry.delinked)
+    .bind(&entry.remarks)
+    .bind(&entry.project)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Router for POS Invoice actions.
+pub fn router() -> axum::Router<AppState> {
+    axum::Router::new().route(
+        "/api/v1/pos/invoices/{name}/submit",
+        post(submit_pos_invoice_handler),
+    )
+}
+
+async fn submit_pos_invoice_handler(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+    ApiV1Principal(principal): ApiV1Principal,
+) -> Result<Json<PosSubmitOutcome>, ServerError> {
+    Ok(Json(
+        submit_pos_invoice(&state, &principal, &name).await?,
+    ))
+}

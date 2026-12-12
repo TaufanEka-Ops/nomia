@@ -1,0 +1,522 @@
+//! PG16 integration: POS Invoice end-to-end (payments -> GL balanced + SLE out + COGS) and
+//! 58/80 mm receipt rendering from the print pipeline.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use chrono::NaiveDate;
+use countimo_metadata::MetadataRegistry;
+use countimo_server::lifecycle::DocumentLifecycleEngine;
+use countimo_server::pos_routes::submit_pos_invoice;
+use countimo_server::print_routes::{RenderedPrint, render_document_with_paper};
+use countimo_stock::{PurchaseReceiptVoucher, StockMovementLine, StockVoucherInput};
+use countimo_types::{AiAccountPolicy, AuthPrincipal, Money, UserTier};
+use rust_decimal::Decimal;
+use sqlx::postgres::PgPoolOptions;
+use sqlx::{PgPool, Row};
+
+async fn setup_pool() -> PgPool {
+    let db_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
+        "postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev".to_owned()
+    });
+    let pool = PgPoolOptions::new()
+        .max_connections(10)
+        .connect(&db_url)
+        .await
+        .expect("connect ke PostgreSQL 16");
+    countimo_server::run_migrations(&pool)
+        .await
+        .expect("sqlx migrate");
+    pool
+}
+
+/// Company + the chart of accounts used by stock and POS postings.
+async fn seed_company_and_accounts(pool: &PgPool, company: &str, suffix: &str) {
+    let inventory = format!("Persediaan {suffix}");
+    let wip = format!("Barang Dalam Proses {suffix}");
+    let cogs = format!("HPP {suffix}");
+    let srnb = format!("SRNB {suffix}");
+    let adjustment = format!("Penyesuaian {suffix}");
+    let receivable = format!("Piutang {suffix}");
+    let income = format!("Pendapatan {suffix}");
+    let tax = format!("PPN Keluaran {suffix}");
+    let cash = format!("Kas {suffix}");
+    let card = format!("Bank {suffix}");
+    sqlx::query(
+        "INSERT INTO doc_company \
+            (name, company_name, default_currency, valuation_method, \
+             enable_perpetual_inventory, default_inventory_account, \
+             stock_adjustment_account, stock_received_but_not_billed) \
+         VALUES ($1, $1, 'IDR', 'FIFO', TRUE, $2, $3, $4)",
+    )
+    .bind(company)
+    .bind(&inventory)
+    .bind(&adjustment)
+    .bind(&srnb)
+    .execute(pool)
+    .await
+    .unwrap();
+    for (name, root, kind) in [
+        (&inventory, "Asset", "Stock"),
+        (&wip, "Asset", "Stock"),
+        (&cogs, "Expense", "Cost of Goods Sold"),
+        (&srnb, "Liability", "Stock Received But Not Billed"),
+        (&adjustment, "Expense", "Stock Adjustment"),
+        (&receivable, "Asset", "Receivable"),
+        (&income, "Income", "Income Account"),
+        (&tax, "Liability", "Tax"),
+        (&cash, "Asset", "Cash"),
+        (&card, "Asset", "Bank"),
+    ] {
+        sqlx::query(
+            "INSERT INTO doc_account \
+                (name, company, account_name, root_type, account_type, account_currency, \
+                 is_group, disabled, lft, rgt) \
+             VALUES ($1, $2, $1, $3, $4, 'IDR', FALSE, FALSE, 0, 0)",
+        )
+        .bind(name)
+        .bind(company)
+        .bind(root)
+        .bind(kind)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+}
+
+fn test_principal(company: &str, suffix: &str) -> AuthPrincipal {
+    AuthPrincipal {
+        auth_account_id: format!("acc-pos-{suffix}"),
+        user_id: format!("pos-{suffix}@example.id"),
+        username: "pos-tester".to_owned(),
+        tier: UserTier::Tier0AdminServer,
+        device_id: format!("dev-pos-{suffix}"),
+        session_id: format!("sess-pos-{suffix}"),
+        roles: vec!["System Manager".to_owned()],
+        module_profile: None,
+        allowed_companies: vec![company.to_owned()],
+        ai_policy: AiAccountPolicy::default(),
+    }
+}
+
+async fn seed_stock(
+    pool: &PgPool,
+    principal: &AuthPrincipal,
+    company: &str,
+    item: &str,
+    warehouse: &str,
+    qty: i64,
+) {
+    let engine = DocumentLifecycleEngine::new(pool.clone());
+    let mut line = StockMovementLine::new(item, Decimal::from(qty));
+    line.target_warehouse = Some(warehouse.to_owned());
+    line.incoming_rate = Money::new(Decimal::from(100));
+    engine
+        .submit_stock(
+            principal,
+            company,
+            &StockVoucherInput::PurchaseReceipt(PurchaseReceiptVoucher {
+                voucher_no: format!("PR-POS-SEED-{item}"),
+                posting_date: NaiveDate::from_ymd_opt(2026, 5, 1).unwrap(),
+                lines: vec![line],
+            }),
+        )
+        .await
+        .unwrap();
+}
+
+struct PosFixture<'a> {
+    name: &'a str,
+    company: &'a str,
+    item: &'a str,
+    warehouse: &'a str,
+    income_account: &'a str,
+    receivable: &'a str,
+    cash: &'a str,
+    grand_total: Decimal,
+    items: Vec<(i64, Decimal)>,
+    payments: Vec<(&'a str, &'a str, Decimal)>,
+}
+
+/// Inserts a draft POS Invoice with items + split payments.
+async fn insert_pos_invoice(pool: &PgPool, fixture: PosFixture<'_>) {
+    sqlx::query(
+        "INSERT INTO doc_pos_invoice \
+            (name, company, posting_date, customer, customer_name, currency, conversion_rate, \
+             is_pos, update_stock, set_warehouse, grand_total, base_grand_total, debit_to, \
+             cash_bank_account, account_for_change_amount, docstatus) \
+         VALUES ($1, $2, '2026-05-02'::date, 'Pelanggan Umum', 'Pelanggan Umum', 'IDR', 1, \
+             TRUE, TRUE, $3, $4, $4, $5, $6, $6, 0)",
+    )
+    .bind(fixture.name)
+    .bind(fixture.company)
+    .bind(fixture.warehouse)
+    .bind(fixture.grand_total)
+    .bind(fixture.receivable)
+    .bind(fixture.cash)
+    .execute(pool)
+    .await
+    .unwrap();
+    for (index, (qty, rate)) in fixture.items.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO doc_pos_invoice_item \
+                (name, parent, parenttype, parentfield, idx, item_code, qty, rate, amount, \
+                 income_account, warehouse, stock_qty, conversion_factor) \
+             VALUES ($1, $2, 'POS Invoice', 'items', $3, $4, $5, $6, $7, $8, $9, $5, 1)",
+        )
+        .bind(format!("{}-ITEM-{index}", fixture.name))
+        .bind(fixture.name)
+        .bind(index as i32 + 1)
+        .bind(fixture.item)
+        .bind(Decimal::from(*qty))
+        .bind(*rate)
+        .bind(Decimal::from(*qty) * *rate)
+        .bind(fixture.income_account)
+        .bind(fixture.warehouse)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    for (index, (mode, account, amount)) in fixture.payments.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO doc_sales_invoice_payment \
+                (name, parent, parenttype, parentfield, idx, mode_of_payment, account, amount, \
+                 base_amount) \
+             VALUES ($1, $2, 'POS Invoice', 'payments', $3, $4, $5, $6, $6)",
+        )
+        .bind(format!("{}-PAY-{index}", fixture.name))
+        .bind(fixture.name)
+        .bind(index as i32 + 1)
+        .bind(mode)
+        .bind(account)
+        .bind(amount)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+}
+
+
+fn unique_suffix() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos()
+        .to_string();
+    nanos[nanos.len().saturating_sub(10)..].to_owned()
+}
+
+fn app_state(pool: &PgPool) -> countimo_server::AppState {
+    let specs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs");
+    let registry = Arc::new(MetadataRegistry::load_from_dir(&specs).unwrap());
+    countimo_server::AppState::new(pool.clone(), registry)
+}
+
+#[tokio::test]
+async fn pos_invoice_submit_posts_balanced_gl_stock_and_prints_receipts() {
+    let pool = setup_pool().await;
+    let suffix = unique_suffix();
+    let company = format!("PT POS {suffix}");
+    let item = format!("POS-ITEM-{suffix}");
+    let warehouse = format!("POS-WH-{suffix}");
+    seed_company_and_accounts(&pool, &company, &suffix).await;
+    let principal = test_principal(&company, &suffix);
+    seed_stock(&pool, &principal, &company, &item, &warehouse, 10).await;
+
+    let name = format!("ACC-PSINV-{suffix}");
+    let income = format!("Pendapatan {suffix}");
+    let receivable = format!("Piutang {suffix}");
+    let cash = format!("Kas {suffix}");
+    let card = format!("Bank {suffix}");
+    insert_pos_invoice(
+        &pool,
+        PosFixture {
+            name: &name,
+            company: &company,
+            item: &item,
+            warehouse: &warehouse,
+            income_account: &income,
+            receivable: &receivable,
+            cash: &cash,
+            grand_total: Decimal::from(300),
+            items: vec![(2, Decimal::from(150))],
+            // Tunai 200 + kartu 150 = 350 tender, kembalian 50.
+            payments: vec![("Tunai", &cash, Decimal::from(200)), ("Kartu", &card, Decimal::from(150))],
+        },
+    )
+    .await;
+
+    let state = app_state(&pool);
+    let outcome = submit_pos_invoice(&state, &principal, &name).await.unwrap();
+    assert_eq!(outcome.grand_total, Decimal::from(300));
+    assert_eq!(outcome.paid_amount, Decimal::from(350));
+    assert_eq!(outcome.change_amount, Decimal::from(50));
+    assert_eq!(outcome.stock_ledger_entries, 1);
+    assert!(outcome.gl_entries > 0);
+
+    let (docstatus, paid, change): (i16, Decimal, Decimal) = {
+        let row = sqlx::query(
+            "SELECT docstatus, paid_amount, change_amount FROM doc_pos_invoice WHERE name = $1",
+        )
+        .bind(&name)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        (
+            row.get("docstatus"),
+            row.get("paid_amount"),
+            row.get("change_amount"),
+        )
+    };
+    assert_eq!(docstatus, 1, "POS Invoice harus tersubmit");
+    assert_eq!(paid, Decimal::from(350));
+    assert_eq!(change, Decimal::from(50));
+
+    // Stock Ledger Entry keluar 2 unit dengan nilai 2 * 100 = 200.
+    let sle = sqlx::query(
+        "SELECT actual_qty, stock_value_difference FROM doc_stock_ledger_entry \
+         WHERE company = $1 AND voucher_no = $2 AND is_cancelled = FALSE",
+    )
+    .bind(&company)
+    .bind(&name)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(sle.len(), 1, "satu SLE keluar per item");
+    assert_eq!(sle[0].get::<Decimal, _>("actual_qty"), Decimal::from(-2));
+    assert_eq!(
+        sle[0].get::<Decimal, _>("stock_value_difference"),
+        Decimal::from(-200)
+    );
+
+    // GL seimbang (debit == kredit) dan COGS/persediaan dari engine valuasi.
+    let (debit, credit): (Decimal, Decimal) = sqlx::query_as(
+        "SELECT COALESCE(SUM(debit), 0), COALESCE(SUM(credit), 0) FROM doc_gl_entry \
+         WHERE company = $1 AND is_cancelled = FALSE",
+    )
+    .bind(&company)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(debit, credit, "jurnal POS + COGS harus seimbang");
+
+    let cogs = format!("HPP {suffix}");
+    let inventory = format!("Persediaan {suffix}");
+    let cogs_debit: Decimal = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(debit), 0) FROM doc_gl_entry \
+         WHERE company = $1 AND account = $2 AND is_cancelled = FALSE",
+    )
+    .bind(&company)
+    .bind(&cogs)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let inventory_credit: Decimal = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(credit), 0) FROM doc_gl_entry \
+         WHERE company = $1 AND account = $2 AND is_cancelled = FALSE",
+    )
+    .bind(&company)
+    .bind(&inventory)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(cogs_debit, Decimal::from(200));
+    assert_eq!(inventory_credit, Decimal::from(200));
+
+    // Pembayaran split: kas 200, bank 150, kembalian 50 (kredit kas).
+    let cash_debit: Decimal = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(debit), 0) FROM doc_gl_entry WHERE company = $1 AND account = $2",
+    )
+    .bind(&company)
+    .bind(&cash)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let card_debit: Decimal = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(debit), 0) FROM doc_gl_entry WHERE company = $1 AND account = $2",
+    )
+    .bind(&company)
+    .bind(&card)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let change_credit: Decimal = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(credit), 0) FROM doc_gl_entry \
+         WHERE company = $1 AND account = $2 AND voucher_subtype = 'POS Change'",
+    )
+    .bind(&company)
+    .bind(&cash)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(cash_debit, Decimal::from(200));
+    assert_eq!(card_debit, Decimal::from(150));
+    assert_eq!(change_credit, Decimal::from(50));
+
+    // Struk 58 mm dan 80 mm dari dokumen yang sudah tersubmit.
+    for (paper, expected_size) in [("58", "58mm 210mm"), ("80", "80mm 297mm")] {
+        match render_document_with_paper(&state, &principal, "pos_invoice", &name, "preview", Some(paper))
+            .await
+            .unwrap()
+        {
+            RenderedPrint::Preview(html) => {
+                assert!(
+                    html.contains(expected_size),
+                    "preview {paper} mm harus memuat ukuran {expected_size}: {html}"
+                );
+                assert!(html.contains(&item), "struk harus memuat item");
+            }
+            _ => panic!("harus menghasilkan HTML"),
+        }
+        match render_document_with_paper(&state, &principal, "pos_invoice", &name, "pdf", Some(paper))
+            .await
+            .unwrap()
+        {
+            RenderedPrint::Pdf(bytes) => {
+                assert!(bytes.starts_with(b"%PDF"), "PDF {paper} mm harus valid");
+                assert!(bytes.len() > 100);
+            }
+            _ => panic!("harus menghasilkan PDF"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn pos_invoice_underpayment_is_rejected_without_posting() {
+    let pool = setup_pool().await;
+    let suffix = unique_suffix();
+    let company = format!("PT POS Kurang {suffix}");
+    let item = format!("POS-UNDER-{suffix}");
+    let warehouse = format!("POS-UNDER-WH-{suffix}");
+    seed_company_and_accounts(&pool, &company, &suffix).await;
+    let principal = test_principal(&company, &suffix);
+    seed_stock(&pool, &principal, &company, &item, &warehouse, 10).await;
+
+    let name = format!("ACC-PSINV-UNDER-{suffix}");
+    insert_pos_invoice(
+        &pool,
+        PosFixture {
+            name: &name,
+            company: &company,
+            item: &item,
+            warehouse: &warehouse,
+            income_account: &format!("Pendapatan {suffix}"),
+            receivable: &format!("Piutang {suffix}"),
+            cash: &format!("Kas {suffix}"),
+            grand_total: Decimal::from(300),
+            items: vec![(2, Decimal::from(150))],
+            payments: vec![("Tunai", &format!("Kas {suffix}"), Decimal::from(100))],
+        },
+    )
+    .await;
+
+    let state = app_state(&pool);
+    let error = submit_pos_invoice(&state, &principal, &name)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, countimo_server::ServerError::Validation(_)),
+        "unexpected error: {error}"
+    );
+    assert!(error.to_string().contains("kurang"), "pesan harus jelas: {error}");
+
+    let docstatus: i16 = sqlx::query_scalar("SELECT docstatus FROM doc_pos_invoice WHERE name = $1")
+        .bind(&name)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(docstatus, 0, "dokumen tetap draft");
+    let sle_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM doc_stock_ledger_entry WHERE company = $1 AND voucher_no = $2",
+    )
+    .bind(&company)
+    .bind(&name)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(sle_count, 0, "tidak boleh ada SLE parsial");
+    let gl_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM doc_gl_entry WHERE company = $1 AND voucher_no = $2",
+    )
+    .bind(&company)
+    .bind(&name)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(gl_count, 0, "tidak boleh ada GL parsial");
+}
+
+#[tokio::test]
+async fn pos_invoice_duplicate_submit_is_rejected() {
+    let pool = setup_pool().await;
+    let suffix = unique_suffix();
+    let company = format!("PT POS Dobel {suffix}");
+    let item = format!("POS-DUP-{suffix}");
+    let warehouse = format!("POS-DUP-WH-{suffix}");
+    seed_company_and_accounts(&pool, &company, &suffix).await;
+    let principal = test_principal(&company, &suffix);
+    seed_stock(&pool, &principal, &company, &item, &warehouse, 10).await;
+
+    let name = format!("ACC-PSINV-DUP-{suffix}");
+    insert_pos_invoice(
+        &pool,
+        PosFixture {
+            name: &name,
+            company: &company,
+            item: &item,
+            warehouse: &warehouse,
+            income_account: &format!("Pendapatan {suffix}"),
+            receivable: &format!("Piutang {suffix}"),
+            cash: &format!("Kas {suffix}"),
+            grand_total: Decimal::from(150),
+            items: vec![(1, Decimal::from(150))],
+            payments: vec![("Tunai", &format!("Kas {suffix}"), Decimal::from(150))],
+        },
+    )
+    .await;
+
+    let state = app_state(&pool);
+    submit_pos_invoice(&state, &principal, &name).await.unwrap();
+    let sle_before: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM doc_stock_ledger_entry WHERE company = $1 AND voucher_no = $2",
+    )
+    .bind(&company)
+    .bind(&name)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let gl_before: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM doc_gl_entry WHERE company = $1 AND voucher_no = $2")
+            .bind(&company)
+            .bind(&name)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+    let duplicate = submit_pos_invoice(&state, &principal, &name).await;
+    assert!(
+        matches!(
+            duplicate.unwrap_err(),
+            countimo_server::ServerError::Conflict(_)
+        ),
+        "submit kedua harus ditolak"
+    );
+
+    let sle_after: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM doc_stock_ledger_entry WHERE company = $1 AND voucher_no = $2",
+    )
+    .bind(&company)
+    .bind(&name)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let gl_after: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM doc_gl_entry WHERE company = $1 AND voucher_no = $2")
+            .bind(&company)
+            .bind(&name)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(sle_after, sle_before, "tidak ada SLE ganda");
+    assert_eq!(gl_after, gl_before, "tidak ada GL ganda");
+}
