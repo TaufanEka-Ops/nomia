@@ -9,9 +9,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::routing::post;
 use chrono::{NaiveDate, Utc};
-use countimo_manufacturing::{
-    Bom, BomLine, BomOperation, ManufacturingEngine, ProductionPlanItem,
-};
+use countimo_manufacturing::{Bom, BomLine, BomOperation, ManufacturingEngine, ProductionPlanItem};
 use countimo_rbac::AuthorizedTx;
 use countimo_types::{AuthPrincipal, CountimoError, Money, PermissionAction, Quantity};
 use rust_decimal::Decimal;
@@ -744,13 +742,36 @@ pub async fn make_work_orders_from_production_plan(
 
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let plan = sqlx::query(
-        "SELECT name, for_warehouse FROM doc_production_plan WHERE name = $1 AND company = $2 FOR UPDATE",
+        "SELECT name, for_warehouse, docstatus FROM doc_production_plan \
+         WHERE name = $1 AND company = $2 FOR UPDATE",
     )
     .bind(&body.source_name)
     .bind(&body.company)
     .fetch_optional(&mut **tx.tx_mut())
     .await?
     .ok_or_else(|| ServerError::NotFound(format!("Production Plan '{}'", body.source_name)))?;
+    // Only an approved plan may generate Work Orders.
+    match plan.try_get::<i16, _>("docstatus")? {
+        1 => {}
+        0 => {
+            return Err(ServerError::Validation(format!(
+                "Production Plan '{}' masih draft; submit rencana produksi terlebih dahulu",
+                body.source_name
+            )));
+        }
+        2 => {
+            return Err(ServerError::Validation(format!(
+                "Production Plan '{}' sudah dibatalkan dan tidak bisa diproses",
+                body.source_name
+            )));
+        }
+        other => {
+            return Err(ServerError::Validation(format!(
+                "status Production Plan '{}' tidak dikenal ({other})",
+                body.source_name
+            )));
+        }
+    }
     let plan_warehouse: Option<String> = plan.try_get("for_warehouse")?;
 
     let rows = sqlx::query(
@@ -882,9 +903,7 @@ pub async fn make_work_orders_from_production_plan(
                 // workstation rate (hour rate + operating components).
                 let hour_rate = match operation.hour_rate {
                     Some(rate) => rate.as_decimal(),
-                    None => {
-                        effective_workstation_rate(&mut tx, &operation.workstation).await?
-                    }
+                    None => effective_workstation_rate(&mut tx, &operation.workstation).await?,
                 };
                 let planned_cost = (operation.time_in_mins / Decimal::from(60))
                     .checked_mul(hour_rate)
@@ -1022,7 +1041,9 @@ async fn load_bom_graph(
                 let hour_rate: Option<Decimal> = row.try_get("hour_rate")?;
                 Ok(BomOperation {
                     detail_no: None,
-                    operation: row.try_get::<Option<String>, _>("operation")?.unwrap_or_default(),
+                    operation: row
+                        .try_get::<Option<String>, _>("operation")?
+                        .unwrap_or_default(),
                     workstation: row
                         .try_get::<Option<String>, _>("workstation")?
                         .unwrap_or_default(),
@@ -1116,6 +1137,7 @@ async fn read_source_header(
     for (index, field) in spec.header_fields.iter().enumerate() {
         select.push(format!("\"{}\" AS extra_{index}", field.source));
     }
+    select.push("\"docstatus\" AS source_docstatus".to_owned());
     let sql = format!(
         "SELECT {} FROM \"{}\" WHERE name = $1 AND company = $2",
         select.join(", "),
@@ -1127,6 +1149,31 @@ async fn read_source_header(
         .fetch_optional(&mut **tx.tx_mut())
         .await?
         .ok_or_else(|| ServerError::NotFound(format!("sumber '{}'", body.source_name)))?;
+
+    // Mapping is a business transition: a draft source has not been approved
+    // yet and a cancelled source is void. Only submitted documents may become
+    // a new target document.
+    match header.try_get::<i16, _>("source_docstatus")? {
+        1 => {}
+        0 => {
+            return Err(ServerError::Validation(format!(
+                "sumber '{}' masih draft; submit dokumen sumber terlebih dahulu",
+                body.source_name
+            )));
+        }
+        2 => {
+            return Err(ServerError::Validation(format!(
+                "sumber '{}' sudah dibatalkan dan tidak bisa dipetakan",
+                body.source_name
+            )));
+        }
+        other => {
+            return Err(ServerError::Validation(format!(
+                "status dokumen sumber '{}' tidak dikenal ({other})",
+                body.source_name
+            )));
+        }
+    }
 
     let party: Option<String> = header.try_get("party")?;
     let set_warehouse: Option<String> = if spec.warehouse_source.is_some() {

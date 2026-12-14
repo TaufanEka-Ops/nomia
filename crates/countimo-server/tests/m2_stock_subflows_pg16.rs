@@ -327,6 +327,13 @@ async fn material_request_maps_to_pick_list_then_delivery_note_draft() {
         "baris Pick List harus menautkan baris Material Request"
     );
 
+    // Mapping requires a submitted source: submit the Pick List first.
+    sqlx::query("UPDATE doc_pick_list SET docstatus = 1 WHERE name = $1")
+        .bind(&pick_name)
+        .execute(&pool)
+        .await
+        .unwrap();
+
     let delivery = map_document(
         &state,
         &principal,

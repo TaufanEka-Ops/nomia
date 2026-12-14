@@ -11,6 +11,7 @@ import {
   errorMessage,
   formatCurrency,
   multiplyDecimal,
+  percentageDecimal,
   subtractDecimal,
   type DocOption,
 } from "./domainViewUtils";
@@ -25,6 +26,19 @@ interface ItemRow {
   key: number;
   item_code: string;
   qty: string;
+  rate: string;
+}
+
+interface TenderRow {
+  key: number;
+  mode_of_payment: string;
+  account: string;
+  amount: string;
+}
+
+interface TaxRow {
+  key: number;
+  account_head: string;
   rate: string;
 }
 
@@ -48,9 +62,10 @@ export function PosView() {
   const [incomeAccount, setIncomeAccount] = useState("");
   const [warehouse, setWarehouse] = useState("");
   const [updateStock, setUpdateStock] = useState(true);
-  const [paymentMode, setPaymentMode] = useState("Cash");
-  const [paymentAccount, setPaymentAccount] = useState("");
-  const [amount, setAmount] = useState("");
+  const [payments, setPayments] = useState<TenderRow[]>([
+    { key: 1, mode_of_payment: "Cash", account: "", amount: "" },
+  ]);
+  const [taxes, setTaxes] = useState<TaxRow[]>([]);
   const [rows, setRows] = useState<ItemRow[]>([{ key: 1, item_code: "", qty: "1", rate: "" }]);
 
   const [saving, setSaving] = useState(false);
@@ -88,7 +103,17 @@ export function PosView() {
         setDebitTo((prev) => prev || String(receivable ?? ""));
         setCashAccount((prev) => prev || String(cashOrBank ?? ""));
         setIncomeAccount((prev) => prev || String(income ?? ""));
-        setPaymentAccount((prev) => prev || String(cashOrBank ?? ""));
+        setPayments((prev) =>
+          prev.map((payment, index) =>
+            index === 0
+              ? {
+                  ...payment,
+                  mode_of_payment: payment.mode_of_payment || "Cash",
+                  account: payment.account || String(cashOrBank ?? ""),
+                }
+              : payment,
+          ),
+        );
       }),
       apiClient.listDocs("item").then((res) => {
         if (cancelled) return;
@@ -98,7 +123,13 @@ export function PosView() {
         if (cancelled) return;
         const options = docOptions(res.items, "mode_of_payment");
         setPaymentModes(options);
-        setPaymentMode((prev) => prev || options[0]?.value || "Cash");
+        setPayments((prev) =>
+          prev.map((payment, index) =>
+            index === 0 && !payment.mode_of_payment
+              ? { ...payment, mode_of_payment: options[0]?.value || "Cash" }
+              : payment,
+          ),
+        );
       }),
     ];
     void Promise.allSettled(loads).then((results) => {
@@ -123,10 +154,33 @@ export function PosView() {
     () => rows.map((row) => multiplyDecimal(row.qty || "0", row.rate || "0")),
     [rows],
   );
-  const grandTotal = useMemo(() => addDecimal(lineAmounts), [lineAmounts]);
-  const paid = amount.trim();
-  const change = useMemo(() => subtractDecimal(paid || "0", grandTotal), [paid, grandTotal]);
-  const underpaid = compareDecimal(paid || "0", grandTotal) < 0;
+  const netTotal = useMemo(() => addDecimal(lineAmounts), [lineAmounts]);
+  const taxLines = useMemo(
+    () =>
+      taxes.map((tax) => {
+        const rate = tax.rate.trim() || "0";
+        return {
+          account_head: tax.account_head,
+          rate,
+          tax_amount: percentageDecimal(netTotal, rate),
+        };
+      }),
+    [taxes, netTotal],
+  );
+  const taxTotal = useMemo(
+    () => addDecimal(taxLines.map((line) => line.tax_amount)),
+    [taxLines],
+  );
+  const grandTotal = useMemo(
+    () => addDecimal([netTotal, taxTotal]),
+    [netTotal, taxTotal],
+  );
+  const paid = useMemo(
+    () => addDecimal(payments.map((payment) => payment.amount.trim() || "0")),
+    [payments],
+  );
+  const change = useMemo(() => subtractDecimal(paid, grandTotal), [paid, grandTotal]);
+  const underpaid = compareDecimal(paid, grandTotal) < 0;
 
   const updateRow = (key: number, patch: Partial<ItemRow>) => {
     setRows((prev) => prev.map((row) => (row.key === key ? { ...row, ...patch } : row)));
@@ -138,6 +192,42 @@ export function PosView() {
 
   const removeRow = (key: number) => {
     setRows((prev) => (prev.length === 1 ? prev : prev.filter((row) => row.key !== key)));
+  };
+
+  const updatePayment = (key: number, patch: Partial<TenderRow>) => {
+    setPayments((prev) =>
+      prev.map((payment) => (payment.key === key ? { ...payment, ...patch } : payment)),
+    );
+  };
+
+  const addPayment = () => {
+    setPayments((prev) => [
+      ...prev,
+      {
+        key: nextKey.current++,
+        mode_of_payment: prev[0]?.mode_of_payment || "Cash",
+        account: prev[0]?.account || cashAccount,
+        amount: "",
+      },
+    ]);
+  };
+
+  const removePayment = (key: number) => {
+    setPayments((prev) =>
+      prev.length === 1 ? prev : prev.filter((payment) => payment.key !== key),
+    );
+  };
+
+  const updateTax = (key: number, patch: Partial<TaxRow>) => {
+    setTaxes((prev) => prev.map((tax) => (tax.key === key ? { ...tax, ...patch } : tax)));
+  };
+
+  const addTax = () => {
+    setTaxes((prev) => [...prev, { key: nextKey.current++, account_head: "", rate: "" }]);
+  };
+
+  const removeTax = (key: number) => {
+    setTaxes((prev) => prev.filter((tax) => tax.key !== key));
   };
 
   const submitExisting = useCallback(async (name: string) => {
@@ -175,15 +265,24 @@ export function PosView() {
       setError("Perusahaan, pelanggan, dan minimal satu item wajib diisi.");
       return;
     }
-    if (!debitTo || !cashAccount || !incomeAccount || !paymentAccount) {
+    if (
+      !debitTo ||
+      !cashAccount ||
+      !incomeAccount ||
+      payments.some((payment) => !payment.mode_of_payment.trim() || !payment.account.trim())
+    ) {
       setError("Akun piutang, kas/bank, pendapatan item, dan akun pembayaran wajib dipilih.");
+      return;
+    }
+    if (taxes.some((tax) => !tax.account_head.trim())) {
+      setError("Akun pajak wajib dipilih untuk setiap baris pajak.");
       return;
     }
     if (updateStock && !warehouse.trim()) {
       setError("Gudang wajib diisi saat opsi Kurangi stok aktif.");
       return;
     }
-    if (compareDecimal(paid || "0", grandTotal) < 0) {
+    if (compareDecimal(paid, grandTotal) < 0) {
       setError(
         `Nominal pembayaran (${formatCurrency(paid)}) kurang dari total (${formatCurrency(grandTotal)}).`,
       );
@@ -192,6 +291,13 @@ export function PosView() {
     setSaving(true);
     let createdName: string;
     try {
+      const tenderPayload = payments
+        .filter((payment) => compareDecimal(payment.amount.trim() || "0", "0") > 0)
+        .map((payment) => ({
+          mode_of_payment: payment.mode_of_payment,
+          account: payment.account,
+          amount: payment.amount.trim(),
+        }));
       const created = await apiClient.createDoc("pos_invoice", {
         company: company.trim(),
         customer: customer.trim(),
@@ -202,6 +308,20 @@ export function PosView() {
         cash_bank_account: cashAccount,
         update_stock: updateStock,
         grand_total: grandTotal,
+        ...(compareDecimal(change, "0") > 0
+          ? { account_for_change_amount: cashAccount }
+          : {}),
+        ...(taxLines.length > 0
+          ? {
+              taxes: taxLines.map((line) => ({
+                charge_type: "On Net Total",
+                account_head: line.account_head,
+                rate: line.rate,
+                tax_amount: line.tax_amount,
+                description: `Pajak ${line.rate}%`,
+              })),
+            }
+          : {}),
         items: cleanItems.map((row) => ({
           item_code: row.item_code.trim(),
           qty: row.qty.trim(),
@@ -209,13 +329,7 @@ export function PosView() {
           income_account: incomeAccount,
           warehouse: warehouse.trim() || undefined,
         })),
-        payments: [
-          {
-            mode_of_payment: paymentMode,
-            account: paymentAccount,
-            amount: paid,
-          },
-        ],
+        payments: tenderPayload,
       });
       createdName = String(created.name);
       setPendingInvoice(createdName);
@@ -249,9 +363,11 @@ export function PosView() {
     incomeAccount,
     warehouse,
     updateStock,
-    paymentMode,
-    paymentAccount,
+    payments,
+    taxes,
+    taxLines,
     paid,
+    change,
     pendingInvoice,
     submitExisting,
   ]);
@@ -486,52 +602,177 @@ export function PosView() {
       </section>
 
       <section className="countimo-card p-4 space-y-3">
-        <div className="font-semibold text-[13px]">Pembayaran</div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <label className="flex flex-col gap-1 text-[12px]">
-            <span style={{ color: "var(--text-secondary)" }}>Metode Bayar</span>
-            <select
-              value={paymentMode}
-              onChange={(e) => setPaymentMode(e.target.value)}
-              className="px-2.5 py-1.5 rounded-[10px]"
-              style={inputStyle}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 font-semibold text-[13px]">
+            <Receipt size={14} style={{ color: "var(--accent-emerald)" }} />
+            <span>Pajak</span>
+          </div>
+          <button
+            type="button"
+            onClick={addTax}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] cursor-pointer"
+            style={{
+              backgroundColor: "var(--bg-subtle)",
+              border: "1px solid var(--border-default)",
+              color: "var(--text-primary)",
+            }}
+          >
+            <Plus size={12} /> Tambah Pajak
+          </button>
+        </div>
+
+        {taxes.length === 0 ? (
+          <div className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+            Belum ada pajak. Total hanya menghitung harga item.
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {taxes.map((tax) => {
+              const rate = tax.rate.trim() || "0";
+              return (
+                <div
+                  key={tax.key}
+                  className="grid grid-cols-1 md:grid-cols-[minmax(0,2fr)_120px_140px_32px] gap-2 items-end"
+                >
+                  <label className="flex flex-col gap-1 text-[11px]">
+                    <span style={{ color: "var(--text-muted)" }}>Akun Pajak</span>
+                    <select
+                      value={tax.account_head}
+                      onChange={(e) => updateTax(tax.key, { account_head: e.target.value })}
+                      className="px-2 py-1.5 rounded-[8px]"
+                      style={inputStyle}
+                    >
+                      <option value="">Pilih akun pajak...</option>
+                      {accounts.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1 text-[11px]">
+                    <span style={{ color: "var(--text-muted)" }}>Tarif Pajak (%)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={tax.rate}
+                      onChange={(e) => updateTax(tax.key, { rate: e.target.value })}
+                      className="px-2 py-1.5 rounded-[8px] tabular-nums"
+                      style={inputStyle}
+                    />
+                  </label>
+                  <div className="flex flex-col gap-1 text-[11px]">
+                    <span style={{ color: "var(--text-muted)" }}>Nilai Pajak</span>
+                    <div
+                      className="px-2 py-1.5 rounded-[8px] tabular-nums text-right font-semibold"
+                      style={{ ...inputStyle, color: "var(--text-primary)" }}
+                    >
+                      {formatCurrency(percentageDecimal(netTotal, rate))}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeTax(tax.key)}
+                    aria-label="Hapus pajak"
+                    className="h-[30px] rounded-[8px] cursor-pointer"
+                    style={{
+                      backgroundColor: "var(--bg-subtle)",
+                      border: "1px solid var(--border-default)",
+                      color: "var(--status-danger)",
+                    }}
+                  >
+                    <Trash2 size={13} className="mx-auto" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className="countimo-card p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="font-semibold text-[13px]">Pembayaran</div>
+          <button
+            type="button"
+            onClick={addPayment}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] cursor-pointer"
+            style={{
+              backgroundColor: "var(--bg-subtle)",
+              border: "1px solid var(--border-default)",
+              color: "var(--text-primary)",
+            }}
+          >
+            <Plus size={12} /> Tambah Pembayaran
+          </button>
+        </div>
+        <div className="space-y-2">
+          {payments.map((payment) => (
+            <div
+              key={payment.key}
+              className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_32px] gap-3 items-end"
             >
-              {paymentModes.length === 0 && <option value="Cash">Cash</option>}
-              {paymentModes.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-[12px]">
-            <span style={{ color: "var(--text-secondary)" }}>Akun Pembayaran</span>
-            <select
-              value={paymentAccount}
-              onChange={(e) => setPaymentAccount(e.target.value)}
-              className="px-2.5 py-1.5 rounded-[10px]"
-              style={inputStyle}
-            >
-              <option value="">Ikuti akun kas/bank</option>
-              {accounts.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-[12px]">
-            <span style={{ color: "var(--text-secondary)" }}>Nominal Dibayar</span>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              className="px-2.5 py-1.5 rounded-[10px] tabular-nums"
-              style={inputStyle}
-            />
-          </label>
+              <label className="flex flex-col gap-1 text-[12px]">
+                <span style={{ color: "var(--text-secondary)" }}>Metode Bayar</span>
+                <select
+                  value={payment.mode_of_payment}
+                  onChange={(e) => updatePayment(payment.key, { mode_of_payment: e.target.value })}
+                  className="px-2.5 py-1.5 rounded-[10px]"
+                  style={inputStyle}
+                >
+                  {paymentModes.length === 0 && <option value="Cash">Cash</option>}
+                  {paymentModes.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-[12px]">
+                <span style={{ color: "var(--text-secondary)" }}>Akun Pembayaran</span>
+                <select
+                  value={payment.account}
+                  onChange={(e) => updatePayment(payment.key, { account: e.target.value })}
+                  className="px-2.5 py-1.5 rounded-[10px]"
+                  style={inputStyle}
+                >
+                  <option value="">Ikuti akun kas/bank</option>
+                  {accounts.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-[12px]">
+                <span style={{ color: "var(--text-secondary)" }}>Nominal Dibayar</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={payment.amount}
+                  onChange={(e) => updatePayment(payment.key, { amount: e.target.value })}
+                  className="px-2.5 py-1.5 rounded-[10px] tabular-nums"
+                  style={inputStyle}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => removePayment(payment.key)}
+                disabled={payments.length === 1}
+                aria-label="Hapus pembayaran"
+                className="h-[32px] rounded-[8px] cursor-pointer disabled:opacity-40"
+                style={{
+                  backgroundColor: "var(--bg-subtle)",
+                  border: "1px solid var(--border-default)",
+                  color: "var(--status-danger)",
+                }}
+              >
+                <Trash2 size={13} className="mx-auto" />
+              </button>
+            </div>
+          ))}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">

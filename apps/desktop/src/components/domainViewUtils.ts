@@ -96,17 +96,63 @@ export function subtractDecimal(a: string, b: string, scale = 2): string {
 }
 
 export function formatNumber(value: unknown, maxFractionDigits = 2): string {
-  return new Intl.NumberFormat("id-ID", { maximumFractionDigits: maxFractionDigits }).format(
-    toNumber(value),
-  );
+  return formatExact(value, maxFractionDigits, true);
 }
 
 export function formatCurrency(value: unknown): string {
-  return new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency: "IDR",
-    maximumFractionDigits: 2,
-  }).format(toNumber(value));
+  const formatted = formatExact(value, 2, false);
+  return formatted.startsWith("-") ? `-Rp ${formatted.slice(1)}` : `Rp ${formatted}`;
+}
+
+/** Exact percentage of a decimal base (`base × percent / 100`), as a decimal string. */
+export function percentageDecimal(base: string, percent: string, scale = 2): string {
+  const left = parseDecimal(decimalText(base));
+  const right = parseDecimal(decimalText(percent));
+  if (!left || !right) return formatScaled(0n, scale);
+  const numerator = left.units * right.units * 10n ** BigInt(scale);
+  const denominator = 10n ** BigInt(left.scale + right.scale) * 100n;
+  return formatScaled(divRoundHalfUp(numerator, denominator), scale);
+}
+
+/** Exact `part / whole × 100` rounded half-up to `scale` decimals. */
+export function percentDecimal(part: string, whole: string, scale = 1): string {
+  const top = parseDecimal(decimalText(part));
+  const bottom = parseDecimal(decimalText(whole));
+  if (!top || !bottom || bottom.units === 0n) return formatScaled(0n, scale);
+  const commonScale = Math.max(top.scale, bottom.scale);
+  const topUnits = rescale(top.units, top.scale, commonScale);
+  const bottomUnits = rescale(bottom.units, bottom.scale, commonScale);
+  const numerator = topUnits * 100n * 10n ** BigInt(scale);
+  return formatScaled(divRoundHalfUp(numerator, bottomUnits), scale);
+}
+
+function decimalText(value: unknown): string {
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : "0";
+  if (typeof value === "string") return value.trim().replace(/,/g, "") || "0";
+  return "0";
+}
+
+function groupThousands(digits: string): string {
+  let out = "";
+  for (let index = 0; index < digits.length; index += 1) {
+    if (index > 0 && (digits.length - index) % 3 === 0) out += ".";
+    out += digits[index];
+  }
+  return out;
+}
+
+function formatExact(value: unknown, maxFractionDigits: number, trim: boolean): string {
+  const parsed = parseDecimal(decimalText(value));
+  if (!parsed) return trim ? "0" : formatScaled(0n, maxFractionDigits).replace(".", ",");
+  const units = rescale(parsed.units, parsed.scale, maxFractionDigits);
+  const negative = units < 0n;
+  const abs = negative ? -units : units;
+  const factor = 10n ** BigInt(maxFractionDigits);
+  const intPart = groupThousands((abs / factor).toString());
+  let fraction = (abs % factor).toString().padStart(maxFractionDigits, "0");
+  if (trim) fraction = fraction.replace(/0+$/, "");
+  const fractionPart = fraction ? `,${fraction}` : "";
+  return `${negative ? "-" : ""}${intPart}${fractionPart}`;
 }
 
 const KEY_LABELS: Record<string, string> = {

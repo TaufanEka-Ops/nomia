@@ -7,15 +7,13 @@ use std::sync::Arc;
 use countimo_metadata::MetadataRegistry;
 use countimo_server::AppState;
 use countimo_server::domain_provider::server_domain_provider;
-use countimo_server::reports_routes::{
-    RunReportRequest, manufacturing_cost, work_order_progress,
-};
+use countimo_server::reports_routes::{RunReportRequest, manufacturing_cost, work_order_progress};
 use countimo_types::{AiAccountPolicy, AuthPrincipal, UserTier};
 use rust_decimal::Decimal;
-use std::str::FromStr;
 use serde_json::json;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+use std::str::FromStr;
 
 async fn setup_pool() -> PgPool {
     let db_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
@@ -33,7 +31,12 @@ async fn setup_pool() -> PgPool {
 }
 
 fn dec(value: &serde_json::Value) -> Decimal {
-    Decimal::from_str(value.as_str().expect("decimal diserialisasi sebagai string")).unwrap()
+    Decimal::from_str(
+        value
+            .as_str()
+            .expect("decimal diserialisasi sebagai string"),
+    )
+    .unwrap()
 }
 
 fn registry() -> Arc<MetadataRegistry> {
@@ -103,7 +106,16 @@ async fn seed_production_plan(pool: &PgPool, company: &str, plan: &str) {
     .execute(pool)
     .await
     .unwrap();
-    insert_child(pool, "doc_bom_item", &format!("{sub_bom}-1"), &sub_bom, "BOM", "items", 1).await;
+    insert_child(
+        pool,
+        "doc_bom_item",
+        &format!("{sub_bom}-1"),
+        &sub_bom,
+        "BOM",
+        "items",
+        1,
+    )
+    .await;
     sqlx::query(
         "UPDATE doc_bom_item SET item_code = 'RAW-B', qty = 10, rate = 50, include_item_in_manufacturing = TRUE WHERE parent = $1",
     )
@@ -123,13 +135,31 @@ async fn seed_production_plan(pool: &PgPool, company: &str, plan: &str) {
     .execute(pool)
     .await
     .unwrap();
-    insert_child(pool, "doc_bom_item", &format!("{fg_bom}-1"), &fg_bom, "BOM", "items", 1).await;
+    insert_child(
+        pool,
+        "doc_bom_item",
+        &format!("{fg_bom}-1"),
+        &fg_bom,
+        "BOM",
+        "items",
+        1,
+    )
+    .await;
     sqlx::query("UPDATE doc_bom_item SET item_code = 'RAW-A', qty = 10, rate = 100, source_warehouse = 'GUDANG-KHUSUS', include_item_in_manufacturing = TRUE WHERE parent = $1")
         .bind(&fg_bom)
         .execute(pool)
         .await
         .unwrap();
-    insert_child(pool, "doc_bom_item", &format!("{fg_bom}-2"), &fg_bom, "BOM", "items", 2).await;
+    insert_child(
+        pool,
+        "doc_bom_item",
+        &format!("{fg_bom}-2"),
+        &fg_bom,
+        "BOM",
+        "items",
+        2,
+    )
+    .await;
     sqlx::query("UPDATE doc_bom_item SET item_code = 'SUB', qty = 5, rate = 100, include_item_in_manufacturing = TRUE WHERE parent = $1 AND idx = 2")
         .bind(&fg_bom)
         .execute(pool)
@@ -157,7 +187,7 @@ async fn seed_production_plan(pool: &PgPool, company: &str, plan: &str) {
     // Production Plan + one item row.
     sqlx::query(
         "INSERT INTO doc_production_plan (name, company, status, docstatus, for_warehouse) \
-         VALUES ($1, $2, 'Draft', 0, 'GUDANG-JADI')",
+         VALUES ($1, $2, 'Submitted', 1, 'GUDANG-JADI')",
     )
     .bind(plan)
     .bind(company)
@@ -209,7 +239,11 @@ async fn production_plan_action_is_idempotent_and_reports_match_seed() {
     let provider = server_domain_provider(registry(), pool.clone());
     let args = json!({ "company": company, "source_name": plan });
     let first = provider
-        .call_domain_action(&principal, "make_work_orders_from_production_plan", args.clone())
+        .call_domain_action(
+            &principal,
+            "make_work_orders_from_production_plan",
+            args.clone(),
+        )
         .await
         .unwrap();
     assert_eq!(first["created"], 1);
@@ -259,14 +293,16 @@ async fn production_plan_action_is_idempotent_and_reports_match_seed() {
         wo_item_warehouse(&pool, &wo, "RAW-B").await.as_deref(),
         Some("GUDANG-JADI")
     );
-    let (header_source, header_fg): (Option<String>, Option<String>) = sqlx::query_as(
-        "SELECT source_warehouse, fg_warehouse FROM doc_work_order WHERE name = $1",
-    )
-    .bind(&wo)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(header_source, None, "source warehouse per baris, bukan header");
+    let (header_source, header_fg): (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT source_warehouse, fg_warehouse FROM doc_work_order WHERE name = $1")
+            .bind(&wo)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        header_source, None,
+        "source warehouse per baris, bukan header"
+    );
     assert_eq!(header_fg.as_deref(), Some("GUDANG-JADI"));
 
     // Seed an executed Job Card for the progress report; the action already
@@ -418,9 +454,7 @@ async fn run_rate_case(
 ) -> (Decimal, Decimal, Decimal) {
     use std::collections::BTreeMap;
 
-    use countimo_manufacturing::{
-        Bom, BomLine, BomOperation, ManufacturingEngine, Workstation,
-    };
+    use countimo_manufacturing::{Bom, BomLine, BomOperation, ManufacturingEngine, Workstation};
     use countimo_types::{Money, Quantity};
 
     let pool = setup_pool().await;
@@ -459,7 +493,16 @@ async fn run_rate_case(
     .execute(&pool)
     .await
     .unwrap();
-    insert_child(&pool, "doc_bom_item", &format!("{bom_no}-1"), &bom_no, "BOM", "items", 1).await;
+    insert_child(
+        &pool,
+        "doc_bom_item",
+        &format!("{bom_no}-1"),
+        &bom_no,
+        "BOM",
+        "items",
+        1,
+    )
+    .await;
     sqlx::query("UPDATE doc_bom_item SET item_code = 'RAW-X', qty = 1, rate = 10, include_item_in_manufacturing = TRUE WHERE parent = $1")
         .bind(&bom_no)
         .execute(&pool)
@@ -487,7 +530,7 @@ async fn run_rate_case(
     .unwrap();
     sqlx::query(
         "INSERT INTO doc_production_plan (name, company, status, docstatus) \
-         VALUES ($1, $2, 'Draft', 0)",
+         VALUES ($1, $2, 'Submitted', 1)",
     )
     .bind(&plan)
     .bind(&company)
@@ -543,7 +586,12 @@ async fn run_rate_case(
         name: bom_no.clone(),
         item_code: "FG2".to_owned(),
         qty: Quantity::new(Decimal::ONE),
-        lines: vec![BomLine::material(None, "RAW-X", Decimal::ONE, Decimal::from(10))],
+        lines: vec![BomLine::material(
+            None,
+            "RAW-X",
+            Decimal::ONE,
+            Decimal::from(10),
+        )],
         operations: vec![BomOperation {
             detail_no: None,
             operation: "Assembly".to_owned(),
@@ -583,7 +631,9 @@ async fn run_rate_case(
         from_date: None,
         to_date: None,
     };
-    let report = manufacturing_cost(&state, &principal, &request).await.unwrap();
+    let report = manufacturing_cost(&state, &principal, &request)
+        .await
+        .unwrap();
     let row = report["items"]
         .as_array()
         .unwrap()
@@ -605,7 +655,10 @@ async fn workstation_rate_is_persisted_when_routing_has_no_rate() {
     let (persisted, planned_cost, engine_cost) = run_rate_case(None, 100, 25).await;
     assert_eq!(persisted, Decimal::from(125));
     assert_eq!(planned_cost, Decimal::from(125));
-    assert_eq!(planned_cost, engine_cost, "laporan harus sama dengan engine");
+    assert_eq!(
+        planned_cost, engine_cost,
+        "laporan harus sama dengan engine"
+    );
 }
 
 #[tokio::test]
@@ -614,13 +667,13 @@ async fn explicit_zero_operation_rate_does_not_fallback() {
     let (persisted, planned_cost, engine_cost) = run_rate_case(Some(0), 100, 25).await;
     assert_eq!(persisted, Decimal::ZERO);
     assert_eq!(planned_cost, Decimal::ZERO);
-    assert_eq!(planned_cost, engine_cost, "laporan harus sama dengan engine");
+    assert_eq!(
+        planned_cost, engine_cost,
+        "laporan harus sama dengan engine"
+    );
 }
 
-fn work_order_payload(
-    company: &str,
-    plan_item: Option<(&str, &str)>,
-) -> serde_json::Value {
+fn work_order_payload(company: &str, plan_item: Option<(&str, &str)>) -> serde_json::Value {
     let mut payload = json!({
         "company": company,
         "naming_series": "MFG-WO-.YYYY.-",
@@ -762,7 +815,11 @@ async fn production_plan_action_requires_read_on_source_plan() {
     let provider = server_domain_provider(registry(), pool.clone());
     let args = json!({ "company": company, "source_name": plan });
     let denied = provider
-        .call_domain_action(&principal, "make_work_orders_from_production_plan", args.clone())
+        .call_domain_action(
+            &principal,
+            "make_work_orders_from_production_plan",
+            args.clone(),
+        )
         .await
         .unwrap_err();
     assert!(
@@ -785,6 +842,60 @@ async fn production_plan_action_requires_read_on_source_plan() {
     )
     .bind(format!("cdp-pp-{suffix}"))
     .bind(&role)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let created = provider
+        .call_domain_action(&principal, "make_work_orders_from_production_plan", args)
+        .await
+        .unwrap();
+    assert_eq!(created["created"], 1);
+}
+
+/// I4: a Production Plan must be submitted before its Work Orders can be generated.
+#[tokio::test]
+async fn production_plan_action_rejects_draft_plan() {
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company = format!("PT MFG STATUS {suffix}");
+    let plan = format!("MFG-PP-STATUS-{suffix}");
+    seed_production_plan(&pool, &company, &plan).await;
+    sqlx::query(
+        "INSERT INTO doc_workstation (name, hour_rate, docstatus) VALUES ('WS1', 100, 0) \
+         ON CONFLICT (name) DO NOTHING",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE doc_production_plan SET docstatus = 0, status = 'Draft' WHERE name = $1")
+        .bind(&plan)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let principal = principal(&company, suffix);
+    let provider = server_domain_provider(registry(), pool.clone());
+    let args = json!({ "company": company, "source_name": plan });
+    let denied = provider
+        .call_domain_action(
+            &principal,
+            "make_work_orders_from_production_plan",
+            args.clone(),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        denied.to_string().contains("draft"),
+        "pesan status draft harus jelas: {denied}"
+    );
+
+    sqlx::query(
+        "UPDATE doc_production_plan SET docstatus = 1, status = 'Submitted' WHERE name = $1",
+    )
+    .bind(&plan)
     .execute(&pool)
     .await
     .unwrap();

@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, RefreshCw, Scale, Undo2 } from "lucide-react";
 import { apiClient } from "../engine/apiClient";
 import {
+  addDecimal,
   cellText,
   errorMessage,
   formatCurrency,
   formatNumber,
+  subtractDecimal,
   toNumber,
 } from "./domainViewUtils";
 
@@ -83,13 +85,9 @@ export function BankReconcileView() {
   );
 
   const totals = useMemo(() => {
-    let deposit = 0;
-    let withdrawal = 0;
-    for (const row of filtered) {
-      deposit += toNumber(row.deposit);
-      withdrawal += toNumber(row.withdrawal);
-    }
-    return { deposit, withdrawal, difference: deposit - withdrawal };
+    const deposit = addDecimal(filtered.map((row) => String(row.deposit ?? "0")));
+    const withdrawal = addDecimal(filtered.map((row) => String(row.withdrawal ?? "0")));
+    return { deposit, withdrawal, difference: subtractDecimal(deposit, withdrawal) };
   }, [filtered]);
 
   const toggleMatched = useCallback(

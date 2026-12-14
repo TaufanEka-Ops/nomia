@@ -5,7 +5,10 @@ import { BankReconcileView } from "../components/BankReconcileView";
 import {
   addDecimal,
   compareDecimal,
+  formatCurrency,
+  formatNumber,
   multiplyDecimal,
+  percentageDecimal,
   subtractDecimal,
 } from "../components/domainViewUtils";
 import { ManufacturingProgressView } from "../components/ManufacturingProgressView";
@@ -63,6 +66,14 @@ describe("Domain desktop views (P4)", () => {
     expect(subtractDecimal("100000", "99999.99")).toBe("0.01");
     expect(compareDecimal("99999.99", "100000")).toBe(-1);
     expect(compareDecimal("100000.00", "100000")).toBe(0);
+  });
+
+  it("formats money without a float round-trip", () => {
+    expect(formatNumber("9007199254740993")).toBe("9.007.199.254.740.993");
+    expect(formatNumber("0.10")).toBe("0,1");
+    expect(formatCurrency("0.30")).toBe("Rp 0,30");
+    expect(percentageDecimal("20000", "11")).toBe("2200.00");
+    expect(percentageDecimal("0.1", "50")).toBe("0.05");
   });
 
   it("routes each new navigation tab to its domain view kind", () => {
@@ -263,6 +274,46 @@ describe("Domain desktop views (P4)", () => {
     expect(String(runCall![1]?.body)).toContain('"company":"PT Contoh"');
   });
 
+  it("ReportViewer totals large decimal strings exactly", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/api/v1/reports")) {
+          return jsonResponse({
+            items: [{ id: "trial_balance", label: "Neraca Saldo", available: true }],
+            total: 1,
+          });
+        }
+        if (url.endsWith("/api/v1/docs/company")) {
+          return jsonResponse({ items: [{ name: "PT Contoh" }], total: 1 });
+        }
+        if (url.includes("/api/v1/reports/trial_balance/run")) {
+          return jsonResponse({
+            report: "trial_balance",
+            company: "PT Contoh",
+            items: [
+              { account: "Kas", debit: "9007199254740993", credit: "0" },
+              { account: "Bank", debit: "1", credit: "0" },
+            ],
+            balanced: false,
+          });
+        }
+        return jsonResponse({}, 404);
+      }),
+    );
+
+    render(<ReportViewer />);
+    await waitFor(() =>
+      expect(screen.getByRole("option", { name: "Neraca Saldo" })).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Jalankan Laporan/i }));
+
+    expect(
+      await screen.findByText("9.007.199.254.740.994"),
+    ).toBeInTheDocument();
+  });
+
   it("ReportViewer shows the empty state when the report has no rows", async () => {
     vi.stubGlobal(
       "fetch",
@@ -425,6 +476,21 @@ describe("Domain desktop views (P4)", () => {
     expect(await screen.findByText("Belum ada transaksi bank pada filter ini.")).toBeInTheDocument();
   });
 
+  it("BankReconcileView totals decimal strings exactly", async () => {
+    const rows = [
+      { name: "BTN-A", status: "Unreconciled", description: "Setoran A", deposit: "0.1", withdrawal: "0" },
+      { name: "BTN-B", status: "Unreconciled", description: "Setoran B", deposit: "0.2", withdrawal: "0" },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonResponse({ items: rows, total: rows.length })),
+    );
+
+    render(<BankReconcileView />);
+    expect(await screen.findByText("Setoran A")).toBeInTheDocument();
+    expect(screen.getAllByText("Rp 0,30").length).toBeGreaterThanOrEqual(2);
+  });
+
   it("ManufacturingProgressView renders work-order progress rows", async () => {
     vi.stubGlobal(
       "fetch",
@@ -466,6 +532,57 @@ describe("Domain desktop views (P4)", () => {
       "60",
     );
     expect(screen.getByText(/Progres total 60%/)).toBeInTheDocument();
+  });
+
+  it("ManufacturingProgressView sums quantities and costs exactly", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/api/v1/docs/company")) {
+          return jsonResponse({ items: [{ name: "PT Contoh" }], total: 1 });
+        }
+        if (url.includes("/api/v1/reports/work_order_progress/run")) {
+          return jsonResponse({
+            report: "work_order_progress",
+            company: "PT Contoh",
+            items: [
+              {
+                work_order: "WO-A",
+                production_item: "Meja",
+                status: "In Process",
+                planned_qty: "0.1",
+                produced_qty: "0",
+                passed_qty: "0.1",
+                rejected_qty: "0",
+                pending_qty: "0",
+                progress_percent: "100",
+                operation_cost: "0.10",
+              },
+              {
+                work_order: "WO-B",
+                production_item: "Kursi",
+                status: "In Process",
+                planned_qty: "0.2",
+                produced_qty: "0",
+                passed_qty: "0.2",
+                rejected_qty: "0",
+                pending_qty: "0",
+                progress_percent: "100",
+                operation_cost: "0.20",
+              },
+            ],
+            total: 2,
+          });
+        }
+        return jsonResponse({}, 404);
+      }),
+    );
+
+    render(<ManufacturingProgressView />);
+    expect(await screen.findByText("WO-A")).toBeInTheDocument();
+    expect(screen.getByText(/Qty Rencana/).parentElement).toHaveTextContent("0,3");
+    expect(screen.getByText(/Biaya Operasi/).parentElement).toHaveTextContent("Rp 0,30");
   });
 
   it("ManufacturingProgressView shows an empty state when no work orders match", async () => {
@@ -734,6 +851,160 @@ describe("Domain desktop views (P4)", () => {
     const body = JSON.parse(String(createCall![1]?.body));
     expect(body.update_stock).toBe(false);
     expect(body.items[0].warehouse).toBeUndefined();
+  });
+
+  it("PosView supports split payments and sends the change account", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/docs/customer")) {
+        return jsonResponse({ items: [{ name: "CUST-1", customer_name: "Toko A" }], total: 1 });
+      }
+      if (url.endsWith("/api/v1/docs/account")) {
+        return jsonResponse({
+          items: [
+            { name: "Piutang", account_name: "Piutang", account_type: "Receivable", root_type: "Asset" },
+            { name: "Kas", account_name: "Kas", account_type: "Cash", root_type: "Asset" },
+            { name: "Pendapatan", account_name: "Pendapatan", account_type: "Income Account", root_type: "Income" },
+          ],
+          total: 3,
+        });
+      }
+      if (url.endsWith("/api/v1/docs/item")) {
+        return jsonResponse({ items: [{ name: "ITEM-1", item_name: "Kopi" }], total: 1 });
+      }
+      if (url.endsWith("/api/v1/docs/mode_of_payment")) {
+        return jsonResponse({
+          items: [{ name: "Cash", mode_of_payment: "Cash" }],
+          total: 1,
+        });
+      }
+      if (url.endsWith("/api/v1/docs/pos_invoice") && init?.method === "POST") {
+        return jsonResponse({ name: "POS-SPLIT" });
+      }
+      if (url.endsWith("/api/v1/pos/invoices/POS-SPLIT/submit")) {
+        return jsonResponse({
+          voucher_no: "POS-SPLIT",
+          grand_total: "20000",
+          paid_amount: "25000",
+          change_amount: "5000",
+          gl_entries: 4,
+          stock_ledger_entries: 1,
+          repost_queued: 0,
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<PosView />);
+    await waitFor(() =>
+      expect((screen.getByLabelText("Pelanggan") as HTMLSelectElement).value).toBe("CUST-1"),
+    );
+    fireEvent.change(screen.getByPlaceholderText("Nama perusahaan"), {
+      target: { value: "PT Contoh" },
+    });
+    fireEvent.change(screen.getByLabelText("Gudang"), { target: { value: "Gudang Utama" } });
+    fireEvent.change(screen.getByLabelText("Barang"), { target: { value: "ITEM-1" } });
+    fireEvent.change(screen.getByLabelText("Harga"), { target: { value: "20000" } });
+    fireEvent.click(screen.getByRole("button", { name: /Tambah Pembayaran/i }));
+    const amounts = await screen.findAllByLabelText("Nominal Dibayar");
+    expect(amounts).toHaveLength(2);
+    fireEvent.change(amounts[0], { target: { value: "15000" } });
+    fireEvent.change(amounts[1], { target: { value: "10000" } });
+    fireEvent.click(screen.getByRole("button", { name: /Buat & Bayar/i }));
+
+    expect(await screen.findByText(/POS Invoice POS-SPLIT berhasil dibayar/)).toBeInTheDocument();
+    const createCall = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        String(input).endsWith("/api/v1/docs/pos_invoice") && init?.method === "POST",
+    );
+    const body = JSON.parse(String(createCall![1]?.body));
+    expect(body.payments).toHaveLength(2);
+    expect(body.payments[0]).toEqual(
+      expect.objectContaining({ mode_of_payment: "Cash", account: "Kas", amount: "15000" }),
+    );
+    expect(body.payments[1]).toEqual(
+      expect.objectContaining({ mode_of_payment: "Cash", account: "Kas", amount: "10000" }),
+    );
+    expect(body.account_for_change_amount).toBe("Kas");
+  });
+
+  it("PosView adds a tax row and includes it in the recomputed total", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/docs/customer")) {
+        return jsonResponse({ items: [{ name: "CUST-1", customer_name: "Toko A" }], total: 1 });
+      }
+      if (url.endsWith("/api/v1/docs/account")) {
+        return jsonResponse({
+          items: [
+            { name: "Piutang", account_name: "Piutang", account_type: "Receivable", root_type: "Asset" },
+            { name: "Kas", account_name: "Kas", account_type: "Cash", root_type: "Asset" },
+            { name: "Pendapatan", account_name: "Pendapatan", account_type: "Income Account", root_type: "Income" },
+            { name: "Pajak", account_name: "Pajak", account_type: "Tax", root_type: "Liability" },
+          ],
+          total: 4,
+        });
+      }
+      if (url.endsWith("/api/v1/docs/item")) {
+        return jsonResponse({ items: [{ name: "ITEM-1", item_name: "Kopi" }], total: 1 });
+      }
+      if (url.endsWith("/api/v1/docs/mode_of_payment")) {
+        return jsonResponse({
+          items: [{ name: "Cash", mode_of_payment: "Cash" }],
+          total: 1,
+        });
+      }
+      if (url.endsWith("/api/v1/docs/pos_invoice") && init?.method === "POST") {
+        return jsonResponse({ name: "POS-TAX" });
+      }
+      if (url.endsWith("/api/v1/pos/invoices/POS-TAX/submit")) {
+        return jsonResponse({
+          voucher_no: "POS-TAX",
+          grand_total: "22200",
+          paid_amount: "22200",
+          change_amount: "0",
+          gl_entries: 3,
+          stock_ledger_entries: 1,
+          repost_queued: 0,
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<PosView />);
+    await waitFor(() =>
+      expect((screen.getByLabelText("Pelanggan") as HTMLSelectElement).value).toBe("CUST-1"),
+    );
+    fireEvent.change(screen.getByPlaceholderText("Nama perusahaan"), {
+      target: { value: "PT Contoh" },
+    });
+    fireEvent.change(screen.getByLabelText("Gudang"), { target: { value: "Gudang Utama" } });
+    fireEvent.change(screen.getByLabelText("Barang"), { target: { value: "ITEM-1" } });
+    fireEvent.change(screen.getByLabelText("Harga"), { target: { value: "20000" } });
+    fireEvent.click(screen.getByRole("button", { name: /Tambah Pajak/i }));
+    fireEvent.change(await screen.findByLabelText("Akun Pajak"), { target: { value: "Pajak" } });
+    fireEvent.change(screen.getByLabelText("Tarif Pajak (%)"), { target: { value: "11" } });
+    expect((await screen.findAllByText(/Rp\s*22\.200/)).length).toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText("Nominal Dibayar"), { target: { value: "22200" } });
+    fireEvent.click(screen.getByRole("button", { name: /Buat & Bayar/i }));
+
+    expect(await screen.findByText(/POS Invoice POS-TAX berhasil dibayar/)).toBeInTheDocument();
+    const createCall = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        String(input).endsWith("/api/v1/docs/pos_invoice") && init?.method === "POST",
+    );
+    const body = JSON.parse(String(createCall![1]?.body));
+    expect(body.grand_total).toBe("22200.00");
+    expect(body.taxes).toEqual([
+      expect.objectContaining({
+        charge_type: "On Net Total",
+        account_head: "Pajak",
+        rate: "11",
+        tax_amount: "2200.00",
+      }),
+    ]);
   });
 
   it("keeps the cached schema when metadata answers 304 (stale-schema case)", async () => {

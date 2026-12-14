@@ -130,12 +130,12 @@ P4 boleh dimulai paralel untuk layar laporan/cetak setelah P0 stabil.
 - Create test: `crates/countimo-manufacturing/tests/production_plan.rs`, `crates/countimo-server/tests/m2_manufacturing_reports_pg16.rs`
 
 **Tasks:**
-- [ ] **P2.1** Tes gagal: `plan_production_plan(items, qty)` menghasilkan daftar Work Order dengan qty turunan BOM.
-- [ ] **P2.2** Implementasikan `plan_production_plan` + endpoint/aksi AI `make_work_orders_from_production_plan`.
-- [ ] **P2.3** Integrasikan biaya `Workstation`/`Operation`/`Routing` ke kalkulasi HPP Job Card (tes: routing cost menaikkan HPP tepat sebesar tarif × waktu).
-- [ ] **P2.4** Tambah laporan `manufacturing_cost` dan `work_order_progress` ke `CATALOG` + fungsi `run`.
-- [ ] **P2.5** Tes laporan: nilai HPP & progres WO cocok dengan data seed.
-- [ ] **P2.6** Verifikasi: `cargo test -p countimo-manufacturing -p countimo-server`, clippy, codegen check.
+- [x] **P2.1** Tes gagal: `plan_production_plan(items, qty)` menghasilkan daftar Work Order dengan qty turunan BOM.
+- [x] **P2.2** Implementasikan `plan_production_plan` + endpoint/aksi AI `make_work_orders_from_production_plan`.
+- [x] **P2.3** Integrasikan biaya `Workstation`/`Operation`/`Routing` ke kalkulasi HPP Job Card (tes: routing cost menaikkan HPP tepat sebesar tarif × waktu).
+- [x] **P2.4** Tambah laporan `manufacturing_cost` dan `work_order_progress` ke `CATALOG` + fungsi `run`.
+- [x] **P2.5** Tes laporan: nilai HPP & progres WO cocok dengan data seed.
+- [x] **P2.6** Verifikasi: `cargo test -p countimo-manufacturing -p countimo-server`, clippy, codegen check.
 
 **Definition of Done:** Production Plan → WO otomatis; HPP memuat biaya routing; dua laporan manufaktur berfungsi & teruji.
 
@@ -229,3 +229,5 @@ Sesuai `writing-plans` *Scope Check*: P0–P5 adalah subsistem independen. Janga
 
 - **Cakupan lifecycle generik: 4/61** Submittable Fase 2 (`delivery_note`, `purchase_receipt`, `stock_entry`, `stock_reconciliation`). DocType lain dicakup lewat rute khusus (POS, mapper O2C/P2P, voucher stok) bila disebut; **57 sisanya adalah backlog yang dilacak untuk Fase 3**. Label rilis: `v0.3.1-phase-2-gap-closure`.
 - **Batasan mapper O2C/P2P:** dokumen sumber berdiskon belum didukung. Karena belum ada engine pajak/total yang dapat dipakai ulang, mapper menolak sumber dengan diskon header/baris (`Validation`) daripada menghasilkan draf dengan net total dan basis pajak yang salah.
+- **Status dokumen sumber mapper:** mapping adalah transisi bisnis, jadi hanya dokumen sumber berstatus *submitted* (`docstatus = 1`) yang bisa dipetakan. Sumber draft ditolak dengan pesan "masih draft; submit dokumen sumber terlebih dahulu" dan sumber batal ditolak dengan pesan "sudah dibatalkan". Aturan yang sama berlaku untuk `make_work_orders_from_production_plan`.
+- **POS desktop:** form kasir mendukung split payment (baris tender ganda), mengirim `account_for_change_amount` saat ada kembalian, serta baris pajak `On Net Total` dengan total dihitung ulang secara desimal (`grand_total` = net + pajak).

@@ -1179,7 +1179,10 @@ async fn discounted_source_is_rejected_while_clean_source_still_maps() {
             name,
             company,
             "Pelanggan A",
-            &[("transaction_date", NaiveDate::from_ymd_opt(2026, 1, 5).unwrap())],
+            &[(
+                "transaction_date",
+                NaiveDate::from_ymd_opt(2026, 1, 5).unwrap(),
+            )],
             None,
             None,
         )
@@ -1273,4 +1276,106 @@ async fn discounted_source_is_rejected_while_clean_source_still_maps() {
         err.to_string().contains("berdiskon"),
         "pesan diskon baris harus jelas: {err}"
     );
+}
+
+/// I4: mapping is a business transition, so a draft or cancelled source must not become a
+/// target draft. Only a submitted source may be mapped.
+#[tokio::test]
+async fn mapper_rejects_draft_and_cancelled_sources() {
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company = format!("PT Mapper Status {suffix}");
+    let principal = principal(
+        &company,
+        suffix,
+        UserTier::Tier0AdminServer,
+        &["System Manager"],
+    );
+    let state = countimo_server::AppState::new(pool.clone(), registry());
+    let quotation = format!("QUO-STATUS-{suffix}");
+    insert_source(
+        &pool,
+        "doc_quotation",
+        "party_name",
+        &quotation,
+        &company,
+        "Pelanggan A",
+        &[(
+            "transaction_date",
+            NaiveDate::from_ymd_opt(2026, 1, 5).unwrap(),
+        )],
+        None,
+        None,
+    )
+    .await;
+    insert_source_item(
+        &pool,
+        "doc_quotation_item",
+        "Quotation",
+        &format!("QOI-STATUS-{suffix}"),
+        &quotation,
+        "ITEM-Q",
+        1,
+        Some(1500),
+    )
+    .await;
+
+    let request = || MapperRequest {
+        company: company.clone(),
+        source_name: quotation.clone(),
+    };
+
+    sqlx::query("UPDATE doc_quotation SET docstatus = 0 WHERE name = $1")
+        .bind(&quotation)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let draft = map_document(
+        &state,
+        &principal,
+        "make_sales_order_from_quotation",
+        &request(),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        draft.to_string().contains("draft"),
+        "pesan status draft harus jelas: {draft}"
+    );
+
+    sqlx::query("UPDATE doc_quotation SET docstatus = 2 WHERE name = $1")
+        .bind(&quotation)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let cancelled = map_document(
+        &state,
+        &principal,
+        "make_sales_order_from_quotation",
+        &request(),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        cancelled.to_string().contains("dibatalkan"),
+        "pesan status batal harus jelas: {cancelled}"
+    );
+
+    sqlx::query("UPDATE doc_quotation SET docstatus = 1 WHERE name = $1")
+        .bind(&quotation)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let created = map_document(
+        &state,
+        &principal,
+        "make_sales_order_from_quotation",
+        &request(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(created["items"], 1);
 }

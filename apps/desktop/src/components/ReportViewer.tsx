@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BarChart3, Play, RefreshCw } from "lucide-react";
 import { apiClient, type ReportCatalogItem } from "../engine/apiClient";
 import {
+  addDecimal,
   cellText,
   docOptions,
   errorMessage,
   formatNumber,
   labelForKey,
-  toNumber,
 } from "./domainViewUtils";
 
 const SUMMARY_SKIP = new Set(["report", "company", "items", "total"]);
@@ -18,7 +18,7 @@ function isNumericKey(key: string): boolean {
   );
 }
 
-function columnTotal(rows: Record<string, unknown>[], key: string): number | null {
+function columnTotal(rows: Record<string, unknown>[], key: string): string | null {
   const values = rows.map((row) => row[key]).filter((value) => value !== null && value !== undefined);
   if (values.length === 0) return null;
   const everyNumeric =
@@ -26,7 +26,7 @@ function columnTotal(rows: Record<string, unknown>[], key: string): number | nul
     (isNumericKey(key) &&
       values.every((value) => typeof value === "number" || /^-?\d+(\.\d+)?$/.test(String(value))));
   if (!everyNumeric) return null;
-  return values.reduce<number>((sum, value) => sum + toNumber(value), 0);
+  return addDecimal(values.map((value) => String(value)));
 }
 
 export function ReportViewer() {

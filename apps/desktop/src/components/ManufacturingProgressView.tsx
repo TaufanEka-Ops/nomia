@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Factory, RefreshCw } from "lucide-react";
 import { apiClient } from "../engine/apiClient";
 import {
+  addDecimal,
   docOptions,
   errorMessage,
   formatCurrency,
   formatNumber,
+  percentDecimal,
   toNumber,
 } from "./domainViewUtils";
 
@@ -74,22 +76,16 @@ export function ManufacturingProgressView() {
   }, [company, run]);
 
   const summary = useMemo(() => {
-    let planned = 0;
-    let passed = 0;
-    let pending = 0;
-    let cost = 0;
-    for (const row of rows) {
-      planned += toNumber(row.planned_qty);
-      passed += toNumber(row.passed_qty);
-      pending += toNumber(row.pending_qty);
-      cost += toNumber(row.operation_cost);
-    }
+    const planned = addDecimal(rows.map((row) => String(row.planned_qty ?? "0")));
+    const passed = addDecimal(rows.map((row) => String(row.passed_qty ?? "0")));
+    const pending = addDecimal(rows.map((row) => String(row.pending_qty ?? "0")));
+    const cost = addDecimal(rows.map((row) => String(row.operation_cost ?? "0")));
     return {
       planned,
       passed,
       pending,
       cost,
-      percent: planned > 0 ? (passed / planned) * 100 : 0,
+      percent: percentDecimal(passed, planned, 1),
     };
   }, [rows]);
 
