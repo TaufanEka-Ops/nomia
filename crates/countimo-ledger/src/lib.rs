@@ -14,6 +14,7 @@ pub mod reports;
 pub mod types;
 
 pub use error::LedgerError;
+pub use posting::invoice_grand_total;
 pub use types::{
     AccountReportType, AccountRootType, BankReconcileCounterpartLine,
     BankTransactionReconcileVoucher, EntrySide, ExistingGlEntry, ExistingPaymentLedgerEntry,

@@ -945,3 +945,138 @@ async fn cash_only_change_uses_the_cash_payment_account() {
     .unwrap();
     assert_eq!(change_account, cash, "kembalian harus memakai akun tunai");
 }
+
+/// K1: the stored `grand_total` comes from the client payload. Submit must recompute the
+/// authoritative total from items + taxes instead of trusting it, so an inflated value cannot
+/// turn an underpaid sale into `Paid` with a negative receivable.
+#[tokio::test]
+async fn pos_invoice_submit_recomputes_grand_total_from_items() {
+    let pool = setup_pool().await;
+    let suffix = unique_suffix();
+    let company = format!("PT POS TOTAL {suffix}");
+    seed_company_and_accounts(&pool, &company, &suffix).await;
+    let principal = test_principal(&company, &suffix);
+    let cash = format!("Kas {suffix}");
+    let receivable = format!("Piutang {suffix}");
+    let name = format!("ACC-PSINV-TOTAL-{suffix}");
+    insert_pos_invoice(
+        &pool,
+        PosFixture {
+            name: &name,
+            company: &company,
+            item: &format!("POS-TOTAL-ITEM-{suffix}"),
+            warehouse: "GUDANG",
+            income_account: &format!("Pendapatan {suffix}"),
+            receivable: &receivable,
+            cash: &cash,
+            change_account: Some(&cash),
+            // Client claims 1000 for 2 x 25 of goods and tenders 1000.
+            grand_total: Decimal::from(1000),
+            update_stock: false,
+            items: vec![(2, Decimal::from(25))],
+            payments: vec![("Tunai", &cash, Decimal::from(1000))],
+            taxes: vec![],
+        },
+    )
+    .await;
+
+    let state = app_state(&pool);
+    let outcome = submit_pos_invoice(&state, &principal, &name).await.unwrap();
+    assert_eq!(outcome.grand_total, Decimal::from(50));
+    assert_eq!(outcome.paid_amount, Decimal::from(1000));
+    assert_eq!(outcome.change_amount, Decimal::from(950));
+
+    let (stored_total, stored_base): (Decimal, Decimal) =
+        sqlx::query_as("SELECT grand_total, base_grand_total FROM doc_pos_invoice WHERE name = $1")
+            .bind(&name)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored_total, Decimal::from(50));
+    assert_eq!(stored_base, Decimal::from(50));
+
+    let receivable_credit: Decimal = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(credit), 0) FROM doc_gl_entry \
+         WHERE company = $1 AND account = $2 AND is_cancelled = FALSE",
+    )
+    .bind(&company)
+    .bind(&receivable)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        receivable_credit,
+        Decimal::from(50),
+        "piutang harus sebesar total hasil hitung server"
+    );
+
+    let (debit, credit): (Decimal, Decimal) = sqlx::query_as(
+        "SELECT COALESCE(SUM(debit), 0), COALESCE(SUM(credit), 0) FROM doc_gl_entry \
+         WHERE company = $1 AND is_cancelled = FALSE",
+    )
+    .bind(&company)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(debit, credit, "jurnal POS harus seimbang");
+}
+
+/// K2: `update_stock = true` must not fail for non-stock items (services); they are skipped
+/// when building the stock movement plan.
+#[tokio::test]
+async fn pos_invoice_update_stock_skips_non_stock_items() {
+    let pool = setup_pool().await;
+    let suffix = unique_suffix();
+    let company = format!("PT POS JASA {suffix}");
+    seed_company_and_accounts(&pool, &company, &suffix).await;
+    let principal = test_principal(&company, &suffix);
+    let cash = format!("Kas {suffix}");
+    let item = format!("POS-JASA-{suffix}");
+    sqlx::query(
+        "INSERT INTO doc_item (name, item_name, is_stock_item, is_sales_item) \
+         VALUES ($1, $2, FALSE, TRUE)",
+    )
+    .bind(&item)
+    .bind(&item)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let name = format!("ACC-PSINV-JASA-{suffix}");
+    insert_pos_invoice(
+        &pool,
+        PosFixture {
+            name: &name,
+            company: &company,
+            item: &item,
+            warehouse: "GUDANG",
+            income_account: &format!("Pendapatan {suffix}"),
+            receivable: &format!("Piutang {suffix}"),
+            cash: &cash,
+            change_account: Some(&cash),
+            grand_total: Decimal::from(150),
+            update_stock: true,
+            items: vec![(1, Decimal::from(150))],
+            payments: vec![("Tunai", &cash, Decimal::from(150))],
+            taxes: vec![],
+        },
+    )
+    .await;
+
+    let state = app_state(&pool);
+    let outcome = submit_pos_invoice(&state, &principal, &name).await.unwrap();
+    assert_eq!(
+        outcome.stock_ledger_entries, 0,
+        "item jasa tidak boleh membuat SLE"
+    );
+
+    let sle_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM doc_stock_ledger_entry WHERE company = $1 AND voucher_no = $2",
+    )
+    .bind(&company)
+    .bind(&name)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(sle_count, 0);
+}

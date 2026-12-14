@@ -739,6 +739,7 @@ pub async fn make_work_orders_from_production_plan(
             body.company
         )));
     }
+    ensure_policy(state, principal, "production_plan", PermissionAction::Read).await?;
     ensure_policy(state, principal, "work_order", PermissionAction::Write).await?;
 
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;

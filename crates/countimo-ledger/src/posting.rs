@@ -671,6 +671,28 @@ fn compute_invoice_schedule(
     })
 }
 
+/// Computes the authoritative grand total (transaction currency) for a sales/POS invoice from
+/// its item lines and taxes. Callers that persist client-supplied totals (e.g. POS submit) use
+/// this to derive the value the ledger will actually post.
+pub fn invoice_grand_total(
+    raw_lines: &[(Decimal, Decimal, Decimal)], // (qty, rate_trx, line_discount_trx)
+    global_discount_trx: Decimal,
+    has_discount_account: bool,
+    tax_lines: &[InvoiceTaxChargeLine],
+    is_return: bool,
+    dp: u32,
+) -> Result<Decimal, LedgerError> {
+    compute_invoice_schedule(
+        raw_lines,
+        global_discount_trx,
+        has_discount_account,
+        tax_lines,
+        is_return,
+        dp,
+    )
+    .map(|schedule| schedule.grand_total_trx)
+}
+
 fn compute_exclusive_tax_magnitude(
     tax: &InvoiceTaxChargeLine,
     _idx: usize,

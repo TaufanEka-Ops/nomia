@@ -712,3 +712,85 @@ async fn generic_work_order_create_rejects_duplicate_production_plan_item() {
     );
     assert_eq!(first["production_plan"], json!(plan));
 }
+
+/// I1: producing Work Orders from a Production Plan must require Read access on the source
+/// Production Plan, not only Write access on Work Order.
+#[tokio::test]
+async fn production_plan_action_requires_read_on_source_plan() {
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company = format!("PT MFG IZIN {suffix}");
+    let plan = format!("MFG-PP-IZIN-{suffix}");
+    let role = format!("Warehouse Clerk {suffix}");
+    seed_production_plan(&pool, &company, &plan).await;
+    sqlx::query(
+        "INSERT INTO doc_workstation (name, hour_rate, docstatus) VALUES ('WS1', 100, 0) \
+         ON CONFLICT (name) DO NOTHING",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Custom DocPerm overrides the default Work Order DocPerm for this role.
+    sqlx::query(
+        "INSERT INTO sys_rbac_custom_docperm \
+            (\"id\", \"parent\", \"role\", \"permlevel\", \"if_owner\", \"read\", \"write\", \"create\") \
+         VALUES ($1, 'Work Order', $2, 0, FALSE, TRUE, TRUE, TRUE)",
+    )
+    .bind(format!("cdp-wo-{suffix}"))
+    .bind(&role)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let principal = AuthPrincipal {
+        auth_account_id: format!("acc-mfg-izin-{suffix}"),
+        user_id: format!("mfg-izin-{suffix}@example.id"),
+        username: "warehouse-clerk".to_owned(),
+        tier: UserTier::Tier1AdminOps,
+        device_id: format!("dev-mfg-izin-{suffix}"),
+        session_id: format!("sess-mfg-izin-{suffix}"),
+        roles: vec![role.clone()],
+        module_profile: None,
+        allowed_companies: vec![company.clone()],
+        ai_policy: AiAccountPolicy::default(),
+    };
+
+    let provider = server_domain_provider(registry(), pool.clone());
+    let args = json!({ "company": company, "source_name": plan });
+    let denied = provider
+        .call_domain_action(&principal, "make_work_orders_from_production_plan", args.clone())
+        .await
+        .unwrap_err();
+    assert!(
+        denied.to_string().contains("akses ditolak"),
+        "harus ditolak karena tidak punya Read Production Plan: {denied}"
+    );
+    let work_orders: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM doc_work_order WHERE production_plan = $1")
+            .bind(&plan)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(work_orders, 0, "tidak boleh ada Work Order saat ditolak");
+
+    // Grant Read on the source plan: the same action now succeeds.
+    sqlx::query(
+        "INSERT INTO sys_rbac_custom_docperm \
+            (\"id\", \"parent\", \"role\", \"permlevel\", \"if_owner\", \"read\") \
+         VALUES ($1, 'Production Plan', $2, 0, FALSE, TRUE)",
+    )
+    .bind(format!("cdp-pp-{suffix}"))
+    .bind(&role)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let created = provider
+        .call_domain_action(&principal, "make_work_orders_from_production_plan", args)
+        .await
+        .unwrap();
+    assert_eq!(created["created"], 1);
+}

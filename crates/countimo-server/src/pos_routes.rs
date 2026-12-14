@@ -10,7 +10,7 @@ use axum::routing::post;
 use chrono::NaiveDate;
 use countimo_ledger::{
     InvoiceTaxChargeLine, LedgerEngine, LedgerVoucherInput, PosInvoiceVoucher, PosPaymentModeLine,
-    SalesInvoiceLine, TaxAddDeduct, TaxChargeType,
+    SalesInvoiceLine, TaxAddDeduct, TaxChargeType, invoice_grand_total,
 };
 use countimo_rbac::AuthorizedTx;
 use countimo_stock::{
@@ -50,7 +50,6 @@ struct PosHeader {
     conversion_rate: Decimal,
     update_stock: bool,
     set_warehouse: Option<String>,
-    grand_total: Decimal,
     discount_amount: Decimal,
     debit_to: String,
     change_account: Option<String>,
@@ -83,7 +82,7 @@ struct PosPayment {
 async fn load_header(conn: &mut PgConnection, name: &str) -> Result<PosHeader, ServerError> {
     let row = sqlx::query(
         "SELECT company, posting_date, customer, customer_name, currency, conversion_rate, \
-                update_stock, set_warehouse, grand_total, discount_amount, debit_to, \
+                update_stock, set_warehouse, discount_amount, debit_to, \
                 account_for_change_amount, cash_bank_account, cost_center, project, docstatus \
          FROM doc_pos_invoice WHERE name = $1 FOR UPDATE",
     )
@@ -123,7 +122,6 @@ async fn load_header(conn: &mut PgConnection, name: &str) -> Result<PosHeader, S
         conversion_rate,
         update_stock: row.try_get("update_stock")?,
         set_warehouse: row.try_get("set_warehouse")?,
-        grand_total: row.try_get("grand_total")?,
         discount_amount: row.try_get("discount_amount")?,
         debit_to,
         change_account: row.try_get("account_for_change_amount")?,
@@ -435,11 +433,6 @@ pub async fn submit_pos_invoice(
             header.docstatus
         )));
     }
-    if header.grand_total <= Decimal::ZERO {
-        return Err(ServerError::Validation(
-            "grand total POS Invoice harus lebih besar dari 0".to_owned(),
-        ));
-    }
     if header.conversion_rate <= Decimal::ZERO {
         return Err(ServerError::Validation(
             "kurs konversi POS Invoice harus lebih besar dari 0".to_owned(),
@@ -450,17 +443,48 @@ pub async fn submit_pos_invoice(
     let payments = load_payments(tx.tx_mut(), name, &header).await?;
     let taxes = load_taxes(tx.tx_mut(), name).await?;
 
+    let mut ctx = load_stock_context(tx.tx_mut(), &header.company).await?;
+    ctx.posting_time = chrono::NaiveTime::from_hms_opt(0, 0, 0).unwrap();
+
+    // The client-supplied `grand_total` is not trusted: derive the authoritative total from the
+    // stored item lines and taxes with the same schedule the ledger engine uses below.
+    let trx_dp = if header
+        .currency
+        .eq_ignore_ascii_case(&ctx.ledger.base_currency)
+    {
+        ctx.ledger.clamped_base_precision()
+    } else {
+        2
+    };
+    let raw_lines: Vec<(Decimal, Decimal, Decimal)> = items
+        .iter()
+        .map(|item| (item.qty, item.rate, Decimal::ZERO))
+        .collect();
+    let grand_total = invoice_grand_total(
+        &raw_lines,
+        header.discount_amount,
+        false,
+        &taxes,
+        false,
+        trx_dp,
+    )
+    .map_err(|err| ServerError::Validation(err.to_string()))?;
+    if grand_total <= Decimal::ZERO {
+        return Err(ServerError::Validation(
+            "grand total POS Invoice harus lebih besar dari 0".to_owned(),
+        ));
+    }
+
     let paid_amount = payments
         .iter()
         .try_fold(Decimal::ZERO, |total, payment| total.checked_add(payment.amount))
         .ok_or_else(|| ServerError::Validation("total pembayaran meluap".to_owned()))?;
-    if paid_amount < header.grand_total {
+    if paid_amount < grand_total {
         return Err(ServerError::Validation(format!(
-            "pembayaran kurang: dibayar {paid_amount}, grand total {}",
-            header.grand_total
+            "pembayaran kurang: dibayar {paid_amount}, grand total {grand_total}"
         )));
     }
-    let change_amount = paid_amount - header.grand_total;
+    let change_amount = paid_amount - grand_total;
     let change_account = resolve_change_account(
         tx.tx_mut(),
         header.change_account.as_deref(),
@@ -468,9 +492,6 @@ pub async fn submit_pos_invoice(
         change_amount,
     )
     .await?;
-
-    let mut ctx = load_stock_context(tx.tx_mut(), &header.company).await?;
-    ctx.posting_time = chrono::NaiveTime::from_hms_opt(0, 0, 0).unwrap();
 
     // Ledger plan: receivable, revenue, tax, split payments, change, and POS settlement.
     let ledger_input = LedgerVoucherInput::PosInvoice(PosInvoiceVoucher {
@@ -522,35 +543,49 @@ pub async fn submit_pos_invoice(
         .map_err(|err| ServerError::Validation(err.to_string()))?;
 
     // Stock plan (outgoing) reusing Delivery Note semantics when `update_stock` is set.
+    // Non-stock items (services) never move stock and must not require a warehouse/bin.
     let mut stock_voucher = None;
     if header.update_stock {
-        let mut lines = Vec::with_capacity(items.len());
-        for item in &items {
-            let warehouse = item
-                .warehouse
-                .clone()
-                .or_else(|| header.set_warehouse.clone())
-                .ok_or_else(|| {
-                    ServerError::Validation(format!(
-                        "item '{}' memerlukan gudang sumber",
-                        item.item_code
-                    ))
-                })?;
-            let mut line = StockMovementLine::new(&item.item_code, item.qty);
-            line.detail_no = Some(item.name.clone());
-            line.source_warehouse = Some(warehouse);
-            line.cost_center = item.cost_center.clone();
-            line.project = item.project.clone();
-            line.serial_no = item.serial_no.clone();
-            line.batch_no = item.batch_no.clone();
-            line.serial_and_batch_bundle = item.serial_and_batch_bundle.clone();
-            lines.push(line);
+        let item_codes: Vec<String> = items.iter().map(|item| item.item_code.clone()).collect();
+        let non_stock_items: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM doc_item WHERE name = ANY($1) AND is_stock_item = FALSE",
+        )
+        .bind(&item_codes)
+        .fetch_all(&mut **tx.tx_mut())
+        .await?;
+        let stock_items: Vec<&PosItem> = items
+            .iter()
+            .filter(|item| !non_stock_items.iter().any(|code| code == &item.item_code))
+            .collect();
+        if !stock_items.is_empty() {
+            let mut lines = Vec::with_capacity(stock_items.len());
+            for item in stock_items {
+                let warehouse = item
+                    .warehouse
+                    .clone()
+                    .or_else(|| header.set_warehouse.clone())
+                    .ok_or_else(|| {
+                        ServerError::Validation(format!(
+                            "item '{}' memerlukan gudang sumber",
+                            item.item_code
+                        ))
+                    })?;
+                let mut line = StockMovementLine::new(&item.item_code, item.qty);
+                line.detail_no = Some(item.name.clone());
+                line.source_warehouse = Some(warehouse);
+                line.cost_center = item.cost_center.clone();
+                line.project = item.project.clone();
+                line.serial_no = item.serial_no.clone();
+                line.batch_no = item.batch_no.clone();
+                line.serial_and_batch_bundle = item.serial_and_batch_bundle.clone();
+                lines.push(line);
+            }
+            stock_voucher = Some(StockVoucherInput::DeliveryNote(DeliveryNoteVoucher {
+                voucher_no: name.to_owned(),
+                posting_date: header.posting_date,
+                lines,
+            }));
         }
-        stock_voucher = Some(StockVoucherInput::DeliveryNote(DeliveryNoteVoucher {
-            voucher_no: name.to_owned(),
-            posting_date: header.posting_date,
-            lines,
-        }));
     }
 
     let mut stock_ledger_entries = 0usize;
@@ -598,13 +633,17 @@ pub async fn submit_pos_invoice(
 
     let base_paid = quantize2(paid_amount * header.conversion_rate);
     let base_change = quantize2(change_amount * header.conversion_rate);
-    let outstanding = (header.grand_total - paid_amount).max(Decimal::ZERO);
+    let base_grand_total = quantize2(grand_total * header.conversion_rate);
+    let outstanding = (grand_total - paid_amount).max(Decimal::ZERO);
     sqlx::query(
-        "UPDATE doc_pos_invoice SET docstatus = 1, status = 'Paid', paid_amount = $2, \
-                base_paid_amount = $3, change_amount = $4, base_change_amount = $5, \
-                outstanding_amount = $6, modified = NOW() WHERE name = $1",
+        "UPDATE doc_pos_invoice SET docstatus = 1, status = 'Paid', grand_total = $2, \
+                base_grand_total = $3, paid_amount = $4, base_paid_amount = $5, \
+                change_amount = $6, base_change_amount = $7, outstanding_amount = $8, \
+                modified = NOW() WHERE name = $1",
     )
     .bind(name)
+    .bind(grand_total)
+    .bind(base_grand_total)
     .bind(paid_amount)
     .bind(base_paid)
     .bind(change_amount)
@@ -616,7 +655,7 @@ pub async fn submit_pos_invoice(
     tx.commit().await?;
     Ok(PosSubmitOutcome {
         voucher_no: name.to_owned(),
-        grand_total: header.grand_total,
+        grand_total,
         paid_amount,
         change_amount,
         gl_entries: ledger_plan.gl_entries.len() + stock_gl_entries,

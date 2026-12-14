@@ -564,6 +564,7 @@ describe("Domain desktop views (P4)", () => {
     fireEvent.change(screen.getByPlaceholderText("Nama perusahaan"), {
       target: { value: "PT Contoh" },
     });
+    fireEvent.change(screen.getByLabelText("Gudang"), { target: { value: "Gudang Utama" } });
     fireEvent.change(screen.getByLabelText("Barang"), { target: { value: "ITEM-1" } });
     fireEvent.change(screen.getByLabelText("Harga"), { target: { value: "20000" } });
     fireEvent.change(screen.getByLabelText("Nominal Dibayar"), { target: { value: "25000" } });
@@ -582,12 +583,14 @@ describe("Domain desktop views (P4)", () => {
     expect(body.grand_total).toBe("20000.00");
     expect(body.debit_to).toBe("Piutang");
     expect(body.cash_bank_account).toBe("Kas");
+    expect(body.update_stock).toBe(true);
     expect(body.items).toEqual([
       expect.objectContaining({
         item_code: "ITEM-1",
         qty: "1",
         rate: "20000",
         income_account: "Pendapatan",
+        warehouse: "Gudang Utama",
       }),
     ]);
     expect(body.payments).toEqual([
@@ -647,6 +650,7 @@ describe("Domain desktop views (P4)", () => {
     fireEvent.change(screen.getByPlaceholderText("Nama perusahaan"), {
       target: { value: "PT Contoh" },
     });
+    fireEvent.change(screen.getByLabelText("Gudang"), { target: { value: "Gudang Utama" } });
     fireEvent.change(screen.getByLabelText("Barang"), { target: { value: "ITEM-1" } });
     fireEvent.change(screen.getByLabelText("Harga"), { target: { value: "20000" } });
 
@@ -667,6 +671,69 @@ describe("Domain desktop views (P4)", () => {
     );
     expect(createCalls).toHaveLength(1);
     expect(submitCalls).toBe(2);
+  });
+
+  it("PosView can turn off stock update and then does not require a warehouse", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/docs/customer")) {
+        return jsonResponse({ items: [{ name: "CUST-1", customer_name: "Toko A" }], total: 1 });
+      }
+      if (url.endsWith("/api/v1/docs/account")) {
+        return jsonResponse({
+          items: [
+            { name: "Piutang", account_name: "Piutang", account_type: "Receivable", root_type: "Asset" },
+            { name: "Kas", account_name: "Kas", account_type: "Cash", root_type: "Asset" },
+            { name: "Pendapatan", account_name: "Pendapatan", account_type: "Income Account", root_type: "Income" },
+          ],
+          total: 3,
+        });
+      }
+      if (url.endsWith("/api/v1/docs/item")) {
+        return jsonResponse({ items: [{ name: "ITEM-1", item_name: "Jasa" }], total: 1 });
+      }
+      if (url.endsWith("/api/v1/docs/mode_of_payment")) {
+        return jsonResponse({ items: [{ name: "Cash", mode_of_payment: "Cash" }], total: 1 });
+      }
+      if (url.endsWith("/api/v1/docs/pos_invoice") && init?.method === "POST") {
+        return jsonResponse({ name: "POS-JASA" });
+      }
+      if (url.endsWith("/api/v1/pos/invoices/POS-JASA/submit")) {
+        return jsonResponse({
+          voucher_no: "POS-JASA",
+          grand_total: "50000",
+          paid_amount: "50000",
+          change_amount: "0",
+          gl_entries: 2,
+          stock_ledger_entries: 0,
+          repost_queued: 0,
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<PosView />);
+    await waitFor(() =>
+      expect((screen.getByLabelText("Pelanggan") as HTMLSelectElement).value).toBe("CUST-1"),
+    );
+    fireEvent.change(screen.getByPlaceholderText("Nama perusahaan"), {
+      target: { value: "PT Contoh" },
+    });
+    fireEvent.change(screen.getByLabelText("Barang"), { target: { value: "ITEM-1" } });
+    fireEvent.change(screen.getByLabelText("Harga"), { target: { value: "50000" } });
+    fireEvent.change(screen.getByLabelText("Nominal Dibayar"), { target: { value: "50000" } });
+    fireEvent.click(screen.getByLabelText("Kurangi stok"));
+    fireEvent.click(screen.getByRole("button", { name: /Buat & Bayar/i }));
+
+    expect(await screen.findByText(/POS Invoice POS-JASA berhasil dibayar/)).toBeInTheDocument();
+    const createCall = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        String(input).endsWith("/api/v1/docs/pos_invoice") && init?.method === "POST",
+    );
+    const body = JSON.parse(String(createCall![1]?.body));
+    expect(body.update_stock).toBe(false);
+    expect(body.items[0].warehouse).toBeUndefined();
   });
 
   it("keeps the cached schema when metadata answers 304 (stale-schema case)", async () => {

@@ -47,6 +47,7 @@ export function PosView() {
   const [cashAccount, setCashAccount] = useState("");
   const [incomeAccount, setIncomeAccount] = useState("");
   const [warehouse, setWarehouse] = useState("");
+  const [updateStock, setUpdateStock] = useState(true);
   const [paymentMode, setPaymentMode] = useState("Cash");
   const [paymentAccount, setPaymentAccount] = useState("");
   const [amount, setAmount] = useState("");
@@ -178,6 +179,10 @@ export function PosView() {
       setError("Akun piutang, kas/bank, pendapatan item, dan akun pembayaran wajib dipilih.");
       return;
     }
+    if (updateStock && !warehouse.trim()) {
+      setError("Gudang wajib diisi saat opsi Kurangi stok aktif.");
+      return;
+    }
     if (compareDecimal(paid || "0", grandTotal) < 0) {
       setError(
         `Nominal pembayaran (${formatCurrency(paid)}) kurang dari total (${formatCurrency(grandTotal)}).`,
@@ -195,6 +200,7 @@ export function PosView() {
         conversion_rate: 1,
         debit_to: debitTo,
         cash_bank_account: cashAccount,
+        update_stock: updateStock,
         grand_total: grandTotal,
         items: cleanItems.map((row) => ({
           item_code: row.item_code.trim(),
@@ -242,6 +248,7 @@ export function PosView() {
     rows,
     incomeAccount,
     warehouse,
+    updateStock,
     paymentMode,
     paymentAccount,
     paid,
@@ -320,7 +327,7 @@ export function PosView() {
             />
           </label>
           <label className="flex flex-col gap-1 text-[12px]">
-            <span style={{ color: "var(--text-secondary)" }}>Gudang (opsional)</span>
+            <span style={{ color: "var(--text-secondary)" }}>Gudang</span>
             <input
               value={warehouse}
               onChange={(e) => setWarehouse(e.target.value)}
@@ -328,6 +335,15 @@ export function PosView() {
               className="px-2.5 py-1.5 rounded-[10px]"
               style={inputStyle}
             />
+          </label>
+          <label className="flex items-center gap-2 text-[12px] pt-5">
+            <input
+              type="checkbox"
+              checked={updateStock}
+              onChange={(e) => setUpdateStock(e.target.checked)}
+              className="h-4 w-4 cursor-pointer"
+            />
+            <span style={{ color: "var(--text-secondary)" }}>Kurangi stok</span>
           </label>
           <label className="flex flex-col gap-1 text-[12px]">
             <span style={{ color: "var(--text-secondary)" }}>Akun Piutang</span>
