@@ -1,5 +1,7 @@
 //! PG16 integration: interactive stock lifecycle + concurrent anti-oversell (TC-STK-02).
 
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
 use chrono::NaiveDate;
 use countimo_agent_core::DomainProvider;
 use countimo_metadata::MetadataRegistry;
@@ -12,10 +14,13 @@ use countimo_stock::{
     DeliveryNoteVoucher, PurchaseReceiptVoucher, StockMovementLine, StockVoucherInput,
 };
 use countimo_types::{AiAccountPolicy, AuthPrincipal, Money, UserTier};
+use http_body_util::BodyExt;
 use rust_decimal::Decimal;
+use serde_json::{Value, json};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use std::path::Path;
 use std::sync::Arc;
+use tower::ServiceExt;
 
 async fn setup_pool() -> PgPool {
     let db_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
@@ -507,4 +512,294 @@ async fn mapper_copies_sales_order_into_draft_delivery_note() {
 fn registry_for(_pool: &PgPool) -> Arc<MetadataRegistry> {
     let specs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs");
     Arc::new(MetadataRegistry::load_from_dir(&specs).unwrap())
+}
+
+async fn send_req(
+    app: &axum::Router,
+    method: Method,
+    uri: &str,
+    body: Option<Value>,
+    principal: &AuthPrincipal,
+) -> (StatusCode, Value) {
+    let builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("content-type", "application/json");
+    let mut req = match body {
+        Some(value) => builder
+            .body(Body::from(value.to_string()))
+            .expect("request body"),
+        None => builder.body(Body::empty()).expect("empty body"),
+    };
+    req.extensions_mut().insert(principal.clone());
+    let response = app.clone().oneshot(req).await.expect("router oneshot");
+    let status = response.status();
+    let bytes = response
+        .into_body()
+        .collect()
+        .await
+        .expect("collect body")
+        .to_bytes();
+    let value = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+    };
+    (status, value)
+}
+
+#[tokio::test]
+async fn put_docstatus_transition_is_rejected_without_posting() {
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company = format!("PT PUT {suffix}");
+    let principal = AuthPrincipal {
+        auth_account_id: format!("acc-put-{suffix}"),
+        user_id: format!("put-{suffix}@example.id"),
+        username: "put-tester".to_owned(),
+        tier: UserTier::Tier0AdminServer,
+        device_id: format!("dev-put-{suffix}"),
+        session_id: format!("sess-put-{suffix}"),
+        roles: vec!["System Manager".to_owned()],
+        module_profile: None,
+        allowed_companies: vec![company.clone()],
+        ai_policy: AiAccountPolicy::default(),
+    };
+    let order = format!("SO-PUT-{suffix}");
+    sqlx::query(
+        "INSERT INTO doc_sales_order \
+            (name, company, customer, delivery_date, docstatus, status) \
+         VALUES ($1, $2, 'Pelanggan', '2026-06-01'::date, 0, 'Draft')",
+    )
+    .bind(&order)
+    .bind(&company)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let registry = registry_for(&pool);
+    let app = countimo_server::build_app(pool.clone(), registry);
+
+    let (status, body) = send_req(
+        &app,
+        Method::PUT,
+        &format!("/api/v1/docs/sales_order/{order}"),
+        Some(json!({ "docstatus": 1 })),
+        &principal,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "PUT docstatus transition harus ditolak: {body}"
+    );
+    let current: i16 = sqlx::query_scalar("SELECT docstatus FROM doc_sales_order WHERE name = $1")
+        .bind(&order)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(current, 0, "docstatus tidak boleh berubah lewat PUT");
+}
+
+#[tokio::test]
+async fn concurrent_stored_document_submit_returns_conflict() {
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company = format!("PT Lock {suffix}");
+    let item = format!("LOCK-ITEM-{suffix}");
+    let warehouse = format!("LOCK-WH-{suffix}");
+    seed_company_and_accounts(&pool, &company, &suffix.to_string()).await;
+    let principal = AuthPrincipal {
+        auth_account_id: format!("acc-lock-{suffix}"),
+        user_id: format!("lock-{suffix}@example.id"),
+        username: "lock-tester".to_owned(),
+        tier: UserTier::Tier0AdminServer,
+        device_id: format!("dev-lock-{suffix}"),
+        session_id: format!("sess-lock-{suffix}"),
+        roles: vec!["System Manager".to_owned()],
+        module_profile: None,
+        allowed_companies: vec![company.clone()],
+        ai_policy: AiAccountPolicy::default(),
+    };
+    let engine = DocumentLifecycleEngine::new(pool.clone());
+    engine
+        .submit_stock(
+            &principal,
+            &company,
+            &receipt(&format!("PR-LOCK-{suffix}"), &item, &warehouse, 6),
+        )
+        .await
+        .unwrap();
+    let doc = format!("DN-LOCK-{suffix}");
+    sqlx::query(
+        "INSERT INTO doc_delivery_note (name, company, posting_date, docstatus, set_warehouse) \
+         VALUES ($1, $2, '2026-02-02'::date, 0, $3)",
+    )
+    .bind(&doc)
+    .bind(&company)
+    .bind(&warehouse)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO doc_delivery_note_item \
+            (name, parent, parenttype, parentfield, idx, item_code, qty, rate, warehouse) \
+         VALUES ($1, $2, 'Delivery Note', 'items', 1, $3, 2, 100, $4)",
+    )
+    .bind(format!("DNI-LOCK-{suffix}"))
+    .bind(&doc)
+    .bind(&item)
+    .bind(&warehouse)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let registry = registry_for(&pool);
+    let state = countimo_server::AppState::new(pool.clone(), registry);
+
+    let (first, second) = tokio::join!(
+        submit_stored_document(&state, &principal, "delivery_note", &doc),
+        submit_stored_document(&state, &principal, "delivery_note", &doc)
+    );
+    let successes = usize::from(first.is_ok()) + usize::from(second.is_ok());
+    assert_eq!(successes, 1, "hanya satu submit yang boleh sukses");
+    let failure = first
+        .as_ref()
+        .err()
+        .or_else(|| second.as_ref().err())
+        .expect("submit kedua harus gagal");
+    assert!(
+        matches!(failure, countimo_server::ServerError::Conflict(_)),
+        "submit kedua harus Conflict, bukan error internal: {failure:?}"
+    );
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM doc_stock_ledger_entry \
+         WHERE company = $1 AND voucher_no = $2 AND is_cancelled = FALSE",
+    )
+    .bind(&company)
+    .bind(&doc)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(count, 1, "hanya satu SLE yang boleh terposting");
+}
+
+#[tokio::test]
+async fn non_posting_sales_order_submits_via_endpoint_while_unwired_posting_is_rejected() {
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company = format!("PT NonPost {suffix}");
+    let principal = AuthPrincipal {
+        auth_account_id: format!("acc-np-{suffix}"),
+        user_id: format!("np-{suffix}@example.id"),
+        username: "np-tester".to_owned(),
+        tier: UserTier::Tier0AdminServer,
+        device_id: format!("dev-np-{suffix}"),
+        session_id: format!("sess-np-{suffix}"),
+        roles: vec!["System Manager".to_owned()],
+        module_profile: None,
+        allowed_companies: vec![company.clone()],
+        ai_policy: AiAccountPolicy::default(),
+    };
+    let registry = registry_for(&pool);
+    let app = countimo_server::build_app(pool.clone(), registry);
+
+    let (st_create, created_so) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/docs/sales_order",
+        Some(json!({
+            "company": company,
+            "customer": "Pelanggan NonPost",
+            "transaction_date": "2026-06-01",
+            "delivery_date": "2026-06-05",
+            "currency": "IDR",
+            "conversion_rate": 1,
+            "selling_price_list": "Standard Selling",
+            "plc_conversion_rate": 1,
+            "items": [{ "item_code": "ITEM-SO", "qty": 2, "rate": 50000 }]
+        })),
+        &principal,
+    )
+    .await;
+    assert_eq!(st_create, StatusCode::CREATED, "create SO: {created_so}");
+    let so_name = created_so["name"].as_str().unwrap().to_owned();
+
+    let (st_sub, sub_body) = send_req(
+        &app,
+        Method::POST,
+        &format!("/api/v1/docs/sales_order/{so_name}/submit"),
+        None,
+        &principal,
+    )
+    .await;
+    assert_eq!(st_sub, StatusCode::OK, "submit SO: {sub_body}");
+    let ds: i16 = sqlx::query_scalar("SELECT docstatus FROM doc_sales_order WHERE name = $1")
+        .bind(&so_name)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(ds, 1, "Sales Order harus berubah menjadi docstatus=1");
+
+    let (st_map, mapped_dn) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/mappers/make_delivery_note_from_sales_order",
+        Some(json!({ "company": company, "source_name": so_name })),
+        &principal,
+    )
+    .await;
+    assert_eq!(
+        st_map,
+        StatusCode::OK,
+        "mapper dari SO submitted harus jalan tanpa SQL mentah: {mapped_dn}"
+    );
+
+    let (st_can, can_body) = send_req(
+        &app,
+        Method::POST,
+        &format!("/api/v1/docs/sales_order/{so_name}/cancel"),
+        None,
+        &principal,
+    )
+    .await;
+    assert_eq!(st_can, StatusCode::OK, "cancel SO: {can_body}");
+    let ds_after: i16 = sqlx::query_scalar("SELECT docstatus FROM doc_sales_order WHERE name = $1")
+        .bind(&so_name)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(ds_after, 2);
+
+    // Unwired ledger voucher (`sales_invoice`) must be rejected explicitly rather than silently marking docstatus=1
+    let si_name = format!("SI-UNWIRED-{suffix}");
+    sqlx::query(
+        "INSERT INTO doc_sales_invoice (name, company, customer, posting_date, currency, docstatus) \
+         VALUES ($1, $2, 'Pelanggan', '2026-06-01'::date, 'IDR', 0)",
+    )
+    .bind(&si_name)
+    .bind(&company)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (st_si, si_err) = send_req(
+        &app,
+        Method::POST,
+        &format!("/api/v1/docs/sales_invoice/{si_name}/submit"),
+        None,
+        &principal,
+    )
+    .await;
+    assert_eq!(
+        st_si,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "unwired posting voucher harus ditolak: {si_err}"
+    );
 }

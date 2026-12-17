@@ -1298,3 +1298,99 @@ async fn unknown_stock_subflow_slug_is_rejected() {
         .unwrap_err();
     assert!(matches!(err, ServerError::Validation(_)));
 }
+
+#[tokio::test]
+async fn material_transfer_rejects_fictitious_serial_and_concurrent_receipts_lock_serial() {
+    use countimo_stock::{PurchaseReceiptVoucher, StockEntryVoucher};
+    use countimo_types::StockEntryPurpose;
+
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company = format!("PT SerialI2 {suffix}");
+    let item = format!("ITEM-I2-{suffix}");
+    let wh_a = format!("WH-A-{suffix}");
+    let wh_b = format!("WH-B-{suffix}");
+    seed_company_and_accounts(&pool, &company, &suffix.to_string()).await;
+    let p = principal(&company, suffix);
+    let engine = DocumentLifecycleEngine::new(pool.clone());
+
+    // 1. Seed non-serialized stock in WH-A so bin quantity exists, then try MaterialTransfer with fictitious serial
+    let mut seed = StockMovementLine::new(&item, Decimal::ONE);
+    seed.target_warehouse = Some(wh_a.clone());
+    seed.incoming_rate = Money::new(Decimal::from(100));
+    engine
+        .submit_stock(
+            &p,
+            &company,
+            &StockVoucherInput::PurchaseReceipt(PurchaseReceiptVoucher {
+                voucher_no: format!("PR-SEED-{suffix}"),
+                posting_date: NaiveDate::from_ymd_opt(2026, 7, 1).unwrap(),
+                lines: vec![seed],
+            }),
+        )
+        .await
+        .unwrap();
+
+    let mut transfer = StockMovementLine::new(&item, Decimal::ONE);
+    transfer.source_warehouse = Some(wh_a.clone());
+    transfer.target_warehouse = Some(wh_b.clone());
+    transfer.serial_no = Some(format!("SN-FICT-{suffix}"));
+    let err = engine
+        .submit_stock(
+            &p,
+            &company,
+            &StockVoucherInput::StockEntry(StockEntryVoucher {
+                voucher_no: format!("SE-XFER-{suffix}"),
+                posting_date: NaiveDate::from_ymd_opt(2026, 7, 2).unwrap(),
+                purpose: StockEntryPurpose::MaterialTransfer,
+                lines: vec![transfer],
+            }),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, ServerError::Validation(_)),
+        "MaterialTransfer serial fiktif harus ditolak 422: {err:?}"
+    );
+
+    // 2. Concurrent PurchaseReceipts with the SAME serial into WH-A vs WH-B -> 1 succeeds, 1 rejected
+    let dup_serial = format!("SN-CONC-{suffix}");
+    let mut line_a = StockMovementLine::new(&item, Decimal::ONE);
+    line_a.target_warehouse = Some(wh_a);
+    line_a.incoming_rate = Money::new(Decimal::from(100));
+    line_a.serial_no = Some(dup_serial.clone());
+
+    let mut line_b = StockMovementLine::new(&item, Decimal::ONE);
+    line_b.target_warehouse = Some(wh_b);
+    line_b.incoming_rate = Money::new(Decimal::from(100));
+    line_b.serial_no = Some(dup_serial.clone());
+
+    let voucher_a = StockVoucherInput::PurchaseReceipt(PurchaseReceiptVoucher {
+        voucher_no: format!("PR-A-{suffix}"),
+        posting_date: NaiveDate::from_ymd_opt(2026, 7, 3).unwrap(),
+        lines: vec![line_a],
+    });
+    let voucher_b = StockVoucherInput::PurchaseReceipt(PurchaseReceiptVoucher {
+        voucher_no: format!("PR-B-{suffix}"),
+        posting_date: NaiveDate::from_ymd_opt(2026, 7, 3).unwrap(),
+        lines: vec![line_b],
+    });
+
+    let (res_a, res_b) = tokio::join!(
+        engine.submit_stock(&p, &company, &voucher_a),
+        engine.submit_stock(&p, &company, &voucher_b)
+    );
+    let ok_count = usize::from(res_a.is_ok()) + usize::from(res_b.is_ok());
+    assert_eq!(
+        ok_count, 1,
+        "hanya 1 penerimaan serial paralel yang boleh lolos"
+    );
+    let dup_err = res_a.err().or_else(|| res_b.err()).unwrap();
+    assert!(
+        matches!(dup_err, ServerError::Validation(_)),
+        "penerimaan kedua harus gagal validasi 422: {dup_err:?}"
+    );
+}

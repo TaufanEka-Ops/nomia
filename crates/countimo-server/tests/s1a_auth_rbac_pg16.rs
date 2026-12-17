@@ -945,18 +945,32 @@ async fn s1a_3_http_rbac_custom_docperm_user_perm_idor_auth_rule_and_boot_kill_s
     .await;
     assert_eq!(st, StatusCode::FORBIDDEN, "PUT above threshold blocked");
 
-    let (st, submitted_si) = send_json_with_principal(
+    let (st, updated_si) = send_json_with_principal(
         &app,
         Method::PUT,
         &format!("/api/v1/docs/sales_invoice/{si_name}"),
         acc_mgr.clone(),
-        Some(json!({ "grand_total": "8000000", "docstatus": 1 })),
+        Some(json!({ "grand_total": "8000000" })),
     )
     .await;
     assert_eq!(
         st,
         StatusCode::OK,
-        "Approving role Accounts Manager can submit above threshold: {submitted_si}"
+        "Approving role Accounts Manager can update above threshold: {updated_si}"
+    );
+
+    let (st, blocked_put_submit) = send_json_with_principal(
+        &app,
+        Method::PUT,
+        &format!("/api/v1/docs/sales_invoice/{si_name}"),
+        acc_mgr.clone(),
+        Some(json!({ "docstatus": 1 })),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "Direct PUT docstatus transition must be blocked: {blocked_put_submit}"
     );
 
     // 5. Live KillSwitch in /api/v1/boot

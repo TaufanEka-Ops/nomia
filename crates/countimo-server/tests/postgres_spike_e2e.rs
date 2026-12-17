@@ -213,21 +213,63 @@ async fn roundtrip_crud_submittable_tree_single_coretax_and_reserved_keywords() 
         Decimal::from_str("1145833.79").unwrap()
     );
 
-    // Submit via PUT docstatus=1, then verify immutable field cannot change when docstatus==1
-    let (st, submitted_si) = send_json(
+    // Direct PUT docstatus transition is rejected; use dedicated POST .../submit on supported Submittables
+    let (st, rejected_put) = send_json(
         &app,
         Method::PUT,
         &format!("/api/v1/docs/sales_invoice/{si_name}"),
         Some(json!({ "docstatus": 1 })),
     )
     .await;
-    assert_eq!(st, StatusCode::OK, "submit si: {submitted_si}");
-    assert_eq!(submitted_si["docstatus"], 1);
+    assert_eq!(
+        st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "PUT docstatus transition must be blocked: {rejected_put}"
+    );
+
+    let (st, created_so) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/docs/sales_order",
+        Some(json!({
+            "company": format!("PT Uji-{tag}"),
+            "customer": format!("Pelanggan-{tag}"),
+            "transaction_date": "2026-12-01",
+            "delivery_date": "2026-12-05",
+            "currency": "IDR",
+            "conversion_rate": "1",
+            "selling_price_list": "Standar Jual",
+            "plc_conversion_rate": "1",
+            "grand_total": "1250000.50"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "create sales_order: {created_so}");
+    let so_name = created_so["name"].as_str().unwrap().to_owned();
+
+    let (st, submitted_so) = send_json(
+        &app,
+        Method::POST,
+        &format!("/api/v1/docs/sales_order/{so_name}/submit"),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "submit so: {submitted_so}");
+
+    let (st, got_so) = send_json(
+        &app,
+        Method::GET,
+        &format!("/api/v1/docs/sales_order/{so_name}"),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(got_so["docstatus"], 1);
 
     let (st, rejected_edit) = send_json(
         &app,
         Method::PUT,
-        &format!("/api/v1/docs/sales_invoice/{si_name}"),
+        &format!("/api/v1/docs/sales_order/{so_name}"),
         Some(json!({ "grand_total": "999999.00" })),
     )
     .await;

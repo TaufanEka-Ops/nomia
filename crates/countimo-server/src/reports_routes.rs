@@ -5,7 +5,7 @@ use axum::extract::{Path, State};
 use axum::routing::{get, post};
 use chrono::NaiveDate;
 use countimo_rbac::AuthorizedTx;
-use countimo_types::AuthPrincipal;
+use countimo_types::{AuthPrincipal, PermissionAction};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -14,6 +14,7 @@ use sqlx::Row;
 use crate::AppState;
 use crate::ServerError;
 use crate::auth_routes::ApiV1Principal;
+use crate::lifecycle::ensure_policy;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct RunReportRequest {
@@ -58,23 +59,36 @@ async fn catalog(
     Json(json!({ "items": items, "total": items.len() }))
 }
 
+fn ensure_report_company(principal: &AuthPrincipal, company: &str) -> Result<(), ServerError> {
+    if !principal.tier.is_admin_server()
+        && !principal
+            .allowed_companies
+            .iter()
+            .any(|allowed| allowed == company)
+    {
+        return Err(ServerError::Forbidden(format!(
+            "principal tidak berwenang pada company '{company}'"
+        )));
+    }
+    Ok(())
+}
+
+async fn ensure_financial_report_access(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    company: &str,
+) -> Result<(), ServerError> {
+    ensure_report_company(principal, company)?;
+    ensure_policy(state, principal, "gl_entry", PermissionAction::Report).await
+}
+
 async fn run(
     State(state): State<AppState>,
     Path(id): Path<String>,
     ApiV1Principal(principal): ApiV1Principal,
     Json(body): Json<RunReportRequest>,
 ) -> Result<Json<Value>, ServerError> {
-    if !principal.tier.is_admin_server()
-        && !principal
-            .allowed_companies
-            .iter()
-            .any(|company| company == &body.company)
-    {
-        return Err(ServerError::Forbidden(format!(
-            "principal tidak berwenang pada company '{}'",
-            body.company
-        )));
-    }
+    ensure_report_company(&principal, &body.company)?;
     match id.as_str() {
         "trial_balance" => Ok(Json(trial_balance(&state, &principal, &body).await?)),
         "general_ledger" => Ok(Json(general_ledger(&state, &principal, &body).await?)),
@@ -83,9 +97,7 @@ async fn run(
         "cash_flow" => Ok(Json(cash_flow(&state, &principal, &body).await?)),
         "accounts_aging" => Ok(Json(accounts_aging(&state, &principal, &body).await?)),
         "manufacturing_cost" => Ok(Json(manufacturing_cost(&state, &principal, &body).await?)),
-        "work_order_progress" => {
-            Ok(Json(work_order_progress(&state, &principal, &body).await?))
-        }
+        "work_order_progress" => Ok(Json(work_order_progress(&state, &principal, &body).await?)),
         other => Err(ServerError::Validation(format!(
             "laporan '{other}' belum tersedia pada server (catalog available=false)"
         ))),
@@ -97,6 +109,7 @@ pub async fn trial_balance(
     principal: &AuthPrincipal,
     body: &RunReportRequest,
 ) -> Result<Value, ServerError> {
+    ensure_financial_report_access(state, principal, &body.company).await?;
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let rows = sqlx::query(
         "SELECT account, COALESCE(SUM(debit),0) AS debit, COALESCE(SUM(credit),0) AS credit \
@@ -142,6 +155,7 @@ pub async fn general_ledger(
     principal: &AuthPrincipal,
     body: &RunReportRequest,
 ) -> Result<Value, ServerError> {
+    ensure_financial_report_access(state, principal, &body.company).await?;
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let rows = sqlx::query(
         "SELECT posting_date, account, voucher_type, voucher_no, debit, credit, remarks \
@@ -243,6 +257,7 @@ async fn root_totals(
     principal: &AuthPrincipal,
     body: &RunReportRequest,
 ) -> Result<Vec<(String, Decimal, Decimal)>, ServerError> {
+    ensure_financial_report_access(state, principal, &body.company).await?;
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let rows = sqlx::query(
         "SELECT a.root_type, COALESCE(SUM(g.debit),0) AS debit, \
@@ -276,6 +291,7 @@ pub async fn cash_flow(
     principal: &AuthPrincipal,
     body: &RunReportRequest,
 ) -> Result<Value, ServerError> {
+    ensure_financial_report_access(state, principal, &body.company).await?;
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let operating: Decimal = sqlx::query_scalar(
         "SELECT COALESCE(SUM(g.debit - g.credit), 0)          FROM doc_gl_entry g JOIN doc_account a ON a.name = g.account          WHERE g.company = $1 AND g.is_cancelled = FALSE            AND a.account_type IN ('Cash', 'Bank')            AND ($2::date IS NULL OR g.posting_date >= $2)            AND ($3::date IS NULL OR g.posting_date <= $3)",
@@ -301,6 +317,7 @@ pub async fn accounts_aging(
     principal: &AuthPrincipal,
     body: &RunReportRequest,
 ) -> Result<Value, ServerError> {
+    ensure_financial_report_access(state, principal, &body.company).await?;
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let rows = sqlx::query(
         "SELECT party_type, party, account,             COALESCE(SUM(CASE WHEN CURRENT_DATE - posting_date <= 30 THEN debit - credit ELSE 0 END),0) AS b0,             COALESCE(SUM(CASE WHEN CURRENT_DATE - posting_date BETWEEN 31 AND 60 THEN debit - credit ELSE 0 END),0) AS b31,             COALESCE(SUM(CASE WHEN CURRENT_DATE - posting_date BETWEEN 61 AND 90 THEN debit - credit ELSE 0 END),0) AS b61,             COALESCE(SUM(CASE WHEN CURRENT_DATE - posting_date BETWEEN 91 AND 120 THEN debit - credit ELSE 0 END),0) AS b91,             COALESCE(SUM(CASE WHEN CURRENT_DATE - posting_date > 120 THEN debit - credit ELSE 0 END),0) AS b120          FROM doc_gl_entry          WHERE company = $1 AND is_cancelled = FALSE AND party IS NOT NULL            AND ($2::date IS NULL OR posting_date >= $2)            AND ($3::date IS NULL OR posting_date <= $3)          GROUP BY party_type, party, account ORDER BY party_type, party, account",
@@ -340,6 +357,8 @@ pub async fn manufacturing_cost(
     principal: &AuthPrincipal,
     body: &RunReportRequest,
 ) -> Result<Value, ServerError> {
+    ensure_report_company(principal, &body.company)?;
+    ensure_policy(state, principal, "bom", PermissionAction::Report).await?;
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let rows = sqlx::query(
         "SELECT wo.name, wo.production_item, wo.qty, wo.produced_qty, \
@@ -359,6 +378,7 @@ pub async fn manufacturing_cost(
                 COALESCE(wo.corrective_operation_cost, 0) AS corrective_cost \
          FROM doc_work_order wo \
          WHERE wo.company = $1 \
+           AND wo.docstatus = 1 \
            AND ($2::date IS NULL OR COALESCE(wo.planned_start_date, wo.creation)::date >= $2) \
            AND ($3::date IS NULL OR COALESCE(wo.planned_start_date, wo.creation)::date <= $3) \
          ORDER BY wo.name",
@@ -420,10 +440,36 @@ pub async fn work_order_progress(
     principal: &AuthPrincipal,
     body: &RunReportRequest,
 ) -> Result<Value, ServerError> {
+    ensure_report_company(principal, &body.company)?;
+    ensure_policy(state, principal, "work_order", PermissionAction::Report).await?;
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let rows = sqlx::query(
         "SELECT wo.name, wo.production_item, wo.status, wo.qty, wo.produced_qty, \
-                COALESCE(SUM(jc.total_completed_qty), 0) AS passed_qty, \
+                CASE \
+                    WHEN EXISTS (SELECT 1 FROM doc_work_order_operation o WHERE o.parent = wo.name) THEN \
+                        COALESCE(( \
+                            SELECT MIN(op_completed) FROM ( \
+                                SELECT COALESCE(SUM(jc2.total_completed_qty), 0) AS op_completed \
+                                FROM doc_work_order_operation o \
+                                LEFT JOIN doc_job_card jc2 \
+                                       ON jc2.work_order = wo.name \
+                                      AND jc2.operation = o.operation \
+                                      AND jc2.docstatus = 1 \
+                                WHERE o.parent = wo.name \
+                                GROUP BY o.operation \
+                            ) per_op \
+                        ), 0) \
+                    ELSE \
+                        COALESCE(( \
+                            SELECT MIN(op_completed) FROM ( \
+                                SELECT SUM(jc2.total_completed_qty) AS op_completed \
+                                FROM doc_job_card jc2 \
+                                WHERE jc2.work_order = wo.name \
+                                  AND jc2.docstatus = 1 \
+                                GROUP BY jc2.operation \
+                            ) per_jc_op \
+                        ), 0) \
+                END AS passed_qty, \
                 COALESCE(SUM(jc.process_loss_qty), 0) AS rejected_qty, \
                 COALESCE(SUM(jc.total_time_in_mins), 0) AS total_time_in_mins, \
                 COALESCE(SUM(jc.total_time_in_mins / 60 \
@@ -433,9 +479,10 @@ pub async fn work_order_progress(
                                             FROM doc_workstation_cost c \
                                             WHERE c.parent = w.name), 0) END), 0) AS operation_cost \
          FROM doc_work_order wo \
-         LEFT JOIN doc_job_card jc ON jc.work_order = wo.name AND jc.docstatus < 2 \
+         LEFT JOIN doc_job_card jc ON jc.work_order = wo.name AND jc.docstatus = 1 \
          LEFT JOIN doc_workstation w ON w.name = jc.workstation \
          WHERE wo.company = $1 \
+           AND wo.docstatus = 1 \
            AND ($2::date IS NULL OR COALESCE(wo.planned_start_date, wo.creation)::date >= $2) \
            AND ($3::date IS NULL OR COALESCE(wo.planned_start_date, wo.creation)::date <= $3) \
          GROUP BY wo.name, wo.production_item, wo.status, wo.qty, wo.produced_qty \

@@ -138,7 +138,13 @@ fn routing_hour_rate_raises_hpp_by_exactly_rate_times_time() {
         .unwrap();
 
     let base = ManufacturingEngine
-        .compute_manufacture_costing(&explosion, &bom.operations, &workstations, Decimal::ZERO, None)
+        .compute_manufacture_costing(
+            &explosion,
+            &bom.operations,
+            &workstations,
+            Decimal::ZERO,
+            None,
+        )
         .unwrap();
     assert_eq!(base.operation_cost, Money::new(Decimal::ZERO));
 

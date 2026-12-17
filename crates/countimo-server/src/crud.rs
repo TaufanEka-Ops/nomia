@@ -1238,23 +1238,16 @@ async fn v1_update_doc_inner(
         ));
     }
 
-    let mut next_status = current_status;
+    let next_status = current_status;
     if let Some(ds_val) = payload.get("docstatus") {
         let req_i16 = value_as_i64(ds_val, "docstatus")? as i16;
         let requested =
             DocStatus::try_from(req_i16).map_err(|e| ServerError::Validation(e.to_string()))?;
         if requested != current_status {
-            if requested == DocStatus::Submitted {
-                authz::authorize_doctype_action(state, principal, spec, PermissionAction::Submit)
-                    .await?;
-            }
-            if requested == DocStatus::Cancelled {
-                authz::authorize_doctype_action(state, principal, spec, PermissionAction::Cancel)
-                    .await?;
-            }
-            next_status = current_status
-                .transition(requested)
-                .map_err(|e| ServerError::Validation(e.to_string()))?;
+            return Err(ServerError::Validation(format!(
+                "perubahan status dokumen (docstatus) melalui PUT tidak diizinkan; \
+                 gunakan POST /api/v1/docs/{slug}/{name}/submit atau /cancel"
+            )));
         }
     }
 

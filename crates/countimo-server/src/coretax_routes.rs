@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::routing::{get, post};
 use countimo_coretax::{CoreTaxBatch, CoreTaxEngine, CoreTaxSchemaVersion};
 use countimo_rbac::AuthorizedTx;
-use countimo_types::AuthPrincipal;
+use countimo_types::{AuthPrincipal, PermissionAction};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -14,6 +14,7 @@ use sqlx::Row;
 use crate::AppState;
 use crate::ServerError;
 use crate::auth_routes::ApiV1Principal;
+use crate::lifecycle::ensure_policy;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct NsfpImportRequest {
@@ -56,6 +57,13 @@ pub async fn import_nsfp(
     body: &NsfpImportRequest,
 ) -> Result<usize, ServerError> {
     ensure_company(principal, &body.company)?;
+    ensure_policy(
+        state,
+        principal,
+        "tax_invoice_number",
+        PermissionAction::Create,
+    )
+    .await?;
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let mut inserted = 0usize;
     for number in &body.numbers {
@@ -86,6 +94,13 @@ pub async fn allocate_nsfp(
     body: &NsfpAllocateRequest,
 ) -> Result<Vec<String>, ServerError> {
     ensure_company(principal, &body.company)?;
+    ensure_policy(
+        state,
+        principal,
+        "tax_invoice_number",
+        PermissionAction::Write,
+    )
+    .await?;
     let count = body.count.clamp(1, 100) as i64;
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let rows = sqlx::query(
@@ -123,6 +138,13 @@ pub async fn nsfp_status(
     company: &str,
 ) -> Result<Value, ServerError> {
     ensure_company(principal, company)?;
+    ensure_policy(
+        state,
+        principal,
+        "tax_invoice_number",
+        PermissionAction::Read,
+    )
+    .await?;
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let rows = sqlx::query(
         "SELECT status, COUNT(*) AS total FROM doc_tax_invoice_number \
@@ -212,13 +234,37 @@ pub fn export_batch_payload(batch: &CoreTaxBatch) -> Result<serde_json::Value, S
     }))
 }
 
-async fn validate_batch(Json(batch): Json<CoreTaxBatch>) -> Result<Json<Value>, ServerError> {
+async fn validate_batch(
+    State(state): State<AppState>,
+    ApiV1Principal(principal): ApiV1Principal,
+    Json(batch): Json<CoreTaxBatch>,
+) -> Result<Json<Value>, ServerError> {
+    ensure_company(&principal, &batch.company)?;
+    ensure_policy(
+        &state,
+        &principal,
+        "coretax_xml_exporter",
+        PermissionAction::Read,
+    )
+    .await?;
     validate_batch_payload(&batch)
         .map(Json)
         .map_err(ServerError::Validation)
 }
 
-async fn export_batch(Json(batch): Json<CoreTaxBatch>) -> Result<Json<Value>, ServerError> {
+async fn export_batch(
+    State(state): State<AppState>,
+    ApiV1Principal(principal): ApiV1Principal,
+    Json(batch): Json<CoreTaxBatch>,
+) -> Result<Json<Value>, ServerError> {
+    ensure_company(&principal, &batch.company)?;
+    ensure_policy(
+        &state,
+        &principal,
+        "coretax_xml_exporter",
+        PermissionAction::Export,
+    )
+    .await?;
     export_batch_payload(&batch)
         .map(Json)
         .map_err(ServerError::Validation)
@@ -237,6 +283,13 @@ pub async fn store_batch(
     request: &StoreBatchRequest,
 ) -> Result<Value, ServerError> {
     ensure_company(principal, &request.batch.company)?;
+    ensure_policy(
+        state,
+        principal,
+        "coretax_xml_exporter",
+        PermissionAction::Write,
+    )
+    .await?;
     let exported = export_batch_payload(&request.batch).map_err(ServerError::Validation)?;
     let xml = exported["xml"].as_str().unwrap_or_default().to_owned();
     let sha = exported["sha256"].as_str().unwrap_or_default().to_owned();
@@ -279,6 +332,13 @@ pub async fn load_stored_batch(
     name: &str,
 ) -> Result<Value, ServerError> {
     ensure_company(principal, company)?;
+    ensure_policy(
+        state,
+        principal,
+        "coretax_xml_exporter",
+        PermissionAction::Read,
+    )
+    .await?;
     let filename = format!("{name}.xml");
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let row = sqlx::query(

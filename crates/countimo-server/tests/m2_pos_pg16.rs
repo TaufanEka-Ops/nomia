@@ -234,7 +234,6 @@ async fn insert_pos_invoice(pool: &PgPool, fixture: PosFixture<'_>) {
     }
 }
 
-
 fn unique_suffix() -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -281,7 +280,10 @@ async fn pos_invoice_submit_posts_balanced_gl_stock_and_prints_receipts() {
             update_stock: true,
             items: vec![(2, Decimal::from(150))],
             // Tunai 200 + kartu 150 = 350 tender, kembalian 50.
-            payments: vec![("Tunai", &cash, Decimal::from(200)), ("Kartu", &card, Decimal::from(150))],
+            payments: vec![
+                ("Tunai", &cash, Decimal::from(200)),
+                ("Kartu", &card, Decimal::from(150)),
+            ],
             taxes: vec![],
         },
     )
@@ -396,9 +398,16 @@ async fn pos_invoice_submit_posts_balanced_gl_stock_and_prints_receipts() {
 
     // Struk 58 mm dan 80 mm dari dokumen yang sudah tersubmit.
     for (paper, expected_size) in [("58", "58mm 210mm"), ("80", "80mm 297mm")] {
-        match render_document_with_paper(&state, &principal, "pos_invoice", &name, "preview", Some(paper))
-            .await
-            .unwrap()
+        match render_document_with_paper(
+            &state,
+            &principal,
+            "pos_invoice",
+            &name,
+            "preview",
+            Some(paper),
+        )
+        .await
+        .unwrap()
         {
             RenderedPrint::Preview(html) => {
                 assert!(
@@ -409,9 +418,16 @@ async fn pos_invoice_submit_posts_balanced_gl_stock_and_prints_receipts() {
             }
             _ => panic!("harus menghasilkan HTML"),
         }
-        match render_document_with_paper(&state, &principal, "pos_invoice", &name, "pdf", Some(paper))
-            .await
-            .unwrap()
+        match render_document_with_paper(
+            &state,
+            &principal,
+            "pos_invoice",
+            &name,
+            "pdf",
+            Some(paper),
+        )
+        .await
+        .unwrap()
         {
             RenderedPrint::Pdf(bytes) => {
                 assert!(bytes.starts_with(b"%PDF"), "PDF {paper} mm harus valid");
@@ -462,13 +478,17 @@ async fn pos_invoice_underpayment_is_rejected_without_posting() {
         matches!(error, countimo_server::ServerError::Validation(_)),
         "unexpected error: {error}"
     );
-    assert!(error.to_string().contains("kurang"), "pesan harus jelas: {error}");
+    assert!(
+        error.to_string().contains("kurang"),
+        "pesan harus jelas: {error}"
+    );
 
-    let docstatus: i16 = sqlx::query_scalar("SELECT docstatus FROM doc_pos_invoice WHERE name = $1")
-        .bind(&name)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let docstatus: i16 =
+        sqlx::query_scalar("SELECT docstatus FROM doc_pos_invoice WHERE name = $1")
+            .bind(&name)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(docstatus, 0, "dokumen tetap draft");
     let sle_count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM doc_stock_ledger_entry WHERE company = $1 AND voucher_no = $2",
@@ -532,13 +552,14 @@ async fn pos_invoice_duplicate_submit_is_rejected() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    let gl_before: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM doc_gl_entry WHERE company = $1 AND voucher_no = $2")
-            .bind(&company)
-            .bind(&name)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let gl_before: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM doc_gl_entry WHERE company = $1 AND voucher_no = $2",
+    )
+    .bind(&company)
+    .bind(&name)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
 
     let duplicate = submit_pos_invoice(&state, &principal, &name).await;
     assert!(
@@ -557,13 +578,14 @@ async fn pos_invoice_duplicate_submit_is_rejected() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    let gl_after: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM doc_gl_entry WHERE company = $1 AND voucher_no = $2")
-            .bind(&company)
-            .bind(&name)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let gl_after: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM doc_gl_entry WHERE company = $1 AND voucher_no = $2",
+    )
+    .bind(&company)
+    .bind(&name)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(sle_after, sle_before, "tidak ada SLE ganda");
     assert_eq!(gl_after, gl_before, "tidak ada GL ganda");
 }
@@ -832,11 +854,12 @@ async fn pos_invoice_submit_rejects_company_outside_principal_scope() {
         matches!(error, countimo_server::ServerError::Forbidden(_)),
         "unexpected error: {error}"
     );
-    let docstatus: i16 = sqlx::query_scalar("SELECT docstatus FROM doc_pos_invoice WHERE name = $1")
-        .bind(&name)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let docstatus: i16 =
+        sqlx::query_scalar("SELECT docstatus FROM doc_pos_invoice WHERE name = $1")
+            .bind(&name)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(docstatus, 0);
 }
 
@@ -886,11 +909,12 @@ async fn mixed_mode_change_requires_explicit_change_account() {
         error.to_string().contains("kembalian"),
         "pesan harus menyebut akun kembalian: {error}"
     );
-    let docstatus: i16 = sqlx::query_scalar("SELECT docstatus FROM doc_pos_invoice WHERE name = $1")
-        .bind(&name)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let docstatus: i16 =
+        sqlx::query_scalar("SELECT docstatus FROM doc_pos_invoice WHERE name = $1")
+            .bind(&name)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(docstatus, 0, "dokumen tetap draft");
 }
 
@@ -1079,4 +1103,68 @@ async fn pos_invoice_update_stock_skips_non_stock_items() {
     .await
     .unwrap();
     assert_eq!(sle_count, 0);
+}
+
+#[tokio::test]
+async fn pos_invoice_honors_line_discount_and_syncs_net_and_tax_header_totals() {
+    let pool = setup_pool().await;
+    let suffix = unique_suffix();
+    let company = format!("PT POS DISC {suffix}");
+    seed_company_and_accounts(&pool, &company, &suffix).await;
+    let principal = test_principal(&company, &suffix);
+    let cash = format!("Kas {suffix}");
+    let tax_acc = format!("PPN Keluaran {suffix}");
+    let tax_row_name = format!("POS-TAX-DISC-{suffix}");
+
+    let name = format!("ACC-PSINV-DISC-{suffix}");
+    insert_pos_invoice(
+        &pool,
+        PosFixture {
+            name: &name,
+            company: &company,
+            item: &format!("POS-DISC-ITEM-{suffix}"),
+            warehouse: "GUDANG",
+            income_account: &format!("Pendapatan {suffix}"),
+            receivable: &format!("Piutang {suffix}"),
+            cash: &cash,
+            change_account: Some(&cash),
+            grand_total: Decimal::from(999_999),
+            update_stock: false,
+            // 2 units @ 55_000 = 110_000; apply 5_000 unit discount -> net 100_000 + 11% PPN = 111_000
+            items: vec![(2, Decimal::from(55_000))],
+            payments: vec![("Tunai", &cash, Decimal::from(111_000))],
+            taxes: vec![PosTaxFixture {
+                name: &tax_row_name,
+                account_head: Some(&tax_acc),
+                charge_type: "On Net Total",
+                rate: Decimal::from(11),
+                tax_amount: Decimal::ZERO,
+                row_id: None,
+            }],
+        },
+    )
+    .await;
+    sqlx::query("UPDATE doc_pos_invoice_item SET discount_amount = 5000 WHERE parent = $1")
+        .bind(&name)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let state = app_state(&pool);
+    let outcome = submit_pos_invoice(&state, &principal, &name).await.unwrap();
+    assert_eq!(outcome.grand_total, Decimal::from(111_000));
+
+    let (total, net_total, tax_total, grand_total): (Decimal, Decimal, Decimal, Decimal) =
+        sqlx::query_as(
+            "SELECT total, net_total, total_taxes_and_charges, grand_total \
+             FROM doc_pos_invoice WHERE name = $1",
+        )
+        .bind(&name)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(total, Decimal::from(100_000));
+    assert_eq!(net_total, Decimal::from(100_000));
+    assert_eq!(tax_total, Decimal::from(11_000));
+    assert_eq!(grand_total, Decimal::from(111_000));
 }

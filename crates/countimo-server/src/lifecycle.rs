@@ -273,23 +273,41 @@ pub async fn load_stored_document(
     slug: &str,
     name: &str,
 ) -> Result<StoredStockDoc, ServerError> {
+    load_stored_document_inner(conn, slug, name, false).await
+}
+
+async fn load_stored_document_for_update(
+    conn: &mut PgConnection,
+    slug: &str,
+    name: &str,
+) -> Result<StoredStockDoc, ServerError> {
+    load_stored_document_inner(conn, slug, name, true).await
+}
+
+async fn load_stored_document_inner(
+    conn: &mut PgConnection,
+    slug: &str,
+    name: &str,
+    for_update: bool,
+) -> Result<StoredStockDoc, ServerError> {
     let (parent_table, child_table) = stock_tables_for_slug(slug)?;
+    let lock = if for_update { " FOR UPDATE" } else { "" };
     let parent_sql = match slug {
         "stock_entry" => format!(
             "SELECT company, posting_date, to_warehouse AS set_warehouse, docstatus, purpose \
-             FROM \"{parent_table}\" WHERE name = $1"
+             FROM \"{parent_table}\" WHERE name = $1{lock}"
         ),
         "stock_reconciliation" => format!(
             "SELECT company, posting_date, set_warehouse, docstatus, purpose \
-             FROM \"{parent_table}\" WHERE name = $1"
+             FROM \"{parent_table}\" WHERE name = $1{lock}"
         ),
         "landed_cost_voucher" => format!(
             "SELECT company, posting_date, docstatus \
-             FROM \"{parent_table}\" WHERE name = $1"
+             FROM \"{parent_table}\" WHERE name = $1{lock}"
         ),
         _ => format!(
             "SELECT company, posting_date, set_warehouse, docstatus \
-             FROM \"{parent_table}\" WHERE name = $1"
+             FROM \"{parent_table}\" WHERE name = $1{lock}"
         ),
     };
     let parent = sqlx::query(&parent_sql)
@@ -410,37 +428,163 @@ pub async fn load_stored_document(
     })
 }
 
-async fn set_docstatus(
-    pool: &PgPool,
-    principal: &AuthPrincipal,
+pub(crate) fn is_stock_voucher_slug(slug: &str) -> bool {
+    matches!(
+        slug,
+        "delivery_note"
+            | "purchase_receipt"
+            | "stock_entry"
+            | "stock_reconciliation"
+            | "landed_cost_voucher"
+    )
+}
+
+pub(crate) fn is_non_posting_submittable_slug(slug: &str) -> bool {
+    matches!(
+        slug,
+        "quotation"
+            | "sales_order"
+            | "proforma_invoice"
+            | "installation_note"
+            | "request_for_quotation"
+            | "supplier_quotation"
+            | "purchase_order"
+            | "supplier_scorecard_period"
+            | "material_request"
+            | "pick_list"
+            | "packing_slip"
+            | "quality_inspection"
+            | "delivery_trip"
+            | "shipment"
+            | "bom"
+            | "production_plan"
+            | "blanket_order"
+            | "sales_forecast"
+            | "bank_transaction"
+            | "budget"
+            | "payment_request"
+            | "payment_order"
+            | "bank_guarantee"
+            | "dunning"
+            | "cost_center_allocation"
+    )
+}
+
+async fn update_stock_docstatus_in_tx(
+    conn: &mut PgConnection,
     slug: &str,
     name: &str,
     docstatus: i16,
+    modified_by: &str,
 ) -> Result<(), ServerError> {
     let (parent_table, _) = stock_tables_for_slug(slug)?;
-    let mut tx = AuthorizedTx::begin(pool, principal).await?;
     sqlx::query(&format!(
-        "UPDATE \"{parent_table}\" SET docstatus = $2, modified = NOW() WHERE name = $1"
+        "UPDATE \"{parent_table}\" SET docstatus = $2, modified = NOW(), modified_by = $3 WHERE name = $1"
     ))
     .bind(name)
     .bind(docstatus)
-    .execute(&mut **tx.tx_mut())
+    .bind(modified_by)
+    .execute(&mut *conn)
     .await?;
-    tx.commit().await?;
     Ok(())
 }
 
-/// Submits a stored document: load rows -> engine post -> `docstatus = 1`.
-pub async fn submit_stored_document(
+pub(crate) fn ensure_company_allowed(
+    principal: &AuthPrincipal,
+    company: &str,
+) -> Result<(), ServerError> {
+    if principal.tier.is_admin_server() && principal.allowed_companies.is_empty() {
+        return Ok(());
+    }
+    if !principal
+        .allowed_companies
+        .iter()
+        .any(|allowed| allowed == company)
+    {
+        return Err(ServerError::Forbidden(format!(
+            "principal tidak berwenang pada company '{company}'"
+        )));
+    }
+    Ok(())
+}
+
+async fn verify_doc_authz_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     state: &AppState,
     principal: &AuthPrincipal,
     slug: &str,
     name: &str,
+    action: PermissionAction,
+) -> Result<
+    (
+        countimo_metadata::DoctypeSpec,
+        serde_json::Map<String, Value>,
+    ),
+    ServerError,
+> {
+    let parsed =
+        DoctypeSlug::parse(slug).map_err(|err| ServerError::Validation(err.to_string()))?;
+    let spec = state
+        .registry
+        .get(parsed.as_str())
+        .ok_or_else(|| ServerError::NotFound(format!("DocType '{slug}' tidak ditemukan")))?
+        .clone();
+    if spec.kind != countimo_metadata::EntityKind::Submittable {
+        return Err(ServerError::Validation(format!(
+            "'{}' bukan dokumen Submittable",
+            spec.name
+        )));
+    }
+    let perm = authz::authorize_doctype_action(state, principal, &spec, action).await?;
+    let scopes = authz::load_user_permission_scopes(state, principal).await?;
+    let table = format!("doc_{}", spec.slug);
+    let cols = crate::crud::select_column_list(&spec);
+    let row = sqlx::query(&format!(
+        "SELECT {cols} FROM \"{table}\" WHERE \"name\" = $1 FOR UPDATE"
+    ))
+    .bind(name)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(|| ServerError::NotFound(format!("{} '{name}' tidak ditemukan", spec.label_id)))?;
+
+    if spec.fields.iter().any(|f| f.fieldname == "company") {
+        let company: Option<String> = row.try_get("company")?;
+        if let Some(c) = company.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+            ensure_company_allowed(principal, c)?;
+        }
+    }
+
+    authz::verify_row_rls_access(
+        tx,
+        principal,
+        &spec,
+        name,
+        perm.if_owner_only,
+        &scopes,
+        "hanya pemilik atau pengguna dalam cakupan User Permission yang dapat mengubah status dokumen ini",
+    )
+    .await?;
+
+    let existing_doc = crate::crud::row_to_json(&row, &spec)?;
+    authz::enforce_authorization_rules(
+        state,
+        principal,
+        &spec,
+        &serde_json::Map::new(),
+        Some(&existing_doc),
+    )
+    .await?;
+    Ok((spec, existing_doc))
+}
+
+pub(crate) async fn submit_stock_doc_in_tx(
+    conn: &mut PgConnection,
+    principal: &AuthPrincipal,
+    slug: &str,
+    name: &str,
 ) -> Result<SubmitOutcome, ServerError> {
-    ensure_policy(state, principal, slug, PermissionAction::Submit).await?;
-    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
-    let doc = load_stored_document(tx.tx_mut(), slug, name).await?;
-    tx.commit().await?;
+    let doc = load_stored_document_for_update(&mut *conn, slug, name).await?;
+    ensure_company_allowed(principal, &doc.payload.company)?;
     if doc.docstatus != 0 {
         return Err(ServerError::Conflict(format!(
             "dokumen '{name}' berstatus {} (harus draft)",
@@ -448,37 +592,205 @@ pub async fn submit_stored_document(
         )));
     }
     let voucher = map_stock_payload(slug, name, &doc.payload)?;
-    let engine = DocumentLifecycleEngine::new(state.pool.clone());
-    let outcome = engine
-        .submit_stock(principal, &doc.payload.company, &voucher)
-        .await?;
-    set_docstatus(&state.pool, principal, slug, name, 1).await?;
+    let outcome = post_stock_in_tx(&mut *conn, &doc.payload.company, &voucher).await?;
+    update_stock_docstatus_in_tx(&mut *conn, slug, name, 1, &principal.user_id).await?;
     Ok(outcome)
 }
 
-/// Cancels a submitted document: engine dual-mark -> `docstatus = 2`.
-pub async fn cancel_stored_document(
-    state: &AppState,
+pub(crate) async fn cancel_stock_doc_in_tx(
+    conn: &mut PgConnection,
     principal: &AuthPrincipal,
     slug: &str,
     name: &str,
 ) -> Result<CancelOutcome, ServerError> {
-    ensure_policy(state, principal, slug, PermissionAction::Cancel).await?;
-    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
-    let doc = load_stored_document(tx.tx_mut(), slug, name).await?;
-    tx.commit().await?;
+    let doc = load_stored_document_for_update(&mut *conn, slug, name).await?;
+    ensure_company_allowed(principal, &doc.payload.company)?;
     if doc.docstatus != 1 {
         return Err(ServerError::Conflict(format!(
             "dokumen '{name}' berstatus {} (harus submitted)",
             doc.docstatus
         )));
     }
-    let engine = DocumentLifecycleEngine::new(state.pool.clone());
-    let outcome = engine
-        .cancel_stock(principal, &doc.payload.company, slug, name)
-        .await?;
-    set_docstatus(&state.pool, principal, slug, name, 2).await?;
+    let outcome = cancel_stock_in_tx(&mut *conn, &doc.payload.company, slug, name).await?;
+    update_stock_docstatus_in_tx(&mut *conn, slug, name, 2, &principal.user_id).await?;
     Ok(outcome)
+}
+
+/// Submits a stored stock document atomically: row lock -> engine post -> `docstatus = 1`.
+pub async fn submit_stored_document(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    slug: &str,
+    name: &str,
+) -> Result<SubmitOutcome, ServerError> {
+    let _ = stock_tables_for_slug(slug)?;
+    ensure_policy(state, principal, slug, PermissionAction::Submit).await?;
+    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    let _ = verify_doc_authz_in_tx(
+        tx.tx_mut(),
+        state,
+        principal,
+        slug,
+        name,
+        PermissionAction::Submit,
+    )
+    .await?;
+    let outcome = submit_stock_doc_in_tx(tx.tx_mut(), principal, slug, name).await?;
+    tx.commit().await?;
+    Ok(outcome)
+}
+
+/// Cancels a submitted stock document atomically: row lock -> engine dual-mark -> `docstatus = 2`.
+pub async fn cancel_stored_document(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    slug: &str,
+    name: &str,
+) -> Result<CancelOutcome, ServerError> {
+    let _ = stock_tables_for_slug(slug)?;
+    ensure_policy(state, principal, slug, PermissionAction::Cancel).await?;
+    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    let _ = verify_doc_authz_in_tx(
+        tx.tx_mut(),
+        state,
+        principal,
+        slug,
+        name,
+        PermissionAction::Cancel,
+    )
+    .await?;
+    let outcome = cancel_stock_doc_in_tx(tx.tx_mut(), principal, slug, name).await?;
+    tx.commit().await?;
+    Ok(outcome)
+}
+
+/// Dispatches generic `POST /api/v1/docs/{slug}/{name}/submit` across stock vouchers,
+/// POS invoices, validated non-posting Submittables, and rejects unwired posting vouchers.
+pub async fn submit_generic_document(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    slug: &str,
+    name: &str,
+) -> Result<SubmitOutcome, ServerError> {
+    if is_stock_voucher_slug(slug) {
+        return submit_stored_document(state, principal, slug, name).await;
+    }
+    if slug == "pos_invoice" {
+        let pos = crate::pos_routes::submit_pos_invoice(state, principal, name).await?;
+        return Ok(SubmitOutcome {
+            voucher_type: "POS Invoice".to_owned(),
+            voucher_no: pos.voucher_no,
+            stock_ledger_entries: pos.stock_ledger_entries,
+            gl_entries: pos.gl_entries,
+            repost_queued: pos.repost_queued,
+        });
+    }
+    if !is_non_posting_submittable_slug(slug) {
+        let parsed =
+            DoctypeSlug::parse(slug).map_err(|err| ServerError::Validation(err.to_string()))?;
+        let spec = state
+            .registry
+            .get(parsed.as_str())
+            .ok_or_else(|| ServerError::NotFound(format!("DocType '{slug}' tidak ditemukan")))?;
+        authz::authorize_doctype_action(state, principal, spec, PermissionAction::Submit).await?;
+        return Err(ServerError::Validation(format!(
+            "submit untuk voucher posting '{slug}' belum atau tidak didukung melalui lifecycle generik"
+        )));
+    }
+    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    let (spec, existing_doc) = verify_doc_authz_in_tx(
+        tx.tx_mut(),
+        state,
+        principal,
+        slug,
+        name,
+        PermissionAction::Submit,
+    )
+    .await?;
+    let ds = existing_doc
+        .get("docstatus")
+        .and_then(Value::as_i64)
+        .unwrap_or(0) as i16;
+    if ds != 0 {
+        return Err(ServerError::Conflict(format!(
+            "dokumen '{name}' berstatus {ds} (harus draft)"
+        )));
+    }
+    let table = format!("doc_{}", spec.slug);
+    sqlx::query(&format!(
+        "UPDATE \"{table}\" SET \"docstatus\" = 1, \"modified\" = NOW(), \"modified_by\" = $2 WHERE \"name\" = $1"
+    ))
+    .bind(name)
+    .bind(&principal.user_id)
+    .execute(&mut **tx.tx_mut())
+    .await?;
+    tx.commit().await?;
+    Ok(SubmitOutcome {
+        voucher_type: spec.name,
+        voucher_no: name.to_owned(),
+        stock_ledger_entries: 0,
+        gl_entries: 0,
+        repost_queued: 0,
+    })
+}
+
+/// Dispatches generic `POST /api/v1/docs/{slug}/{name}/cancel` across stock vouchers,
+/// validated non-posting Submittables, and rejects unwired posting vouchers.
+pub async fn cancel_generic_document(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    slug: &str,
+    name: &str,
+) -> Result<CancelOutcome, ServerError> {
+    if is_stock_voucher_slug(slug) {
+        return cancel_stored_document(state, principal, slug, name).await;
+    }
+    if !is_non_posting_submittable_slug(slug) {
+        let parsed =
+            DoctypeSlug::parse(slug).map_err(|err| ServerError::Validation(err.to_string()))?;
+        let spec = state
+            .registry
+            .get(parsed.as_str())
+            .ok_or_else(|| ServerError::NotFound(format!("DocType '{slug}' tidak ditemukan")))?;
+        authz::authorize_doctype_action(state, principal, spec, PermissionAction::Cancel).await?;
+        return Err(ServerError::Validation(format!(
+            "cancel untuk voucher posting '{slug}' belum atau tidak didukung melalui lifecycle generik"
+        )));
+    }
+    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    let (spec, existing_doc) = verify_doc_authz_in_tx(
+        tx.tx_mut(),
+        state,
+        principal,
+        slug,
+        name,
+        PermissionAction::Cancel,
+    )
+    .await?;
+    let ds = existing_doc
+        .get("docstatus")
+        .and_then(Value::as_i64)
+        .unwrap_or(0) as i16;
+    if ds != 1 {
+        return Err(ServerError::Conflict(format!(
+            "dokumen '{name}' berstatus {ds} (harus submitted)"
+        )));
+    }
+    let table = format!("doc_{}", spec.slug);
+    sqlx::query(&format!(
+        "UPDATE \"{table}\" SET \"docstatus\" = 2, \"modified\" = NOW(), \"modified_by\" = $2 WHERE \"name\" = $1"
+    ))
+    .bind(name)
+    .bind(&principal.user_id)
+    .execute(&mut **tx.tx_mut())
+    .await?;
+    tx.commit().await?;
+    Ok(CancelOutcome {
+        voucher_type: spec.name,
+        voucher_no: name.to_owned(),
+        cancelled_sle: 0,
+        reversed_gl: 0,
+    })
 }
 
 /// Creates a new draft copy of a cancelled stock document (`docstatus = 0`, `amended_from`).
@@ -492,7 +804,7 @@ pub async fn amend_stored_document(
     let (parent_table, child_table) = stock_tables_for_slug(slug)?;
     let new_name = format!("{name}-AMD-{}", chrono::Utc::now().timestamp_millis());
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
-    let doc = load_stored_document(tx.tx_mut(), slug, name).await?;
+    let doc = load_stored_document_for_update(tx.tx_mut(), slug, name).await?;
     if doc.docstatus != 2 {
         return Err(ServerError::Conflict(format!(
             "dokumen '{name}' berstatus {} (amend hanya untuk cancelled)",
@@ -633,68 +945,11 @@ impl DocumentLifecycleEngine {
         company: &str,
         voucher: &StockVoucherInput,
     ) -> Result<SubmitOutcome, ServerError> {
-        if !principal
-            .allowed_companies
-            .iter()
-            .any(|allowed| allowed == company)
-        {
-            return Err(ServerError::Forbidden(format!(
-                "principal tidak berwenang pada company '{company}'"
-            )));
-        }
-        let locks = StockEngine.lock_keys_for(std::slice::from_ref(voucher), company);
-        if locks.is_empty() {
-            return Err(ServerError::Validation(
-                "voucher tidak menyentuh gudang mana pun".to_owned(),
-            ));
-        }
-
+        ensure_company_allowed(principal, company)?;
         let mut tx = AuthorizedTx::begin(&self.pool, principal).await?;
-        let ctx = load_stock_context(tx.tx_mut(), company).await?;
-        acquire_locks(tx.tx_mut(), &locks).await?;
-        ensure_serials_available(tx.tx_mut(), company, voucher).await?;
-        let initial = load_bins(tx.tx_mut(), company, &locks).await?;
-        let plan = StockEngine
-            .plan_submit(voucher, &ctx, &initial)
-            .map_err(|err| ServerError::Validation(err.to_string()))?;
-        let backdated = is_backdated(tx.tx_mut(), company, &locks, voucher.posting_date()).await?;
-
-        for entry in &plan.stock_ledger_entries {
-            insert_sle(tx.tx_mut(), entry).await?;
-        }
-        apply_bins(tx.tx_mut(), company, &locks, &plan.resulting_state).await?;
-
-        let gl_entries = plan
-            .ledger_posting_plan
-            .as_ref()
-            .map(|gl| gl.gl_entries.len())
-            .unwrap_or(0);
-        if let Some(gl) = &plan.ledger_posting_plan {
-            for (index, entry) in gl.gl_entries.iter().enumerate() {
-                insert_gl_entry(
-                    tx.tx_mut(),
-                    &format!("{}-{}", voucher.voucher_no(), voucher.voucher_type()),
-                    index,
-                    entry,
-                )
-                .await?;
-            }
-        }
-
-        let repost_queued = if backdated {
-            enqueue_repost(tx.tx_mut(), voucher, &locks).await?
-        } else {
-            0
-        };
-
+        let outcome = post_stock_in_tx(tx.tx_mut(), company, voucher).await?;
         tx.commit().await?;
-        Ok(SubmitOutcome {
-            voucher_type: voucher.voucher_type().to_owned(),
-            voucher_no: voucher.voucher_no().to_owned(),
-            stock_ledger_entries: plan.stock_ledger_entries.len(),
-            gl_entries,
-            repost_queued,
-        })
+        Ok(outcome)
     }
 
     /// Cancels a posted stock voucher: dual-mark SLE + symmetric GL reversal, then replays the
@@ -706,97 +961,157 @@ impl DocumentLifecycleEngine {
         slug: &str,
         voucher_no: &str,
     ) -> Result<CancelOutcome, ServerError> {
-        if !principal
-            .allowed_companies
-            .iter()
-            .any(|allowed| allowed == company)
-        {
-            return Err(ServerError::Forbidden(format!(
-                "principal tidak berwenang pada company '{company}'"
-            )));
-        }
-        let voucher_type = voucher_type_for_slug(slug)?;
-
+        ensure_company_allowed(principal, company)?;
         let mut tx = AuthorizedTx::begin(&self.pool, principal).await?;
-        let sles = load_sles_for_voucher(tx.tx_mut(), company, voucher_no).await?;
-        if sles.is_empty() {
-            return Err(ServerError::NotFound(format!(
-                "voucher stok '{voucher_no}' tidak ditemukan"
-            )));
-        }
-        let keys: BTreeSet<(String, String)> = sles
-            .iter()
-            .map(|sle| (sle.item_code.clone(), sle.warehouse.clone()))
-            .collect();
-        for (item, warehouse) in &keys {
-            let lock = format!("{company}|{item}|{warehouse}");
-            sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)")
-                .bind(lock)
-                .execute(&mut **tx.tx_mut())
-                .await?;
-            sqlx::query(
-                "SELECT 1 FROM doc_bin WHERE company = $1 AND item_code = $2 AND warehouse = $3 \
-                 FOR UPDATE",
+        let outcome = cancel_stock_in_tx(tx.tx_mut(), company, slug, voucher_no).await?;
+        tx.commit().await?;
+        Ok(outcome)
+    }
+}
+
+/// Posts SLE/Bin/GL rows inside an already-open transaction without committing.
+pub(crate) async fn post_stock_in_tx(
+    conn: &mut PgConnection,
+    company: &str,
+    voucher: &StockVoucherInput,
+) -> Result<SubmitOutcome, ServerError> {
+    let locks = StockEngine.lock_keys_for(std::slice::from_ref(voucher), company);
+    if locks.is_empty() {
+        return Err(ServerError::Validation(
+            "voucher tidak menyentuh gudang mana pun".to_owned(),
+        ));
+    }
+    let ctx = load_stock_context(&mut *conn, company).await?;
+    acquire_locks(&mut *conn, &locks).await?;
+    ensure_serials_available(&mut *conn, company, voucher).await?;
+    let initial = load_bins(&mut *conn, company, &locks).await?;
+    let plan = StockEngine
+        .plan_submit(voucher, &ctx, &initial)
+        .map_err(|err| ServerError::Validation(err.to_string()))?;
+    let backdated = is_backdated(&mut *conn, company, &locks, voucher.posting_date()).await?;
+
+    for entry in &plan.stock_ledger_entries {
+        insert_sle(&mut *conn, entry).await?;
+    }
+    apply_bins(&mut *conn, company, &locks, &plan.resulting_state).await?;
+
+    let gl_entries = plan
+        .ledger_posting_plan
+        .as_ref()
+        .map(|gl| gl.gl_entries.len())
+        .unwrap_or(0);
+    if let Some(gl) = &plan.ledger_posting_plan {
+        for (index, entry) in gl.gl_entries.iter().enumerate() {
+            insert_gl_entry(
+                &mut *conn,
+                &format!("{}-{}", voucher.voucher_no(), voucher.voucher_type()),
+                index,
+                entry,
             )
-            .bind(company)
-            .bind(item)
-            .bind(warehouse)
-            .execute(&mut **tx.tx_mut())
             .await?;
         }
-
-        let existing_gl = load_existing_gl(&mut *tx.tx_mut(), company, voucher_no).await?;
-        let ctx = load_stock_context(tx.tx_mut(), company).await?;
-        let plan = StockEngine
-            .plan_cancel(&sles, &existing_gl, &ctx)
-            .map_err(|err| ServerError::Validation(err.to_string()))?;
-
-        sqlx::query(
-            "UPDATE doc_stock_ledger_entry SET is_cancelled = TRUE, modified = NOW() \
-             WHERE name = ANY($1)",
-        )
-        .bind(&plan.cancelled_sle_names)
-        .execute(&mut **tx.tx_mut())
-        .await?;
-
-        let mut reversed_gl = 0usize;
-        if let Some(ledger) = &plan.ledger_cancel_plan {
-            if !ledger.mark_cancelled_gl_ids.is_empty() {
-                sqlx::query(
-                    "UPDATE doc_gl_entry SET is_cancelled = TRUE, modified = NOW() \
-                     WHERE name = ANY($1)",
-                )
-                .bind(&ledger.mark_cancelled_gl_ids)
-                .execute(&mut **tx.tx_mut())
-                .await?;
-            }
-            for (index, entry) in ledger.reverse_gl_entries.iter().enumerate() {
-                insert_gl_entry(tx.tx_mut(), &format!("CANCEL-{voucher_no}"), index, entry).await?;
-                reversed_gl += 1;
-            }
-        }
-
-        for (item, warehouse) in &keys {
-            let events = load_events(tx.tx_mut(), company, item, warehouse).await?;
-            let replay = StockEngine
-                .recompute_valuation_chain(&events, &empty_state(), &ctx)
-                .map_err(|err| ServerError::Validation(err.to_string()))?;
-            let bin = replay
-                .final_state
-                .get(&(item.clone(), warehouse.clone()))
-                .cloned()
-                .unwrap_or_else(|| StockBin::new(item, warehouse));
-            apply_single_bin(tx.tx_mut(), company, item, warehouse, &bin).await?;
-        }
-
-        tx.commit().await?;
-        Ok(CancelOutcome {
-            voucher_type: voucher_type.to_owned(),
-            voucher_no: voucher_no.to_owned(),
-            cancelled_sle: plan.cancelled_sle_names.len(),
-            reversed_gl,
-        })
     }
+
+    let repost_queued = if backdated {
+        enqueue_repost(&mut *conn, voucher, &locks).await?
+    } else {
+        0
+    };
+
+    Ok(SubmitOutcome {
+        voucher_type: voucher.voucher_type().to_owned(),
+        voucher_no: voucher.voucher_no().to_owned(),
+        stock_ledger_entries: plan.stock_ledger_entries.len(),
+        gl_entries,
+        repost_queued,
+    })
+}
+
+/// Cancels a posted stock voucher inside an already-open transaction without committing.
+pub(crate) async fn cancel_stock_in_tx(
+    conn: &mut PgConnection,
+    company: &str,
+    slug: &str,
+    voucher_no: &str,
+) -> Result<CancelOutcome, ServerError> {
+    let voucher_type = voucher_type_for_slug(slug)?;
+    let sles = load_sles_for_voucher(&mut *conn, company, voucher_no).await?;
+    if sles.is_empty() {
+        return Err(ServerError::NotFound(format!(
+            "voucher stok '{voucher_no}' tidak ditemukan"
+        )));
+    }
+    let keys: BTreeSet<(String, String)> = sles
+        .iter()
+        .map(|sle| (sle.item_code.clone(), sle.warehouse.clone()))
+        .collect();
+    for (item, warehouse) in &keys {
+        let lock = format!("{company}|{item}|{warehouse}");
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)")
+            .bind(lock)
+            .execute(&mut *conn)
+            .await?;
+        sqlx::query(
+            "SELECT 1 FROM doc_bin WHERE company = $1 AND item_code = $2 AND warehouse = $3 \
+             FOR UPDATE",
+        )
+        .bind(company)
+        .bind(item)
+        .bind(warehouse)
+        .execute(&mut *conn)
+        .await?;
+    }
+
+    let existing_gl = load_existing_gl(&mut *conn, company, voucher_no).await?;
+    let ctx = load_stock_context(&mut *conn, company).await?;
+    let plan = StockEngine
+        .plan_cancel(&sles, &existing_gl, &ctx)
+        .map_err(|err| ServerError::Validation(err.to_string()))?;
+
+    sqlx::query(
+        "UPDATE doc_stock_ledger_entry SET is_cancelled = TRUE, modified = NOW() \
+         WHERE name = ANY($1)",
+    )
+    .bind(&plan.cancelled_sle_names)
+    .execute(&mut *conn)
+    .await?;
+
+    let mut reversed_gl = 0usize;
+    if let Some(ledger) = &plan.ledger_cancel_plan {
+        if !ledger.mark_cancelled_gl_ids.is_empty() {
+            sqlx::query(
+                "UPDATE doc_gl_entry SET is_cancelled = TRUE, modified = NOW() \
+                 WHERE name = ANY($1)",
+            )
+            .bind(&ledger.mark_cancelled_gl_ids)
+            .execute(&mut *conn)
+            .await?;
+        }
+        for (index, entry) in ledger.reverse_gl_entries.iter().enumerate() {
+            insert_gl_entry(&mut *conn, &format!("CANCEL-{voucher_no}"), index, entry).await?;
+            reversed_gl += 1;
+        }
+    }
+
+    for (item, warehouse) in &keys {
+        let events = load_events(&mut *conn, company, item, warehouse).await?;
+        let replay = StockEngine
+            .recompute_valuation_chain(&events, &empty_state(), &ctx)
+            .map_err(|err| ServerError::Validation(err.to_string()))?;
+        let bin = replay
+            .final_state
+            .get(&(item.clone(), warehouse.clone()))
+            .cloned()
+            .unwrap_or_else(|| StockBin::new(item, warehouse));
+        apply_single_bin(&mut *conn, company, item, warehouse, &bin).await?;
+    }
+
+    Ok(CancelOutcome {
+        voucher_type: voucher_type.to_owned(),
+        voucher_no: voucher_no.to_owned(),
+        cancelled_sle: plan.cancelled_sle_names.len(),
+        reversed_gl,
+    })
 }
 
 pub(crate) async fn acquire_locks(
@@ -947,96 +1262,102 @@ pub(crate) async fn ensure_serials_available(
     company: &str,
     voucher: &StockVoucherInput,
 ) -> Result<(), ServerError> {
-    let (incoming, outgoing): (&[StockMovementLine], &[StockMovementLine]) = match voucher {
-        StockVoucherInput::PurchaseReceipt(voucher) => (&voucher.lines, &[]),
-        StockVoucherInput::DeliveryNote(voucher) => (&[], &voucher.lines),
-        StockVoucherInput::StockEntry(voucher) => match voucher.purpose {
-            StockEntryPurpose::MaterialReceipt => (&voucher.lines, &[]),
-            StockEntryPurpose::MaterialIssue => (&[], &voucher.lines),
-            _ => (&[], &[]),
-        },
-        StockVoucherInput::StockReconciliation(_) | StockVoucherInput::LandedCostVoucher(_) => {
-            (&[], &[])
-        }
+    let all_lines: &[StockMovementLine] = match voucher {
+        StockVoucherInput::PurchaseReceipt(voucher) => &voucher.lines,
+        StockVoucherInput::DeliveryNote(voucher) => &voucher.lines,
+        StockVoucherInput::StockEntry(voucher) => &voucher.lines,
+        StockVoucherInput::StockReconciliation(_) | StockVoucherInput::LandedCostVoucher(_) => &[],
     };
-    let mut seen_serials = BTreeSet::new();
-    for line in incoming {
-        let Some(raw) = line.serial_no.as_deref() else {
-            continue;
-        };
-        let warehouse = line
-            .target_warehouse
-            .as_deref()
-            .filter(|warehouse| !warehouse.is_empty());
-        for serial in raw
-            .split([',', '\n', '\r'])
-            .map(str::trim)
-            .filter(|serial| !serial.is_empty())
-        {
-            if !seen_serials.insert(serial.to_owned()) {
-                return Err(ServerError::Validation(format!(
-                    "serial '{serial}' duplikat pada voucher yang sama"
-                )));
-            }
-            let Some(warehouse) = warehouse else {
-                // The engine rejects the missing destination warehouse separately.
-                continue;
-            };
-            // Uniqueness is company/item/serial-wide: a serial held in any
-            // warehouse cannot be received again. (Outgoing availability stays
-            // per-warehouse below.)
-            let held: Decimal = sqlx::query_scalar(
-                "SELECT COALESCE(SUM(actual_qty), 0) FROM doc_stock_ledger_entry \
-                 WHERE company = $1 AND item_code = $2 AND serial_no = $3 \
-                   AND is_cancelled = FALSE",
-            )
-            .bind(company)
-            .bind(&line.item_code)
-            .bind(serial)
-            .fetch_one(&mut *conn)
-            .await?;
-            if !held.is_zero() {
-                return Err(ServerError::Validation(format!(
-                    "serial '{serial}' masih memiliki stok aktif di perusahaan ini (termasuk gudang {warehouse})"
-                )));
+
+    let mut serial_locks: BTreeSet<(String, String)> = BTreeSet::new();
+    for line in all_lines {
+        if let Some(raw) = line.serial_no.as_deref() {
+            for serial in raw
+                .split([',', '\n', '\r'])
+                .map(str::trim)
+                .filter(|serial| !serial.is_empty())
+            {
+                serial_locks.insert((line.item_code.clone(), serial.to_owned()));
             }
         }
     }
+    for (item_code, serial) in &serial_locks {
+        let lock = format!("serial|{company}|{item_code}|{serial}");
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)")
+            .bind(lock)
+            .execute(&mut *conn)
+            .await?;
+    }
 
+    let mut seen_incoming_serials: BTreeSet<(String, String)> = BTreeSet::new();
     let mut batch_requests: BTreeMap<(String, String, String), Decimal> = BTreeMap::new();
     let mut serial_requests: BTreeMap<(String, String, String), Decimal> = BTreeMap::new();
-    for line in outgoing {
-        let Some(warehouse) = line
+
+    for line in all_lines {
+        let src = line
             .source_warehouse
             .as_deref()
-            .filter(|warehouse| !warehouse.is_empty())
-        else {
-            continue;
-        };
-        if let Some(batch_no) = line.batch_no.as_deref().filter(|batch| !batch.is_empty()) {
-            *batch_requests
-                .entry((
-                    line.item_code.clone(),
-                    warehouse.to_owned(),
-                    batch_no.to_owned(),
-                ))
-                .or_insert(Decimal::ZERO) += line.qty.as_decimal();
-        }
-        let Some(raw) = line.serial_no.as_deref() else {
-            continue;
-        };
-        for serial in raw
-            .split([',', '\n', '\r'])
-            .map(str::trim)
-            .filter(|serial| !serial.is_empty())
-        {
-            *serial_requests
-                .entry((
-                    line.item_code.clone(),
-                    warehouse.to_owned(),
-                    serial.to_owned(),
-                ))
-                .or_insert(Decimal::ZERO) += Decimal::ONE;
+            .filter(|warehouse| !warehouse.is_empty());
+        let dst = line
+            .target_warehouse
+            .as_deref()
+            .filter(|warehouse| !warehouse.is_empty());
+
+        if let Some(warehouse) = src {
+            if let Some(batch_no) = line.batch_no.as_deref().filter(|batch| !batch.is_empty()) {
+                *batch_requests
+                    .entry((
+                        line.item_code.clone(),
+                        warehouse.to_owned(),
+                        batch_no.to_owned(),
+                    ))
+                    .or_insert(Decimal::ZERO) += line.qty.as_decimal();
+            }
+            if let Some(raw) = line.serial_no.as_deref() {
+                for serial in raw
+                    .split([',', '\n', '\r'])
+                    .map(str::trim)
+                    .filter(|serial| !serial.is_empty())
+                {
+                    *serial_requests
+                        .entry((
+                            line.item_code.clone(),
+                            warehouse.to_owned(),
+                            serial.to_owned(),
+                        ))
+                        .or_insert(Decimal::ZERO) += Decimal::ONE;
+                }
+            }
+        } else if let Some(raw) = line.serial_no.as_deref() {
+            for serial in raw
+                .split([',', '\n', '\r'])
+                .map(str::trim)
+                .filter(|serial| !serial.is_empty())
+            {
+                if !seen_incoming_serials.insert((line.item_code.clone(), serial.to_owned())) {
+                    return Err(ServerError::Validation(format!(
+                        "serial '{serial}' duplikat pada voucher yang sama"
+                    )));
+                }
+                let Some(warehouse) = dst else {
+                    continue;
+                };
+                let held: Decimal = sqlx::query_scalar(
+                    "SELECT COALESCE(SUM(actual_qty), 0) FROM doc_stock_ledger_entry \
+                     WHERE company = $1 AND item_code = $2 AND serial_no = $3 \
+                       AND is_cancelled = FALSE",
+                )
+                .bind(company)
+                .bind(&line.item_code)
+                .bind(serial)
+                .fetch_one(&mut *conn)
+                .await?;
+                if !held.is_zero() {
+                    return Err(ServerError::Validation(format!(
+                        "serial '{serial}' masih memiliki stok aktif di perusahaan ini (termasuk gudang {warehouse})"
+                    )));
+                }
+            }
         }
     }
     for ((item_code, warehouse, batch_no), requested) in batch_requests {
@@ -1368,6 +1689,10 @@ pub fn router() -> axum::Router<AppState> {
         .route("/api/v1/docs/{slug}/{name}/submit", post(submit_document))
         .route("/api/v1/docs/{slug}/{name}/cancel", post(cancel_document))
         .route("/api/v1/docs/{slug}/{name}/amend", post(amend_document))
+        .route(
+            "/api/v1/bank-transactions/{name}/reconcile",
+            post(reconcile_bank_transaction_handler),
+        )
 }
 
 pub(crate) async fn ensure_policy(
@@ -1392,7 +1717,7 @@ async fn submit_document(
     Path((slug, name)): Path<(String, String)>,
     ApiV1Principal(principal): ApiV1Principal,
 ) -> Result<Json<Value>, ServerError> {
-    let outcome = submit_stored_document(&state, &principal, &slug, &name).await?;
+    let outcome = submit_generic_document(&state, &principal, &slug, &name).await?;
     Ok(Json(json!(outcome)))
 }
 
@@ -1402,7 +1727,7 @@ async fn cancel_document(
     Path((slug, name)): Path<(String, String)>,
     ApiV1Principal(principal): ApiV1Principal,
 ) -> Result<Json<Value>, ServerError> {
-    let outcome = cancel_stored_document(&state, &principal, &slug, &name).await?;
+    let outcome = cancel_generic_document(&state, &principal, &slug, &name).await?;
     Ok(Json(json!(outcome)))
 }
 
@@ -1427,4 +1752,90 @@ async fn submit_stock(
         .submit_stock(&principal, &body.company, &body.voucher)
         .await?;
     Ok(Json(json!(outcome)))
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct BankReconcileRequest {
+    pub status: String,
+}
+
+/// Updates reconciliation state (`Reconciled` / `Unreconciled`) on a draft or submitted
+/// `Bank Transaction`, keeping `allocated_amount` and `unallocated_amount` consistent.
+pub async fn reconcile_bank_transaction(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    name: &str,
+    status: &str,
+) -> Result<Value, ServerError> {
+    if status != "Reconciled" && status != "Unreconciled" {
+        return Err(ServerError::Validation(format!(
+            "status rekonsiliasi '{status}' tidak valid (harus Reconciled atau Unreconciled)"
+        )));
+    }
+    ensure_policy(
+        state,
+        principal,
+        "bank_transaction",
+        PermissionAction::Write,
+    )
+    .await?;
+    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    let row = sqlx::query(
+        "SELECT company, docstatus, deposit, withdrawal \
+         FROM doc_bank_transaction WHERE name = $1 FOR UPDATE",
+    )
+    .bind(name)
+    .fetch_optional(&mut **tx.tx_mut())
+    .await?
+    .ok_or_else(|| ServerError::NotFound(format!("Transaksi Bank '{name}' tidak ditemukan")))?;
+
+    let company: Option<String> = row.try_get("company")?;
+    if let Some(c) = company.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+        ensure_company_allowed(principal, c)?;
+    }
+    let docstatus: i16 = row.try_get("docstatus")?;
+    if docstatus == 2 {
+        return Err(ServerError::Conflict(format!(
+            "Transaksi Bank '{name}' sudah dibatalkan dan tidak dapat direkonsiliasi"
+        )));
+    }
+    let deposit: Decimal = row.try_get("deposit")?;
+    let withdrawal: Decimal = row.try_get("withdrawal")?;
+    let magnitude = deposit + withdrawal;
+    let (allocated, unallocated) = if status == "Reconciled" {
+        (magnitude, Decimal::ZERO)
+    } else {
+        (Decimal::ZERO, magnitude)
+    };
+    sqlx::query(
+        "UPDATE doc_bank_transaction \
+         SET status = $2, allocated_amount = $3, unallocated_amount = $4, \
+             modified = NOW(), modified_by = $5 \
+         WHERE name = $1",
+    )
+    .bind(name)
+    .bind(status)
+    .bind(allocated)
+    .bind(unallocated)
+    .bind(&principal.user_id)
+    .execute(&mut **tx.tx_mut())
+    .await?;
+    tx.commit().await?;
+    Ok(json!({
+        "name": name,
+        "status": status,
+        "allocated_amount": allocated.to_string(),
+        "unallocated_amount": unallocated.to_string(),
+    }))
+}
+
+async fn reconcile_bank_transaction_handler(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+    ApiV1Principal(principal): ApiV1Principal,
+    Json(body): Json<BankReconcileRequest>,
+) -> Result<Json<Value>, ServerError> {
+    Ok(Json(
+        reconcile_bank_transaction(&state, &principal, &name, body.status.trim()).await?,
+    ))
 }

@@ -271,6 +271,11 @@ async fn production_plan_action_is_idempotent_and_reports_match_seed() {
             .fetch_one(&pool)
             .await
             .unwrap();
+    sqlx::query("UPDATE doc_work_order SET docstatus = 1 WHERE name = $1")
+        .bind(&wo)
+        .execute(&pool)
+        .await
+        .unwrap();
     let qty: Decimal = sqlx::query_scalar("SELECT qty FROM doc_work_order WHERE name = $1")
         .bind(&wo)
         .fetch_one(&pool)
@@ -321,7 +326,7 @@ async fn production_plan_action_is_idempotent_and_reports_match_seed() {
     .unwrap();
 
     sqlx::query(
-        "UPDATE doc_work_order SET additional_operating_cost = 10, corrective_operation_cost = 25 \
+        "UPDATE doc_work_order SET docstatus = 1, additional_operating_cost = 10, corrective_operation_cost = 25 \
          WHERE name = $1",
     )
     .bind(&wo)
@@ -573,6 +578,11 @@ async fn run_rate_case(
             .fetch_one(&pool)
             .await
             .unwrap();
+    sqlx::query("UPDATE doc_work_order SET docstatus = 1 WHERE name = $1")
+        .bind(&wo)
+        .execute(&pool)
+        .await
+        .unwrap();
     let (hour_rate, planned_cost): (Decimal, Decimal) = sqlx::query_as(
         "SELECT hour_rate, planned_operating_cost FROM doc_work_order_operation WHERE parent = $1",
     )
@@ -850,6 +860,101 @@ async fn production_plan_action_requires_read_on_source_plan() {
         .await
         .unwrap();
     assert_eq!(created["created"], 1);
+}
+
+#[tokio::test]
+async fn multi_operation_wo_progress_uses_min_per_operation_and_excludes_draft_or_cancelled() {
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company = format!("PT I4 WO {suffix}");
+    let p = principal(&company, suffix);
+    let state = AppState::new(pool.clone(), registry());
+
+    let wo_active = format!("WO-MULTI-{suffix}");
+    let wo_cancelled = format!("WO-CAN-{suffix}");
+    let wo_draft = format!("WO-DRF-{suffix}");
+    for (name, ds) in [(&wo_active, 1i16), (&wo_cancelled, 2i16), (&wo_draft, 0i16)] {
+        sqlx::query(
+            "INSERT INTO doc_work_order (name, company, production_item, qty, produced_qty, status, docstatus) \
+             VALUES ($1, $2, 'FG-MULTI', 10, 0, 'In Process', $3)",
+        )
+        .bind(name)
+        .bind(&company)
+        .bind(ds)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    for (idx, op) in [(1, "Cutting"), (2, "Assembly")] {
+        insert_child(
+            &pool,
+            "doc_work_order_operation",
+            &format!("{wo_active}-OP{idx}"),
+            &wo_active,
+            "Work Order",
+            "operations",
+            idx,
+        )
+        .await;
+        sqlx::query("UPDATE doc_work_order_operation SET operation = $2 WHERE name = $1")
+            .bind(format!("{wo_active}-OP{idx}"))
+            .bind(op)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    // Two submitted Job Cards (10 each across 2 operations) + one draft Job Card + one Job Card on cancelled WO
+    for (jc_name, wo_ref, op, qty, ds) in [
+        (format!("JC-CUT-{suffix}"), &wo_active, "Cutting", 10, 1i16),
+        (format!("JC-ASM-{suffix}"), &wo_active, "Assembly", 10, 1i16),
+        (format!("JC-DRF-{suffix}"), &wo_active, "Assembly", 5, 0i16),
+        (
+            format!("JC-CAN-{suffix}"),
+            &wo_cancelled,
+            "Cutting",
+            10,
+            1i16,
+        ),
+    ] {
+        sqlx::query(
+            "INSERT INTO doc_job_card \
+                (name, work_order, operation, workstation, total_completed_qty, process_loss_qty, \
+                 total_time_in_mins, hour_rate, company, docstatus) \
+             VALUES ($1, $2, $3, 'WS-I4', $4, 0, 30, 100, $5, $6)",
+        )
+        .bind(jc_name)
+        .bind(wo_ref)
+        .bind(op)
+        .bind(Decimal::from(qty))
+        .bind(&company)
+        .bind(ds)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    let progress = work_order_progress(
+        &state,
+        &p,
+        &RunReportRequest {
+            company,
+            from_date: None,
+            to_date: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        progress["total"], 1,
+        "WO draft & cancelled tidak boleh dihitung"
+    );
+    let row = &progress["items"][0];
+    assert_eq!(row["work_order"], json!(wo_active));
+    assert_eq!(dec(&row["passed_qty"]), Decimal::from(10));
+    assert_eq!(dec(&row["progress_percent"]), Decimal::from(100));
 }
 
 /// I4: a Production Plan must be submitted before its Work Orders can be generated.

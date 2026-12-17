@@ -112,6 +112,7 @@ pub async fn upload_logo(
             body.company
         )));
     }
+    ensure_policy(state, principal, "company", PermissionAction::Write).await?;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(body.data_base64.trim())
         .map_err(|err| ServerError::Validation(format!("base64 tidak valid: {err}")))?;
@@ -221,11 +222,16 @@ async fn load_print_source(
     slug: &str,
     name: &str,
 ) -> Result<PrintSource, ServerError> {
-    if slug == "pos_invoice" {
-        let row = sqlx::query(
+    if slug == "pos_invoice" || slug == "sales_invoice" {
+        let (parent_table, child_table) = if slug == "pos_invoice" {
+            ("doc_pos_invoice", "doc_pos_invoice_item")
+        } else {
+            ("doc_sales_invoice", "doc_sales_invoice_item")
+        };
+        let row = sqlx::query(&format!(
             "SELECT company, posting_date, customer, customer_name, grand_total \
-             FROM doc_pos_invoice WHERE name = $1",
-        )
+             FROM \"{parent_table}\" WHERE name = $1"
+        ))
         .bind(name)
         .fetch_optional(&mut *conn)
         .await?
@@ -234,10 +240,10 @@ async fn load_print_source(
         let company = company.ok_or_else(|| {
             ServerError::Validation(format!("dokumen '{name}' tidak memiliki company"))
         })?;
-        let rows = sqlx::query(
-            "SELECT item_code, qty, rate FROM doc_pos_invoice_item \
-             WHERE parent = $1 AND parentfield = 'items' ORDER BY idx, name",
-        )
+        let rows = sqlx::query(&format!(
+            "SELECT item_code, qty, rate FROM \"{child_table}\" \
+             WHERE parent = $1 AND parentfield = 'items' ORDER BY idx, name"
+        ))
         .bind(name)
         .fetch_all(&mut *conn)
         .await?;
@@ -256,9 +262,56 @@ async fn load_print_source(
         let customer_name: Option<String> = row.try_get("customer_name")?;
         let customer: Option<String> = row.try_get("customer")?;
         return Ok(PrintSource {
-            party_name: customer_name.or(customer).unwrap_or_else(|| company.clone()),
+            party_name: customer_name
+                .or(customer)
+                .unwrap_or_else(|| company.clone()),
             party_label: "Pelanggan",
             posting_date: row.try_get("posting_date")?,
+            grand_total: Some(row.try_get("grand_total")?),
+            company,
+            items,
+        });
+    }
+    if slug == "purchase_order" {
+        let row = sqlx::query(
+            "SELECT company, transaction_date, supplier, supplier_name, grand_total \
+             FROM doc_purchase_order WHERE name = $1",
+        )
+        .bind(name)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or_else(|| ServerError::NotFound(format!("dokumen '{name}' tidak ditemukan")))?;
+        let company: Option<String> = row.try_get("company")?;
+        let company = company.ok_or_else(|| {
+            ServerError::Validation(format!("dokumen '{name}' tidak memiliki company"))
+        })?;
+        let rows = sqlx::query(
+            "SELECT item_code, qty, rate FROM doc_purchase_order_item \
+             WHERE parent = $1 AND parentfield = 'items' ORDER BY idx, name",
+        )
+        .bind(name)
+        .fetch_all(&mut *conn)
+        .await?;
+        let mut items = Vec::with_capacity(rows.len());
+        for row in rows {
+            let item_code: Option<String> = row.try_get("item_code")?;
+            let Some(item_code) = item_code.filter(|value| !value.trim().is_empty()) else {
+                continue;
+            };
+            items.push(PrintSourceItem {
+                item_code,
+                qty: row.try_get("qty")?,
+                rate: row.try_get("rate")?,
+            });
+        }
+        let supplier_name: Option<String> = row.try_get("supplier_name")?;
+        let supplier: Option<String> = row.try_get("supplier")?;
+        return Ok(PrintSource {
+            party_name: supplier_name
+                .or(supplier)
+                .unwrap_or_else(|| company.clone()),
+            party_label: "Pemasok",
+            posting_date: row.try_get("transaction_date")?,
             grand_total: Some(row.try_get("grand_total")?),
             company,
             items,

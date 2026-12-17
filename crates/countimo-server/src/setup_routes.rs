@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::routing::post;
 use countimo_rbac::AuthorizedTx;
-use countimo_types::{AuthPrincipal, StockEntryPurpose};
+use countimo_types::{AuthPrincipal, PermissionAction, StockEntryPurpose};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use crate::AppState;
 use crate::ServerError;
 use crate::auth_routes::ApiV1Principal;
+use crate::lifecycle::ensure_policy;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct SeedCompanyRequest {
@@ -69,6 +70,7 @@ pub async fn seed_company(
             "principal tidak berwenang pada company '{company}'"
         )));
     }
+    ensure_policy(state, principal, "company", PermissionAction::Write).await?;
     let account_name = |base: &str| format!("{company} - {base}");
     let inventory = account_name("Persediaan Barang");
     let adjustment = account_name("Penyesuaian Persediaan");

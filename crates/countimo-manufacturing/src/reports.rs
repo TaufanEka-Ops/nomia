@@ -16,25 +16,35 @@ pub fn work_order_progress_impl(
     work_orders
         .iter()
         .map(|work_order| {
-            let mut passed = Decimal::ZERO;
+            let mut per_op_passed: BTreeMap<&str, Decimal> = BTreeMap::new();
             let mut rejected = Decimal::ZERO;
             let mut cost = Decimal::ZERO;
             for card in job_cards
                 .iter()
                 .filter(|card| card.work_order == work_order.name)
             {
-                passed += card.qty_passed.as_decimal();
+                *per_op_passed.entry(card.operation.as_str()).or_default() +=
+                    card.qty_passed.as_decimal();
                 rejected += card.qty_rejected.as_decimal();
-                if let Some(station) = workstations.get(&card.workstation) {
-                    let hourly =
-                        station.hourly_rate.as_decimal() + station.overhead_rate.as_decimal();
-                    if let Some(cost_part) =
+                let hourly = if let Some(rate) = card.hour_rate {
+                    Some(rate.as_decimal())
+                } else {
+                    workstations
+                        .get(&card.workstation)
+                        .map(|s| s.hourly_rate.as_decimal() + s.overhead_rate.as_decimal())
+                };
+                if let Some(hourly) = hourly
+                    && let Some(cost_part) =
                         (card.time_in_mins / Decimal::from(60)).checked_mul(hourly)
-                    {
-                        cost += cost_part;
-                    }
+                {
+                    cost += cost_part;
                 }
             }
+            let passed = per_op_passed
+                .values()
+                .copied()
+                .min()
+                .unwrap_or(Decimal::ZERO);
             WorkOrderProgress {
                 work_order: work_order.name.clone(),
                 planned_qty: work_order.qty,

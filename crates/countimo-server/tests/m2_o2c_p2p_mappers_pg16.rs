@@ -188,8 +188,15 @@ async fn insert_source_tax(
     builder.push_bind(parent);
     builder.push(", ");
     builder.push_bind(parenttype);
-    builder.push(", 'taxes', 1, 'On Net Total', 'Pajak PPN', 'PPN 11%', ");
-    builder.push_bind(Decimal::from(11));
+    let (charge_type, rate) = if tax_amount == 330 {
+        ("On Net Total", Decimal::from(11))
+    } else {
+        ("Actual", Decimal::ZERO)
+    };
+    builder.push(", 'taxes', 1, ");
+    builder.push_bind(charge_type);
+    builder.push(", 'Pajak PPN', 'PPN 11%', ");
+    builder.push_bind(rate);
     builder.push(", ");
     builder.push_bind(Decimal::from(tax_amount));
     builder.push(", ");
@@ -1378,4 +1385,212 @@ async fn mapper_rejects_draft_and_cancelled_sources() {
     .await
     .unwrap();
     assert_eq!(created["items"], 1);
+}
+
+#[tokio::test]
+async fn inclusive_and_on_net_total_taxes_recompute_without_double_counting_and_cross_company_discount_is_404()
+ {
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company_a = format!("PT C2 A {suffix}");
+    let company_b = format!("PT C2 B {suffix}");
+    let principal_a = principal(
+        &company_a,
+        suffix,
+        UserTier::Tier0AdminServer,
+        &["System Manager"],
+    );
+    let principal_b = principal(
+        &company_b,
+        suffix + 1,
+        UserTier::Tier3Staff,
+        &["Sales User", "Accounts User"],
+    );
+    let state = countimo_server::AppState::new(pool.clone(), registry());
+
+    // 1. Inclusive PPN 11% on Sales Order (qty=1, rate=111_000 -> net=100_000, tax=11_000, grand=111_000)
+    let so_incl = format!("SO-INCL-{suffix}");
+    insert_source(
+        &pool,
+        "doc_sales_order",
+        "customer",
+        &so_incl,
+        &company_a,
+        "Pelanggan Inklusif",
+        &[(
+            "delivery_date",
+            NaiveDate::from_ymd_opt(2026, 6, 1).unwrap(),
+        )],
+        Some("GUDANG-A"),
+        Some(Decimal::from(111_000)),
+    )
+    .await;
+    insert_source_item(
+        &pool,
+        "doc_sales_order_item",
+        "Sales Order",
+        &format!("SOI-INCL-{suffix}"),
+        &so_incl,
+        "ITEM-INCL",
+        1,
+        Some(111_000),
+    )
+    .await;
+    sqlx::query(
+        "INSERT INTO doc_sales_taxes_and_charges \
+            (name, parent, parenttype, parentfield, idx, charge_type, account_head, description, \
+             rate, tax_amount, total, included_in_print_rate) \
+         VALUES ($1, $2, 'Sales Order', 'taxes', 1, 'On Net Total', '2104 - PPN', 'PPN 11% Inklusif', \
+                 11, 11000, 111000, TRUE)",
+    )
+    .bind(format!("SOT-INCL-{suffix}"))
+    .bind(&so_incl)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let mapped_si = map_document(
+        &state,
+        &principal_a,
+        "make_sales_invoice_from_sales_order",
+        &MapperRequest {
+            company: company_a.clone(),
+            source_name: so_incl.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    let si_name = mapped_si["target_name"].as_str().unwrap();
+    assert_eq!(
+        mapped_si["net_total"]
+            .as_str()
+            .unwrap()
+            .parse::<Decimal>()
+            .unwrap(),
+        Decimal::from(100_000)
+    );
+    assert_eq!(
+        mapped_si["total_taxes_and_charges"]
+            .as_str()
+            .unwrap()
+            .parse::<Decimal>()
+            .unwrap(),
+        Decimal::from(11_000)
+    );
+    assert_eq!(
+        mapped_si["grand_total"]
+            .as_str()
+            .unwrap()
+            .parse::<Decimal>()
+            .unwrap(),
+        Decimal::from(111_000)
+    );
+    let (si_net, si_total, si_tax) = fetch_target_totals(&pool, "doc_sales_invoice", si_name).await;
+    assert_eq!(si_net, Decimal::from(100_000));
+    assert_eq!(si_total, Decimal::from(111_000));
+    assert_eq!(si_tax, Decimal::from(11_000));
+
+    // 2. PO -> PI with On Net Total Add 11% + Deduct 2% where source tax_amount is stale (0)
+    let po_tax = format!("PO-TAX-{suffix}");
+    insert_source(
+        &pool,
+        "doc_purchase_order",
+        "supplier",
+        &po_tax,
+        &company_a,
+        "Pemasok Pajak",
+        &[(
+            "transaction_date",
+            NaiveDate::from_ymd_opt(2026, 6, 2).unwrap(),
+        )],
+        Some("GUDANG-A"),
+        None,
+    )
+    .await;
+    insert_source_item(
+        &pool,
+        "doc_purchase_order_item",
+        "Purchase Order",
+        &format!("POI-TAX-{suffix}"),
+        &po_tax,
+        "ITEM-PO-TAX",
+        1,
+        Some(100_000),
+    )
+    .await;
+    sqlx::query(
+        "INSERT INTO doc_purchase_taxes_and_charges \
+            (name, parent, parenttype, parentfield, idx, charge_type, account_head, description, \
+             rate, tax_amount, total, add_deduct_tax, included_in_print_rate) \
+         VALUES \
+            ($1, $3, 'Purchase Order', 'taxes', 1, 'On Net Total', '1108 - PPN Masukan', 'PPN 11%', 11, 0, 0, 'Add', FALSE), \
+            ($2, $3, 'Purchase Order', 'taxes', 2, 'On Net Total', '2105 - PPh 23', 'PPh 2%', 2, 0, 0, 'Deduct', FALSE)",
+    )
+    .bind(format!("POT-1-{suffix}"))
+    .bind(format!("POT-2-{suffix}"))
+    .bind(&po_tax)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let mapped_pi = map_document(
+        &state,
+        &principal_a,
+        "make_purchase_invoice_from_purchase_order",
+        &MapperRequest {
+            company: company_a.clone(),
+            source_name: po_tax,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        mapped_pi["net_total"]
+            .as_str()
+            .unwrap()
+            .parse::<Decimal>()
+            .unwrap(),
+        Decimal::from(100_000)
+    );
+    assert_eq!(
+        mapped_pi["total_taxes_and_charges"]
+            .as_str()
+            .unwrap()
+            .parse::<Decimal>()
+            .unwrap(),
+        Decimal::from(9_000)
+    );
+    assert_eq!(
+        mapped_pi["grand_total"]
+            .as_str()
+            .unwrap()
+            .parse::<Decimal>()
+            .unwrap(),
+        Decimal::from(109_000)
+    );
+
+    // 3. I5a: Cross-company discounted source returns NotFound (404), never Validation (422) oracle
+    sqlx::query("UPDATE doc_sales_order SET discount_amount = 5000 WHERE name = $1")
+        .bind(&so_incl)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let cross_err = map_document(
+        &state,
+        &principal_b,
+        "make_sales_invoice_from_sales_order",
+        &MapperRequest {
+            company: company_b,
+            source_name: so_incl,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(cross_err, countimo_server::ServerError::NotFound(_)),
+        "sumber lintas company berdiskon wajib 404 NotFound, bukan oracle 422: {cross_err:?}"
+    );
 }

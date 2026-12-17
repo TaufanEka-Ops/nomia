@@ -83,13 +83,13 @@ P4 boleh dimulai paralel untuk layar laporan/cetak setelah P0 stabil.
 | `make_purchase_invoice_from_purchase_order` | `purchase_order` → `purchase_invoice` |
 
 **Tasks:**
-- [ ] **P0.1** Refactor tabel mapper menjadi struktur data (`MapperSpec`) berisi: `action`, `target_slug`, tabel header/child sumber & target, `party_col`, `suffix`, `date_overrides`. Hapus special-case `if target_slug == "delivery_note"`.
-- [ ] **P0.2** Tulis tes PG16 yang membuat dokumen sumber + item, memanggil setiap aksi, lalu memastikan target draft berisi header & item yang sama.
-- [ ] **P0.3** Implementasikan semua aksi P0; pastikan `ensure_policy(target_slug, Write)` dan company check dipanggil untuk setiap aksi.
-- [ ] **P0.4** Tambahkan semua aksi ke `PHASE2_DOMAIN_ACTIONS` dengan `risk: "draft_mapper"` dan `requires_confirmation: true`.
-- [ ] **P0.5** Tes negatif: aksi tak dikenal → 422; principal beda company → 403; DokType tanpa izin write → 403.
-- [ ] **P0.6** Tes pajak/diskon: PO→PI dan DN→SI menghitung ulang pajak/diskon lewat engine (bukan menyalin total mentah); bandingkan `grand_total` hasil mapper dengan hasil engine.
-- [ ] **P0.7** Verifikasi: `cargo test -p countimo-server --test m2_o2c_p2p_mappers_pg16`, `cargo clippy ... -D warnings`, `cargo run -p countimo-codegen -- check`.
+- [x] **P0.1** Refactor tabel mapper menjadi struktur data (`MapperSpec`) berisi: `action`, `target_slug`, tabel header/child sumber & target, `party_col`, `suffix`, `date_overrides`. Hapus special-case `if target_slug == "delivery_note"`.
+- [x] **P0.2** Tulis tes PG16 yang membuat dokumen sumber + item, memanggil setiap aksi, lalu memastikan target draft berisi header & item yang sama.
+- [x] **P0.3** Implementasikan semua aksi P0; pastikan `ensure_policy(target_slug, Write)` dan company check dipanggil untuk setiap aksi.
+- [x] **P0.4** Tambahkan semua aksi ke `PHASE2_DOMAIN_ACTIONS` dengan `risk: "draft_mapper"` dan `requires_confirmation: true`.
+- [x] **P0.5** Tes negatif: aksi tak dikenal → 422; principal beda company → 403; DokType tanpa izin write → 403.
+- [x] **P0.6** Tes pajak/diskon: PO→PI dan DN→SI menghitung ulang pajak/diskon lewat engine (bukan menyalin total mentah); bandingkan `grand_total` hasil mapper dengan hasil engine.
+- [x] **P0.7** Verifikasi: `cargo test -p countimo-server --test m2_o2c_p2p_mappers_pg16`, `cargo clippy ... -D warnings`, `cargo run -p countimo-codegen -- check`.
 
 **Definition of Done:** 10 aksi mapper callable; katalog AI menampilkan 10 aksi; seluruh tes PG16 hijau; tidak ada perubahan perilaku 3 aksi lama.
 
@@ -106,14 +106,14 @@ P4 boleh dimulai paralel untuk layar laporan/cetak setelah P0 stabil.
 - Create test: `crates/countimo-server/tests/m2_stock_subflows_pg16.rs`
 
 **Tasks:**
-- [ ] **P1.1** Petakan perilaku saat ini: cek `StockVoucherLine` & apakah ada field serial/batch. Dokumentasikan field yang kurang.
-- [ ] **P1.2** Tulis tes gagal: Material Request → Pick List (draft, item & qty terbawa); Pick List → Delivery Note.
-- [ ] **P1.3** Implementasikan mapper MR→Pick List dan Pick List→DN mengikuti pola P0.
-- [ ] **P1.4** Tulis tes gagal untuk serial/batch: submit Stock Entry dengan 2 serial harus membuat SLE per serial dan menolak serial duplikat.
-- [ ] **P1.5** Implementasikan dukungan serial/batch di StockEngine + validasi duplikat/kapasitas.
-- [ ] **P1.6** Sambungkan Stock Reconciliation & Landed Cost Voucher ke engine (verifikasi route/lifecycle ada; tambah bila belum).
-- [ ] **P1.7** Tes konkurensi: dua Pick List/Delivery Note paralel tidak boleh oversell (pertahankan lock ordering).
-- [ ] **P1.8** Verifikasi penuh: `cargo test -p countimo-stock -p countimo-server`, proptest 10k tetap lulus.
+- [x] **P1.1** Petakan perilaku saat ini: cek `StockVoucherLine` & apakah ada field serial/batch. Dokumentasikan field yang kurang.
+- [x] **P1.2** Tulis tes gagal: Material Request → Pick List (draft, item & qty terbawa); Pick List → Delivery Note.
+- [x] **P1.3** Implementasikan mapper MR→Pick List dan Pick List→DN mengikuti pola P0.
+- [x] **P1.4** Tulis tes gagal untuk serial/batch: submit Stock Entry dengan 2 serial harus membuat SLE per serial dan menolak serial duplikat.
+- [x] **P1.5** Implementasikan dukungan serial/batch di StockEngine + validasi duplikat/kapasitas.
+- [x] **P1.6** Sambungkan Stock Reconciliation & Landed Cost Voucher ke engine (verifikasi route/lifecycle ada; tambah bila belum).
+- [x] **P1.7** Tes konkurensi: dua Pick List/Delivery Note paralel tidak boleh oversell (pertahankan lock ordering).
+- [x] **P1.8** Verifikasi penuh: `cargo test -p countimo-stock -p countimo-server`, proptest 10k tetap lulus.
 
 **Definition of Done:** MR, Pick List, DN, Reconciliation, Landed Cost, Serial/Batch punya alur tulis teruji; invarians stok/GL tetap lulus 10k proptest.
 
@@ -152,10 +152,10 @@ P4 boleh dimulai paralel untuk layar laporan/cetak setelah P0 stabil.
 - Modify: `crates/countimo-print/src/presets.rs` bila perlu penyesuaian struk.
 
 **Tasks:**
-- [ ] **P3.1** Tes gagal: buat POS Invoice + pembayaran tunai/kartu, submit → GL balanced + SLE keluar.
-- [ ] **P3.2** Implementasikan `submit_pos_invoice` (validasi total bayar ≥ grand total, paid amount, kembalian).
-- [ ] **P3.3** Tes cetak: `GET /api/v1/print/pos_invoice/{name}/pdf` menghasilkan struk 58 & 80 mm.
-- [ ] **P3.4** Verifikasi: test POS + print, clippy.
+- [x] **P3.1** Tes gagal: buat POS Invoice + pembayaran tunai/kartu, submit → GL balanced + SLE keluar.
+- [x] **P3.2** Implementasikan `submit_pos_invoice` (validasi total bayar ≥ grand total, paid amount, kembalian).
+- [x] **P3.3** Tes cetak: `GET /api/v1/print/pos_invoice/{name}/pdf` menghasilkan struk 58 & 80 mm.
+- [x] **P3.4** Verifikasi: test POS + print, clippy.
 
 **Definition of Done:** POS end-to-end lulus; struk 58/80 mm ter-render.
 
@@ -176,13 +176,13 @@ P4 boleh dimulai paralel untuk layar laporan/cetak setelah P0 stabil.
 - Create test: `apps/desktop/src/__tests__/domainViews.test.tsx`
 
 **Tasks:**
-- [ ] **P4.1** Tambah tipe view baru + routing; tes navigasi ke view laporan.
-- [ ] **P4.2** Implementasikan `ReportViewer` (pilih laporan → tanggal → tampilkan tabel + total).
-- [ ] **P4.3** Implementasikan `PrintPreview` (pilih format → preview HTML/PDF → tombol cetak).
-- [ ] **P4.4** Implementasikan `BankReconcileView` (daftar transaksi, cocokkan, selisih).
-- [ ] **P4.5** Implementasikan `ManufacturingProgressView` (WO, qty selesai, HPP).
-- [ ] **P4.6** Implementasikan layar POS (keranjang, bayar, cetak struk).
-- [ ] **P4.7** Tes Vitest termasuk skema berubah (ETag 304) dan daftar kosong, lalu `tsc --noEmit` + `vite build`.
+- [x] **P4.1** Tambah tipe view baru + routing; tes navigasi ke view laporan.
+- [x] **P4.2** Implementasikan `ReportViewer` (pilih laporan → tanggal → tampilkan tabel + total).
+- [x] **P4.3** Implementasikan `PrintPreview` (pilih format → preview HTML/PDF → tombol cetak).
+- [x] **P4.4** Implementasikan `BankReconcileView` (daftar transaksi, cocokkan, selisih).
+- [x] **P4.5** Implementasikan `ManufacturingProgressView` (WO, qty selesai, HPP).
+- [x] **P4.6** Implementasikan layar POS (keranjang, bayar, cetak struk).
+- [x] **P4.7** Tes Vitest termasuk skema berubah (ETag 304) dan daftar kosong, lalu `tsc --noEmit` + `vite build`.
 
 **Definition of Done:** Lima layar domain berfungsi, lolos typecheck/vitest/build, dan terhubung ke API nyata.
 
@@ -198,11 +198,11 @@ P4 boleh dimulai paralel untuk layar laporan/cetak setelah P0 stabil.
 - Modify: `CHANGELOG.md`, `README.md` setelah gap ditutup.
 
 **Tasks:**
-- [ ] **P5.1** Ambil daftar 61 Submittable Fase 2 dari `specs/generated_audit_report.json` / `specs/doctypes`.
-- [ ] **P5.2** Tes smoke generik: buat draft minimal → submit → cancel untuk tiap Submittable; tandai yang butuh payload domain khusus.
-- [ ] **P5.3** Untuk yang gagal, kategorikan: butuh engine khusus / butuh field wajib / tidak didukung.
-- [ ] **P5.4** Tambahkan tabel status implementasi & uji di `docs/09` (bukan mengubah angka paritas).
-- [ ] **P5.5** Perbarui `CHANGELOG.md`/`README.md` dan jalankan verifikasi penuh (workspace + Tauri + npm).
+- [x] **P5.1** Ambil daftar 61 Submittable Fase 2 dari `specs/generated_audit_report.json` / `specs/doctypes`.
+- [x] **P5.2** Tes smoke generik: buat draft minimal → submit → cancel untuk tiap Submittable; tandai yang butuh payload domain khusus.
+- [x] **P5.3** Untuk yang gagal, kategorikan: butuh engine khusus / butuh field wajib / tidak didukung.
+- [x] **P5.4** Tambahkan tabel status implementasi & uji di `docs/09` (bukan mengubah angka paritas).
+- [x] **P5.5** Perbarui `CHANGELOG.md`/`README.md` dan jalankan verifikasi penuh (workspace + Tauri + npm).
 
 **Definition of Done:** Ada bukti otomatis cakupan Submittable + dokumen status yang jujur, verifikasi penuh hijau.
 
@@ -210,12 +210,12 @@ P4 boleh dimulai paralel untuk layar laporan/cetak setelah P0 stabil.
 
 ## Checklist Verifikasi Akhir (setelah semua prioritas)
 
-- [ ] `cargo run --offline -p countimo-codegen -- --specs-dir specs --out-root . check` → `826/826, 0 drift`
-- [ ] `cargo clippy --workspace --all-targets --offline -- -D warnings` → 0 warning
-- [ ] `cargo deny --offline --target x86_64-unknown-linux-gnu check licenses` → `licenses ok`
-- [ ] `DATABASE_URL=postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev cargo test --offline --workspace` → 0 failed
-- [ ] `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline` → 0 failed
-- [ ] `npm --prefix apps/desktop run typecheck && npm --prefix apps/desktop run test && npm --prefix apps/desktop run build` → exit 0
+- [x] `cargo run --offline -p countimo-codegen -- --specs-dir specs --out-root . check` → `826/826, 0 drift`
+- [x] `cargo clippy --workspace --all-targets --offline -- -D warnings` → 0 warning
+- [x] `cargo deny --offline --target x86_64-unknown-linux-gnu check licenses` → `licenses ok`
+- [x] `DATABASE_URL=postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev cargo test --offline --workspace` → 0 failed (`195 passed`)
+- [x] `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline` → 0 failed (`2 passed`)
+- [x] `npm --prefix apps/desktop run typecheck && npm --prefix apps/desktop run test && npm --prefix apps/desktop run build` → exit 0 (`44 passed`)
 
 ---
 

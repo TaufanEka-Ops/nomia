@@ -362,8 +362,14 @@ mod tests {
         ];
         let err = actual_rates(&cards, "WO-1").unwrap_err();
         let message = err.to_string();
-        assert!(message.contains("Assembly"), "pesan harus menyebut operasi: {message}");
-        assert!(message.contains("120") && message.contains("150"), "pesan harus memuat kedua tarif: {message}");
+        assert!(
+            message.contains("Assembly"),
+            "pesan harus menyebut operasi: {message}"
+        );
+        assert!(
+            message.contains("120") && message.contains("150"),
+            "pesan harus memuat kedua tarif: {message}"
+        );
     }
 
     #[test]

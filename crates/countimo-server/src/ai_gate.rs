@@ -2154,6 +2154,13 @@ async fn transition_doc_status(
         ServerError::NotFound(format!("{} '{doc_name}' tidak ditemukan", spec.label_id))
     })?;
 
+    if spec.fields.iter().any(|f| f.fieldname == "company") {
+        let company: Option<String> = existing.try_get("company")?;
+        if let Some(c) = company.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+            crate::lifecycle::ensure_company_allowed(principal, c)?;
+        }
+    }
+
     authz::verify_row_rls_access(
         tx,
         principal,
@@ -2168,6 +2175,22 @@ async fn transition_doc_status(
     let existing_doc = row_to_json(&existing, spec)?;
     authz::enforce_authorization_rules(state, principal, spec, &Map::new(), Some(&existing_doc))
         .await?;
+
+    if crate::lifecycle::is_stock_voucher_slug(&spec.slug) {
+        if target_status == 1 {
+            crate::lifecycle::submit_stock_doc_in_tx(tx, principal, &spec.slug, doc_name).await?;
+        } else {
+            crate::lifecycle::cancel_stock_doc_in_tx(tx, principal, &spec.slug, doc_name).await?;
+        }
+        return Ok(());
+    }
+
+    if !crate::lifecycle::is_non_posting_submittable_slug(&spec.slug) {
+        return Err(ServerError::Validation(format!(
+            "perubahan status untuk voucher posting '{}' belum atau tidak didukung melalui aksi generik",
+            spec.slug
+        )));
+    }
 
     let ds: i16 = existing.try_get("docstatus")?;
     if target_status == 1 && ds != 0 {

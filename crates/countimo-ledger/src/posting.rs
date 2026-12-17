@@ -263,23 +263,27 @@ fn account_currency_amount_for_trx(
     }
 }
 
-struct ComputedTaxRow {
-    tax_amount_trx: Decimal,
-    signed_tax_trx: Decimal,
+/// Recomputed tax amounts for one tax charge row in transaction currency.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ComputedTaxRow {
+    pub tax_amount_trx: Decimal,
+    pub signed_tax_trx: Decimal,
 }
 
-struct ComputedInvoiceSchedule {
+/// Authoritative net lines, tax rows, and grand total derived from raw invoice items and taxes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComputedInvoiceSchedule {
     /// Post-discount (or pre-global-discount when `discount_account` is used) net per line in trx currency.
-    line_posting_trx: Vec<Decimal>,
+    pub line_posting_trx: Vec<Decimal>,
     /// Separate global discount amount to post to `discount_account` in trx currency (`0` when `discount_account.is_none()`).
-    separate_discount_trx: Decimal,
+    pub separate_discount_trx: Decimal,
     /// Computed tax amounts per tax row in trx currency.
-    taxes: Vec<ComputedTaxRow>,
+    pub taxes: Vec<ComputedTaxRow>,
     /// Exact grand total in trx currency (`>= 0`).
-    grand_total_trx: Decimal,
+    pub grand_total_trx: Decimal,
 }
 
-fn compute_invoice_schedule(
+pub fn compute_invoice_schedule(
     raw_lines: &[(Decimal, Decimal, Decimal)], // (qty, rate_trx, line_discount_trx)
     global_discount_trx: Decimal,
     has_discount_account: bool,

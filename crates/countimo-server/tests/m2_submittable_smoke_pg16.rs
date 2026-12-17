@@ -452,7 +452,10 @@ mod classifier_tests {
     fn unmatched_errors_are_unexpected_and_seed_matching_is_narrow() {
         // Authorization / conflict / routing bugs must never become an allowed gap.
         assert_eq!(
-            classify(StatusCode::FORBIDDEN, "akses ditolak: peran tidak berwenang"),
+            classify(
+                StatusCode::FORBIDDEN,
+                "akses ditolak: peran tidak berwenang"
+            ),
             Status::Unexpected
         );
         assert_eq!(
@@ -472,7 +475,10 @@ mod classifier_tests {
             Status::NeedsSeed
         );
         assert_eq!(
-            classify(StatusCode::UNPROCESSABLE_ENTITY, "validasi gagal: gudang XYZ"),
+            classify(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "validasi gagal: gudang XYZ"
+            ),
             Status::Unexpected
         );
         // Explicit required-field and stock-shortage messages still classify.

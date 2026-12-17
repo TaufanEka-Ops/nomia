@@ -230,33 +230,9 @@ export function PosView() {
     setTaxes((prev) => prev.filter((tax) => tax.key !== key));
   };
 
-  const submitExisting = useCallback(async (name: string) => {
-    setSaving(true);
-    setError(null);
-    setReceiptError(null);
-    try {
-      const result = await apiClient.submitPosInvoice(name);
-      setOutcome(result);
-      setPendingInvoice(null);
-    } catch (err) {
-      setError(
-        `POS Invoice ${name} sudah dibuat tetapi gagal dibayar: ${errorMessage(
-          err,
-          "submit gagal",
-        )}. Gunakan "Coba submit lagi".`,
-      );
-    } finally {
-      setSaving(false);
-    }
-  }, []);
-
   const submit = useCallback(async () => {
     setError(null);
     setReceiptError(null);
-    if (pendingInvoice) {
-      await submitExisting(pendingInvoice);
-      return;
-    }
     setOutcome(null);
     const cleanItems = rows.filter(
       (row) => row.item_code.trim() && compareDecimal(row.qty || "0", "0") > 0,
@@ -289,7 +265,7 @@ export function PosView() {
       return;
     }
     setSaving(true);
-    let createdName: string;
+    let targetName: string;
     try {
       const tenderPayload = payments
         .filter((payment) => compareDecimal(payment.amount.trim() || "0", "0") > 0)
@@ -298,7 +274,7 @@ export function PosView() {
           account: payment.account,
           amount: payment.amount.trim(),
         }));
-      const created = await apiClient.createDoc("pos_invoice", {
+      const invoicePayload: Record<string, unknown> = {
         company: company.trim(),
         customer: customer.trim(),
         posting_date: postingDate,
@@ -330,21 +306,27 @@ export function PosView() {
           warehouse: warehouse.trim() || undefined,
         })),
         payments: tenderPayload,
-      });
-      createdName = String(created.name);
-      setPendingInvoice(createdName);
+      };
+      if (pendingInvoice) {
+        await apiClient.updateDoc("pos_invoice", pendingInvoice, invoicePayload);
+        targetName = pendingInvoice;
+      } else {
+        const created = await apiClient.createDoc("pos_invoice", invoicePayload);
+        targetName = String(created.name);
+        setPendingInvoice(targetName);
+      }
     } catch (err) {
       setError(errorMessage(err, "Gagal membuat POS Invoice"));
       setSaving(false);
       return;
     }
     try {
-      const result = await apiClient.submitPosInvoice(createdName);
+      const result = await apiClient.submitPosInvoice(targetName);
       setOutcome(result);
       setPendingInvoice(null);
     } catch (err) {
       setError(
-        `POS Invoice ${createdName} sudah dibuat tetapi gagal dibayar: ${errorMessage(
+        `POS Invoice ${targetName} sudah dibuat tetapi gagal dibayar: ${errorMessage(
           err,
           "submit gagal",
         )}. Gunakan "Coba submit lagi".`,
@@ -369,7 +351,6 @@ export function PosView() {
     paid,
     change,
     pendingInvoice,
-    submitExisting,
   ]);
 
   const printReceipt = useCallback(
@@ -789,8 +770,8 @@ export function PosView() {
             {pendingInvoice && (
               <button
                 type="button"
-                onClick={() => void submitExisting(pendingInvoice)}
-                disabled={saving}
+                onClick={() => void submit()}
+                disabled={saving || underpaid}
                 data-countimo-action="retry_pos_submit"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer disabled:opacity-60"
                 style={{

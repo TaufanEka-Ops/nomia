@@ -23,8 +23,8 @@ mod tests;
 pub use error::ManufacturingError;
 pub use types::{
     Bom, BomExplosion, BomLine, BomOperation, BomUpdateEntry, ExplodedLine, JobCard, JobCardCost,
-    ManufactureCost, ManufacturePlan, ManufacturingContext, PlannedWorkOrder,
-    ProductionPlanItem, WorkOrder, WorkOrderProgress, Workstation,
+    ManufactureCost, ManufacturePlan, ManufacturingContext, PlannedWorkOrder, ProductionPlanItem,
+    WorkOrder, WorkOrderProgress, Workstation,
 };
 
 /// Pure-Rust manufacturing domain engine.

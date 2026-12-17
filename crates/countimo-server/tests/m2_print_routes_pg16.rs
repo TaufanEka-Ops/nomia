@@ -123,4 +123,58 @@ async fn print_preview_pdf_and_logo_asset_work() {
             .await
             .unwrap();
     assert_eq!(count, 1);
+
+    // I3a: Sales Invoice print PDF and HTML preview work end-to-end
+    let si_name = format!("SINV-PRINT-{suffix}");
+    sqlx::query(
+        "INSERT INTO doc_sales_invoice \
+            (name, company, posting_date, customer, customer_name, currency, grand_total, docstatus) \
+         VALUES ($1, $2, '2026-04-02'::date, 'CUST-1', 'PT Pelanggan Cetak', 'IDR', 333000, 1)",
+    )
+    .bind(&si_name)
+    .bind(&company)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO doc_sales_invoice_item \
+            (name, parent, parenttype, parentfield, idx, item_code, qty, rate) \
+         VALUES ($1, $2, 'Sales Invoice', 'items', 1, 'ITEM-SINV', 2, 150000)",
+    )
+    .bind(format!("SINVI-PRINT-{suffix}"))
+    .bind(&si_name)
+    .execute(&pool)
+    .await
+    .unwrap();
+    match render_document(&state, &principal, "sales_invoice", &si_name, "pdf")
+        .await
+        .unwrap()
+    {
+        RenderedPrint::Pdf(bytes) => assert!(bytes.starts_with(b"%PDF")),
+        _ => panic!("Sales Invoice harus menghasilkan PDF"),
+    }
+
+    // I3b: Reconciling a Submitted Bank Transaction (docstatus = 1) succeeds via reconcile endpoint
+    let bt_name = format!("BTN-REC-{suffix}");
+    sqlx::query(
+        "INSERT INTO doc_bank_transaction \
+            (name, company, date, status, deposit, withdrawal, unallocated_amount, docstatus) \
+         VALUES ($1, $2, '2026-04-03'::date, 'Unreconciled', 250000, 0, 250000, 1)",
+    )
+    .bind(&bt_name)
+    .bind(&company)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let rec = countimo_server::lifecycle::reconcile_bank_transaction(
+        &state,
+        &principal,
+        &bt_name,
+        "Reconciled",
+    )
+    .await
+    .unwrap();
+    assert_eq!(rec["status"], "Reconciled");
+    assert_eq!(rec["allocated_amount"], "250000.000000000");
+    assert_eq!(rec["unallocated_amount"], "0");
 }

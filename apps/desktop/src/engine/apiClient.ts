@@ -54,6 +54,21 @@ export interface PosSubmitOutcome {
   repost_queued: number;
 }
 
+export interface SubmitOutcome {
+  voucher_type: string;
+  voucher_no: string;
+  stock_ledger_entries: number;
+  gl_entries: number;
+  repost_queued: number;
+}
+
+export interface CancelOutcome {
+  voucher_type: string;
+  voucher_no: string;
+  cancelled_sle: number;
+  reversed_gl: number;
+}
+
 export interface TreeNodeItem {
   name: string;
   title: string;
@@ -460,6 +475,33 @@ export const apiClient = {
     return requestJson(
       `/api/v1/pos/invoices/${encodeURIComponent(name)}/submit`,
       { method: "POST" },
+    );
+  },
+
+  submitDoc(slug: string, name: string): Promise<SubmitOutcome> {
+    return requestJson(
+      `/api/v1/docs/${encodeURIComponent(slug)}/${encodeURIComponent(name)}/submit`,
+      { method: "POST" },
+    );
+  },
+
+  cancelDoc(slug: string, name: string): Promise<CancelOutcome> {
+    return requestJson(
+      `/api/v1/docs/${encodeURIComponent(slug)}/${encodeURIComponent(name)}/cancel`,
+      { method: "POST" },
+    );
+  },
+
+  reconcileBankTransaction(
+    name: string,
+    status: "Reconciled" | "Unreconciled",
+  ): Promise<Record<string, unknown>> {
+    return requestJson(
+      `/api/v1/bank-transactions/${encodeURIComponent(name)}/reconcile`,
+      {
+        method: "POST",
+        body: JSON.stringify({ status }),
+      },
     );
   },
 

@@ -593,28 +593,41 @@ export function CountimoShell() {
     setFormError(null);
     try {
       const payload = { ...doc };
+      delete payload.docstatus;
       let saved: Record<string, unknown>;
+
       if (activeForm.docName === "__new__") {
         saved = await apiClient.createDoc(activeForm.slug, payload);
+        const createdName = String(saved.name);
+        setActiveForm((cur) =>
+          cur ? { ...cur, docName: createdName, initialDoc: saved } : null,
+        );
         if (submit) {
-          saved = await apiClient.updateDoc(
-            activeForm.slug,
-            String(saved.name),
-            { docstatus: 1 },
+          const submitResult =
+            activeForm.slug === "pos_invoice"
+              ? await apiClient.submitPosInvoice(createdName)
+              : await apiClient.submitDoc(activeForm.slug, createdName);
+          setToastMsg(
+            `Dokumen ${createdName} berhasil disimpan & disubmit (${submitResult.voucher_no}).`,
           );
+        } else {
+          setToastMsg(`Dokumen ${createdName} berhasil disimpan ke PostgreSQL.`);
         }
       } else {
-        if (submit) {
-          payload.docstatus = 1;
-        }
         saved = await apiClient.updateDoc(activeForm.slug, activeForm.docName, payload);
+        const targetName = String(saved.name ?? activeForm.docName);
+        if (submit) {
+          const submitResult =
+            activeForm.slug === "pos_invoice"
+              ? await apiClient.submitPosInvoice(targetName)
+              : await apiClient.submitDoc(activeForm.slug, targetName);
+          setToastMsg(
+            `Dokumen ${targetName} berhasil disimpan & disubmit (${submitResult.voucher_no}).`,
+          );
+        } else {
+          setToastMsg(`Dokumen ${targetName} berhasil disimpan ke PostgreSQL.`);
+        }
       }
-
-      setToastMsg(
-        submit
-          ? `Dokumen ${String(saved.name)} berhasil disimpan & disubmit.`
-          : `Dokumen ${String(saved.name)} berhasil disimpan ke PostgreSQL.`,
-      );
       setTimeout(() => setToastMsg(null), 3500);
       setActiveForm(null);
       setActiveChipKey(null);

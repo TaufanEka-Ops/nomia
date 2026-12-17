@@ -94,11 +94,12 @@ export function BankReconcileView() {
     async (row: Record<string, unknown>) => {
       const name = String(row.name ?? "");
       if (!name) return;
-      const nextStatus = String(row.status ?? "") === "Reconciled" ? "Unreconciled" : "Reconciled";
+      const nextStatus: "Reconciled" | "Unreconciled" =
+        String(row.status ?? "") === "Reconciled" ? "Unreconciled" : "Reconciled";
       setUpdating(name);
       setError(null);
       try {
-        const updated = await apiClient.updateDoc("bank_transaction", name, { status: nextStatus });
+        const updated = await apiClient.reconcileBankTransaction(name, nextStatus);
         setRows((prev) =>
           prev.map((item) =>
             String(item.name ?? "") === name

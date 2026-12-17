@@ -10,12 +10,10 @@ use axum::routing::post;
 use chrono::NaiveDate;
 use countimo_ledger::{
     InvoiceTaxChargeLine, LedgerEngine, LedgerVoucherInput, PosInvoiceVoucher, PosPaymentModeLine,
-    SalesInvoiceLine, TaxAddDeduct, TaxChargeType, invoice_grand_total,
+    SalesInvoiceLine, TaxAddDeduct, TaxChargeType, compute_invoice_schedule,
 };
 use countimo_rbac::AuthorizedTx;
-use countimo_stock::{
-    DeliveryNoteVoucher, StockEngine, StockMovementLine, StockVoucherInput,
-};
+use countimo_stock::{DeliveryNoteVoucher, StockEngine, StockMovementLine, StockVoucherInput};
 use countimo_types::{AuthPrincipal, PermissionAction};
 use rust_decimal::Decimal;
 use serde::Serialize;
@@ -25,7 +23,7 @@ use crate::AppState;
 use crate::ServerError;
 use crate::auth_routes::ApiV1Principal;
 use crate::lifecycle::{
-    acquire_locks, apply_bins, ensure_policy, ensure_serials_available, enqueue_repost, insert_sle,
+    acquire_locks, apply_bins, enqueue_repost, ensure_policy, ensure_serials_available, insert_sle,
     is_backdated, load_bins,
 };
 use crate::repost_worker::{insert_gl_entry, load_stock_context};
@@ -51,6 +49,7 @@ struct PosHeader {
     update_stock: bool,
     set_warehouse: Option<String>,
     discount_amount: Decimal,
+    additional_discount_percentage: Decimal,
     debit_to: String,
     change_account: Option<String>,
     cash_bank_account: Option<String>,
@@ -64,6 +63,7 @@ struct PosItem {
     item_code: String,
     qty: Decimal,
     rate: Decimal,
+    line_discount: Decimal,
     income_account: String,
     warehouse: Option<String>,
     cost_center: Option<String>,
@@ -82,8 +82,8 @@ struct PosPayment {
 async fn load_header(conn: &mut PgConnection, name: &str) -> Result<PosHeader, ServerError> {
     let row = sqlx::query(
         "SELECT company, posting_date, customer, customer_name, currency, conversion_rate, \
-                update_stock, set_warehouse, discount_amount, debit_to, \
-                account_for_change_amount, cash_bank_account, cost_center, project, docstatus \
+                update_stock, set_warehouse, discount_amount, additional_discount_percentage, \
+                debit_to, account_for_change_amount, cash_bank_account, cost_center, project, docstatus \
          FROM doc_pos_invoice WHERE name = $1 FOR UPDATE",
     )
     .bind(name)
@@ -111,9 +111,11 @@ async fn load_header(conn: &mut PgConnection, name: &str) -> Result<PosHeader, S
         .ok_or_else(|| ServerError::Validation("mata uang POS Invoice wajib diisi".to_owned()))?;
     let conversion_rate: Decimal = row.try_get("conversion_rate")?;
     let debit_to: Option<String> = row.try_get("debit_to")?;
-    let debit_to = debit_to.filter(|value| !value.trim().is_empty()).ok_or_else(|| {
-        ServerError::Validation("akun piutang (debit_to) POS Invoice wajib diisi".to_owned())
-    })?;
+    let debit_to = debit_to
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| {
+            ServerError::Validation("akun piutang (debit_to) POS Invoice wajib diisi".to_owned())
+        })?;
     Ok(PosHeader {
         company,
         posting_date,
@@ -123,6 +125,7 @@ async fn load_header(conn: &mut PgConnection, name: &str) -> Result<PosHeader, S
         update_stock: row.try_get("update_stock")?,
         set_warehouse: row.try_get("set_warehouse")?,
         discount_amount: row.try_get("discount_amount")?,
+        additional_discount_percentage: row.try_get("additional_discount_percentage")?,
         debit_to,
         change_account: row.try_get("account_for_change_amount")?,
         cash_bank_account: row.try_get("cash_bank_account")?,
@@ -134,7 +137,8 @@ async fn load_header(conn: &mut PgConnection, name: &str) -> Result<PosHeader, S
 
 async fn load_items(conn: &mut PgConnection, name: &str) -> Result<Vec<PosItem>, ServerError> {
     let rows = sqlx::query(
-        "SELECT name, item_code, qty, rate, income_account, warehouse, cost_center, project, \
+        "SELECT name, item_code, qty, rate, price_list_rate, discount_amount, discount_percentage, \
+                income_account, warehouse, cost_center, project, \
                 serial_no, batch_no, serial_and_batch_bundle \
          FROM doc_pos_invoice_item WHERE parent = $1 AND parentfield = 'items' \
          ORDER BY idx, name",
@@ -152,14 +156,14 @@ async fn load_items(conn: &mut PgConnection, name: &str) -> Result<Vec<PosItem>,
         let item_code: Option<String> = row.try_get("item_code")?;
         let item_code = item_code
             .filter(|value| !value.trim().is_empty())
-            .ok_or_else(|| ServerError::Validation(format!("item baris {} tanpa kode", index + 1)))?;
+            .ok_or_else(|| {
+                ServerError::Validation(format!("item baris {} tanpa kode", index + 1))
+            })?;
         let income_account: Option<String> = row.try_get("income_account")?;
         let income_account = income_account
             .filter(|value| !value.trim().is_empty())
             .ok_or_else(|| {
-                ServerError::Validation(format!(
-                    "akun pendapatan item '{item_code}' wajib diisi"
-                ))
+                ServerError::Validation(format!("akun pendapatan item '{item_code}' wajib diisi"))
             })?;
         let qty: Decimal = row.try_get("qty")?;
         if qty <= Decimal::ZERO {
@@ -167,11 +171,41 @@ async fn load_items(conn: &mut PgConnection, name: &str) -> Result<Vec<PosItem>,
                 "kuantitas item '{item_code}' harus lebih besar dari 0"
             )));
         }
+        let raw_rate: Decimal = row.try_get("rate")?;
+        let price_list_rate: Decimal = row.try_get("price_list_rate")?;
+        let disc_amt: Decimal = row.try_get("discount_amount")?;
+        let disc_pct: Decimal = row.try_get("discount_percentage")?;
+        if disc_amt < Decimal::ZERO || disc_pct < Decimal::ZERO {
+            return Err(ServerError::Validation(format!(
+                "diskon item '{item_code}' tidak boleh negatif"
+            )));
+        }
+        let (unit_rate, line_discount) = if price_list_rate > Decimal::ZERO {
+            if raw_rate < price_list_rate {
+                (price_list_rate, qty * (price_list_rate - raw_rate))
+            } else if disc_amt > Decimal::ZERO {
+                (price_list_rate, qty * disc_amt)
+            } else if disc_pct > Decimal::ZERO {
+                (
+                    price_list_rate,
+                    qty * price_list_rate * disc_pct / Decimal::from(100),
+                )
+            } else {
+                (raw_rate, Decimal::ZERO)
+            }
+        } else if disc_amt > Decimal::ZERO {
+            (raw_rate, qty * disc_amt)
+        } else if disc_pct > Decimal::ZERO {
+            (raw_rate, qty * raw_rate * disc_pct / Decimal::from(100))
+        } else {
+            (raw_rate, Decimal::ZERO)
+        };
         items.push(PosItem {
             name: row.try_get("name")?,
             item_code,
             qty,
-            rate: row.try_get("rate")?,
+            rate: unit_rate,
+            line_discount,
             income_account,
             warehouse: row.try_get("warehouse")?,
             cost_center: row.try_get("cost_center")?,
@@ -245,7 +279,10 @@ async fn resolve_change_account(
     if change_amount <= Decimal::ZERO {
         return Ok(None);
     }
-    if let Some(account) = explicit.map(str::trim).filter(|account| !account.is_empty()) {
+    if let Some(account) = explicit
+        .map(str::trim)
+        .filter(|account| !account.is_empty())
+    {
         return Ok(Some(account.to_owned()));
     }
     if payments.len() > 1 {
@@ -306,7 +343,9 @@ async fn load_taxes(
     let mut taxes = Vec::with_capacity(kept_original.len());
     for (kept_index, &original) in kept_original.iter().enumerate() {
         let row = &rows[original];
-        let account_head: String = row.try_get::<Option<String>, _>("account_head")?.unwrap_or_default();
+        let account_head: String = row
+            .try_get::<Option<String>, _>("account_head")?
+            .unwrap_or_default();
         let charge_type_raw: Option<String> = row.try_get("charge_type")?;
         let rate: Decimal = row.try_get("rate")?;
         let tax_amount: Decimal = row.try_get("tax_amount")?;
@@ -366,7 +405,7 @@ async fn load_taxes(
 }
 
 /// Resolves a previous-row reference to its ORIGINAL (unfiltered) row index.
-fn previous_row_original(
+pub(crate) fn previous_row_original(
     row_id: Option<&str>,
     names: &[String],
     current: usize,
@@ -383,15 +422,12 @@ fn previous_row_original(
     let index = if let Ok(number) = raw.parse::<usize>() {
         number.saturating_sub(1)
     } else {
-        names
-            .iter()
-            .position(|name| name == raw)
-            .ok_or_else(|| {
-                ServerError::Validation(format!(
-                    "pajak baris {} merujuk row_id '{raw}' yang tidak ditemukan",
-                    current + 1
-                ))
-            })?
+        names.iter().position(|name| name == raw).ok_or_else(|| {
+            ServerError::Validation(format!(
+                "pajak baris {} merujuk row_id '{raw}' yang tidak ditemukan",
+                current + 1
+            ))
+        })?
     };
     if index >= current {
         return Err(ServerError::Validation(format!(
@@ -458,17 +494,37 @@ pub async fn submit_pos_invoice(
     };
     let raw_lines: Vec<(Decimal, Decimal, Decimal)> = items
         .iter()
-        .map(|item| (item.qty, item.rate, Decimal::ZERO))
+        .map(|item| (item.qty, item.rate, item.line_discount))
         .collect();
-    let grand_total = invoice_grand_total(
+    if header.additional_discount_percentage < Decimal::ZERO {
+        return Err(ServerError::Validation(
+            "persentase diskon tambahan POS Invoice tidak boleh negatif".to_owned(),
+        ));
+    }
+    let line_subtotal: Decimal = raw_lines
+        .iter()
+        .map(|&(q, r, d)| (q * r - d).round_dp(trx_dp))
+        .sum();
+    let effective_global_discount = if header.discount_amount > Decimal::ZERO {
+        header.discount_amount
+    } else if header.additional_discount_percentage > Decimal::ZERO {
+        (line_subtotal * header.additional_discount_percentage / Decimal::from(100))
+            .round_dp(trx_dp)
+    } else {
+        header.discount_amount
+    };
+    let schedule = compute_invoice_schedule(
         &raw_lines,
-        header.discount_amount,
+        effective_global_discount,
         false,
         &taxes,
         false,
         trx_dp,
     )
     .map_err(|err| ServerError::Validation(err.to_string()))?;
+    let net_total: Decimal = schedule.line_posting_trx.iter().copied().sum();
+    let total_taxes_and_charges: Decimal = schedule.taxes.iter().map(|t| t.signed_tax_trx).sum();
+    let grand_total = schedule.grand_total_trx;
     if grand_total <= Decimal::ZERO {
         return Err(ServerError::Validation(
             "grand total POS Invoice harus lebih besar dari 0".to_owned(),
@@ -477,7 +533,9 @@ pub async fn submit_pos_invoice(
 
     let paid_amount = payments
         .iter()
-        .try_fold(Decimal::ZERO, |total, payment| total.checked_add(payment.amount))
+        .try_fold(Decimal::ZERO, |total, payment| {
+            total.checked_add(payment.amount)
+        })
         .ok_or_else(|| ServerError::Validation("total pembayaran meluap".to_owned()))?;
     if paid_amount < grand_total {
         return Err(ServerError::Validation(format!(
@@ -516,7 +574,7 @@ pub async fn submit_pos_invoice(
         change_amount_trx: change_amount,
         change_account,
         update_stock: header.update_stock,
-        global_discount_trx: header.discount_amount,
+        global_discount_trx: effective_global_discount,
         discount_account: None,
         lines: items
             .iter()
@@ -524,7 +582,7 @@ pub async fn submit_pos_invoice(
                 detail_no: Some(item.name.clone()),
                 qty: item.qty,
                 rate_trx: item.rate,
-                line_discount_trx: Decimal::ZERO,
+                line_discount_trx: item.line_discount,
                 income_account: item.income_account.clone(),
                 cost_center: item.cost_center.clone(),
                 project: item.project.clone(),
@@ -610,7 +668,13 @@ pub async fn submit_pos_invoice(
         for entry in &stock_plan.stock_ledger_entries {
             insert_sle(tx.tx_mut(), entry).await?;
         }
-        apply_bins(tx.tx_mut(), &header.company, &locks, &stock_plan.resulting_state).await?;
+        apply_bins(
+            tx.tx_mut(),
+            &header.company,
+            &locks,
+            &stock_plan.resulting_state,
+        )
+        .await?;
         stock_ledger_entries = stock_plan.stock_ledger_entries.len();
 
         if let Some(gl) = &stock_plan.ledger_posting_plan {
@@ -631,17 +695,34 @@ pub async fn submit_pos_invoice(
         insert_payment_ledger_entry(tx.tx_mut(), name, index, entry).await?;
     }
 
+    let base_total = quantize2(line_subtotal * header.conversion_rate);
+    let base_net_total = quantize2(net_total * header.conversion_rate);
+    let base_tax_total = quantize2(total_taxes_and_charges * header.conversion_rate);
+    let base_discount = quantize2(effective_global_discount * header.conversion_rate);
     let base_paid = quantize2(paid_amount * header.conversion_rate);
     let base_change = quantize2(change_amount * header.conversion_rate);
     let base_grand_total = quantize2(grand_total * header.conversion_rate);
     let outstanding = (grand_total - paid_amount).max(Decimal::ZERO);
     sqlx::query(
-        "UPDATE doc_pos_invoice SET docstatus = 1, status = 'Paid', grand_total = $2, \
-                base_grand_total = $3, paid_amount = $4, base_paid_amount = $5, \
-                change_amount = $6, base_change_amount = $7, outstanding_amount = $8, \
-                modified = NOW() WHERE name = $1",
+        "UPDATE doc_pos_invoice SET docstatus = 1, status = 'Paid', \
+                total = $2, base_total = $3, net_total = $4, base_net_total = $5, \
+                total_taxes_and_charges = $6, base_total_taxes_and_charges = $7, \
+                discount_amount = $8, base_discount_amount = $9, \
+                grand_total = $10, base_grand_total = $11, \
+                paid_amount = $12, base_paid_amount = $13, \
+                change_amount = $14, base_change_amount = $15, \
+                outstanding_amount = $16, modified = NOW() \
+         WHERE name = $1",
     )
     .bind(name)
+    .bind(line_subtotal)
+    .bind(base_total)
+    .bind(net_total)
+    .bind(base_net_total)
+    .bind(total_taxes_and_charges)
+    .bind(base_tax_total)
+    .bind(effective_global_discount)
+    .bind(base_discount)
     .bind(grand_total)
     .bind(base_grand_total)
     .bind(paid_amount)
@@ -720,7 +801,5 @@ async fn submit_pos_invoice_handler(
     Path(name): Path<String>,
     ApiV1Principal(principal): ApiV1Principal,
 ) -> Result<Json<PosSubmitOutcome>, ServerError> {
-    Ok(Json(
-        submit_pos_invoice(&state, &principal, &name).await?,
-    ))
+    Ok(Json(submit_pos_invoice(&state, &principal, &name).await?))
 }

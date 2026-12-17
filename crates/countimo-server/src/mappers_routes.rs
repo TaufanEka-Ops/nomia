@@ -9,6 +9,9 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::routing::post;
 use chrono::{NaiveDate, Utc};
+use countimo_ledger::{
+    InvoiceTaxChargeLine, TaxAddDeduct, TaxChargeType, compute_invoice_schedule,
+};
 use countimo_manufacturing::{Bom, BomLine, BomOperation, ManufacturingEngine, ProductionPlanItem};
 use countimo_rbac::AuthorizedTx;
 use countimo_types::{AuthPrincipal, CountimoError, Money, PermissionAction, Quantity};
@@ -672,8 +675,8 @@ pub async fn map_document(
     );
 
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
-    ensure_no_discounts(&mut tx, spec, &body.source_name).await?;
     let header = read_source_header(&mut tx, spec, body).await?;
+    ensure_no_discounts(&mut tx, spec, &body.source_name).await?;
     insert_target_header(&mut tx, spec, &new_name, &body.company, &header).await?;
     let items = copy_target_items(
         &mut tx,
@@ -683,19 +686,18 @@ pub async fn map_document(
         header.set_warehouse.as_deref(),
     )
     .await?;
-    let tax_total = copy_target_taxes(&mut tx, spec, &body.source_name, &new_name).await?;
-    let net_total: Decimal = if spec.totals.tracks_amounts() {
-        sqlx::query_scalar(&format!(
-            "SELECT COALESCE(SUM(amount), 0) FROM \"{}\" WHERE parent = $1",
-            spec.target_child
-        ))
-        .bind(&new_name)
-        .fetch_one(&mut **tx.tx_mut())
-        .await?
-    } else {
-        Decimal::ZERO
-    };
-    let grand_total = update_target_totals(&mut tx, spec, &new_name, net_total, tax_total).await?;
+    let (print_total, net_total, tax_total, grand_total) =
+        compute_and_copy_target_taxes(&mut tx, spec, &body.source_name, &new_name).await?;
+    update_target_totals(
+        &mut tx,
+        spec,
+        &new_name,
+        print_total,
+        net_total,
+        tax_total,
+        grand_total,
+    )
+    .await?;
     tx.commit().await?;
 
     Ok(json!({
@@ -1364,28 +1366,136 @@ fn bind_item_field<'q>(
     })
 }
 
-async fn copy_target_taxes(
+async fn compute_and_copy_target_taxes(
     tx: &mut AuthorizedTx<'_>,
     spec: &MapperSpec,
     source_name: &str,
     new_name: &str,
-) -> Result<Decimal, ServerError> {
-    let Some(tax) = spec.totals.tax else {
-        return Ok(Decimal::ZERO);
-    };
-    let source_columns = tax
-        .fields
+) -> Result<(Decimal, Decimal, Decimal, Decimal), ServerError> {
+    if !spec.totals.tracks_amounts() {
+        return Ok((Decimal::ZERO, Decimal::ZERO, Decimal::ZERO, Decimal::ZERO));
+    }
+
+    let item_rows = sqlx::query(&format!(
+        "SELECT qty, rate, amount FROM \"{}\" WHERE parent = $1 ORDER BY idx, name",
+        spec.target_child
+    ))
+    .bind(new_name)
+    .fetch_all(&mut **tx.tx_mut())
+    .await?;
+
+    let print_total: Decimal = item_rows
         .iter()
-        .map(|field| format!("\"{field}\""))
-        .collect::<Vec<_>>()
-        .join(", ");
+        .map(|r| r.try_get::<Decimal, _>("amount").unwrap_or(Decimal::ZERO))
+        .sum();
+    let raw_lines: Vec<(Decimal, Decimal, Decimal)> = item_rows
+        .iter()
+        .map(|r| {
+            Ok((
+                r.try_get::<Decimal, _>("qty")?,
+                r.try_get::<Decimal, _>("rate")?,
+                Decimal::ZERO,
+            ))
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()?;
+
+    let Some(tax) = spec.totals.tax else {
+        return Ok((print_total, print_total, Decimal::ZERO, print_total));
+    };
+
+    let mut select_cols: Vec<String> = vec!["\"name\"".to_owned(), "\"row_id\"".to_owned()];
+    for field in tax.fields {
+        let quoted = format!("\"{field}\"");
+        if !select_cols.contains(&quoted) {
+            select_cols.push(quoted);
+        }
+    }
     let rows = sqlx::query(&format!(
-        "SELECT {source_columns} FROM \"{}\" WHERE parent = $1 ORDER BY idx, name",
+        "SELECT {} FROM \"{}\" WHERE parent = $1 ORDER BY idx, name",
+        select_cols.join(", "),
         tax.source_table
     ))
     .bind(source_name)
     .fetch_all(&mut **tx.tx_mut())
     .await?;
+
+    if rows.is_empty() || raw_lines.is_empty() {
+        return Ok((print_total, print_total, Decimal::ZERO, print_total));
+    }
+
+    let names: Vec<String> = rows.iter().map(|row| row.get("name")).collect();
+    let mut tax_inputs = Vec::with_capacity(rows.len());
+    for (idx, row) in rows.iter().enumerate() {
+        let charge_type_raw: Option<String> = row.try_get("charge_type")?;
+        let rate: Decimal = row.try_get("rate")?;
+        let raw_amount: Decimal = row.try_get("tax_amount")?;
+        let included_in_print_rate: bool = row
+            .try_get::<bool, _>("included_in_print_rate")
+            .unwrap_or(false);
+        let row_id: Option<String> = row.try_get("row_id")?;
+        let charge_type = match charge_type_raw.as_deref().unwrap_or("Actual") {
+            "Actual" => TaxChargeType::Actual {
+                amount_trx: raw_amount,
+            },
+            "On Net Total" => TaxChargeType::OnNetTotal {
+                rate_percent: rate,
+                included_in_print_rate,
+            },
+            "On Previous Row Amount" => TaxChargeType::OnPreviousRowAmount {
+                row_index: crate::pos_routes::previous_row_original(
+                    row_id.as_deref(),
+                    &names,
+                    idx,
+                )?,
+                rate_percent: rate,
+                included_in_print_rate,
+            },
+            "On Previous Row Total" => TaxChargeType::OnPreviousRowTotal {
+                row_index: crate::pos_routes::previous_row_original(
+                    row_id.as_deref(),
+                    &names,
+                    idx,
+                )?,
+                rate_percent: rate,
+                included_in_print_rate,
+            },
+            other => {
+                return Err(ServerError::Validation(format!(
+                    "jenis pajak '{other}' belum didukung pada mapper dokumen"
+                )));
+            }
+        };
+        let is_deduction = match tax.deduct_field {
+            Some(field) => row
+                .try_get::<Option<String>, _>(field)?
+                .is_some_and(|value| value.eq_ignore_ascii_case("Deduct")),
+            None => false,
+        };
+        let account_head = row
+            .try_get::<Option<String>, _>("account_head")?
+            .filter(|a| !a.trim().is_empty())
+            .unwrap_or_else(|| "__tax__".to_owned());
+        tax_inputs.push(InvoiceTaxChargeLine {
+            account_head,
+            charge_type,
+            add_deduct: if is_deduction {
+                TaxAddDeduct::Deduct
+            } else {
+                TaxAddDeduct::Add
+            },
+            cost_center: row.try_get("cost_center").ok().flatten(),
+            project: row.try_get("project").ok().flatten(),
+            description: row.try_get("description").ok().flatten(),
+        });
+    }
+
+    let schedule =
+        compute_invoice_schedule(&raw_lines, Decimal::ZERO, false, &tax_inputs, false, 2)
+            .map_err(|err| ServerError::Validation(err.to_string()))?;
+
+    let net_total: Decimal = schedule.line_posting_trx.iter().copied().sum();
+    let tax_total: Decimal = schedule.taxes.iter().map(|t| t.signed_tax_trx).sum();
+    let grand_total = schedule.grand_total_trx;
 
     let mut columns = vec![
         "name".to_owned(),
@@ -1412,33 +1522,26 @@ async fn copy_target_taxes(
         placeholders.join(", ")
     );
 
-    let mut tax_total = Decimal::ZERO;
+    let mut running_total = net_total;
     for (index, row) in rows.iter().enumerate() {
+        let computed = &schedule.taxes[index];
+        running_total += computed.signed_tax_trx;
         let tax_name = format!("{new_name}-TAX-{}", index + 1);
         let mut query = sqlx::query(&sql)
             .bind(tax_name)
             .bind(new_name)
             .bind(spec.target_doctype)
             .bind(index as i32 + 1);
-        for field in tax.fields {
-            query = bind_tax_field(query, row, field)?;
+        for &field in tax.fields {
+            query = match field {
+                "tax_amount" => query.bind(computed.tax_amount_trx),
+                "total" => query.bind(running_total),
+                _ => bind_tax_field(query, row, field)?,
+            };
         }
         query.execute(&mut **tx.tx_mut()).await?;
-
-        let amount: Decimal = row.try_get("tax_amount")?;
-        let is_deduction = match tax.deduct_field {
-            Some(field) => row
-                .try_get::<Option<String>, _>(field)?
-                .is_some_and(|value| value.eq_ignore_ascii_case("Deduct")),
-            None => false,
-        };
-        if is_deduction {
-            tax_total -= amount;
-        } else {
-            tax_total += amount;
-        }
     }
-    Ok(tax_total)
+    Ok((print_total, net_total, tax_total, grand_total))
 }
 
 fn bind_tax_field<'q>(
@@ -1464,9 +1567,11 @@ async fn update_target_totals(
     tx: &mut AuthorizedTx<'_>,
     spec: &MapperSpec,
     new_name: &str,
+    print_total: Decimal,
     net_total: Decimal,
     tax_total: Decimal,
-) -> Result<Decimal, ServerError> {
+    grand_total: Decimal,
+) -> Result<(), ServerError> {
     let mut columns: Vec<&str> = Vec::new();
     let mut values: Vec<Decimal> = Vec::new();
     if let Some(column) = spec.totals.net_total_col {
@@ -1475,19 +1580,18 @@ async fn update_target_totals(
     }
     if let Some(column) = spec.totals.total_col {
         columns.push(column);
-        values.push(net_total);
+        values.push(print_total);
     }
     if let Some(column) = spec.totals.tax_total_col {
         columns.push(column);
         values.push(tax_total);
     }
-    let grand_total = net_total + tax_total;
     if let Some(column) = spec.totals.grand_total_col {
         columns.push(column);
         values.push(grand_total);
     }
     if columns.is_empty() {
-        return Ok(grand_total);
+        return Ok(());
     }
 
     let assignments = columns
@@ -1506,7 +1610,7 @@ async fn update_target_totals(
         query = query.bind(value);
     }
     query.bind(new_name).execute(&mut **tx.tx_mut()).await?;
-    Ok(grand_total)
+    Ok(())
 }
 
 #[cfg(test)]

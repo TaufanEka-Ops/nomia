@@ -40,7 +40,7 @@ fn principal(company: &str, suffix: u128) -> AuthPrincipal {
         tier: UserTier::Tier1AdminOps,
         device_id: format!("dev-5d-{suffix}"),
         session_id: format!("sess-5d-{suffix}"),
-        roles: vec!["System Manager".to_owned()],
+        roles: vec!["System Manager".to_owned(), "Accounts Manager".to_owned()],
         module_profile: None,
         allowed_companies: vec![company.to_owned()],
         ai_policy: AiAccountPolicy::default(),
@@ -327,4 +327,82 @@ async fn coretax_batch_validates_and_exports_xml_v1() {
         .await
         .unwrap();
     assert!(loaded["xml"].as_str().unwrap().contains("<TaxInvoiceBulk"));
+}
+
+#[tokio::test]
+async fn tier3_stock_user_is_denied_403_on_financial_reports_coretax_seeder_and_logo_upload() {
+    use countimo_server::ServerError;
+    use countimo_server::print_routes::{LogoUploadRequest, upload_logo};
+    use countimo_server::reports_routes::manufacturing_cost;
+
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company = format!("PT I1 RBAC {suffix}");
+    let specs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs");
+    let registry = Arc::new(MetadataRegistry::load_from_dir(&specs).unwrap());
+    let state = countimo_server::AppState::new(pool, registry);
+
+    let stock_user = AuthPrincipal {
+        auth_account_id: format!("acc-stk-{suffix}"),
+        user_id: format!("stk-{suffix}@example.id"),
+        username: "stock-clerk".to_owned(),
+        tier: UserTier::Tier3Staff,
+        device_id: format!("dev-stk-{suffix}"),
+        session_id: format!("sess-stk-{suffix}"),
+        roles: vec!["Stock User".to_owned()],
+        module_profile: None,
+        allowed_companies: vec![company.clone()],
+        ai_policy: AiAccountPolicy::default(),
+    };
+
+    let rep_req = RunReportRequest {
+        company: company.clone(),
+        from_date: None,
+        to_date: None,
+    };
+    assert!(matches!(
+        profit_and_loss(&state, &stock_user, &rep_req).await,
+        Err(ServerError::Forbidden(_))
+    ));
+    assert!(matches!(
+        balance_sheet(&state, &stock_user, &rep_req).await,
+        Err(ServerError::Forbidden(_))
+    ));
+    assert!(matches!(
+        manufacturing_cost(&state, &stock_user, &rep_req).await,
+        Err(ServerError::Forbidden(_))
+    ));
+    assert!(matches!(
+        allocate_nsfp(
+            &state,
+            &stock_user,
+            &NsfpAllocateRequest {
+                company: company.clone(),
+                count: 1,
+                linked_si: None,
+            }
+        )
+        .await,
+        Err(ServerError::Forbidden(_))
+    ));
+    assert!(matches!(
+        seed_company(&state, &stock_user, &company).await,
+        Err(ServerError::Forbidden(_))
+    ));
+    assert!(matches!(
+        upload_logo(
+            &state,
+            &stock_user,
+            &LogoUploadRequest {
+                company: company.clone(),
+                filename: "logo.png".to_owned(),
+                data_base64: "iVBORw0KGgo=".to_owned(),
+            }
+        )
+        .await,
+        Err(ServerError::Forbidden(_))
+    ));
 }

@@ -4,35 +4,34 @@ Seluruh perubahan dicatat secara kronologis sesuai gerbang validasi (*Phase Gate
 
 ---
 
-## `[v0.3.1-phase-2-gap-closure]` — 2026-12-12 (Bukti Cakupan & Dokumentasi Submittable Fase 2)
+## `[v0.3.1-phase-2-gap-closure]` — 2026-12-17 (Penutupan Gap Operasional & Review Fase 2)
 
 ### Ditambahkan
-- **Tes smoke Submittable Fase 2** [`crates/countimo-server/tests/m2_submittable_smoke_pg16.rs`](./crates/countimo-server/tests/m2_submittable_smoke_pg16.rs): menurunkan 61 DocType `submittable` modul Fase 2 langsung dari `specs/doctypes/*.json` (Accounts 27, Buying 4, ERPNext Indonesia Localisation 2, Manufacturing 8, Selling 4, Setup 1, Stock 15), lalu untuk tiap DocType mencoba draf create → submit → cancel lewat router HTTP nyata dan mengklasifikasikan hasilnya secara jujur (`ok`, `needs_payload`, `needs_seed`, `unsupported`). Tes menolak 5xx/panic tak terduga dan mewajibkan core set `delivery_note`, `purchase_receipt`, `stock_entry`, `stock_reconciliation` benar-benar menyelesaikan create → submit → cancel.
-- **Apendiks status implementasi** di [`docs/09-Matriks-Paritas-dan-Ketertelusuran.md`](./docs/09-Matriks-Paritas-dan-Ketertelusuran.md): tabel 61 DocType + ringkasan kategori (tanpa mengubah angka paritas yang ada).
+- **Tes smoke Submittable Fase 2** [`crates/countimo-server/tests/m2_submittable_smoke_pg16.rs`](./crates/countimo-server/tests/m2_submittable_smoke_pg16.rs): menurunkan 61 DocType `submittable` modul Fase 2 langsung dari `specs/doctypes/*.json` (Accounts 27, Buying 4, ERPNext Indonesia Localisation 2, Manufacturing 8, Selling 4, Setup 1, Stock 15), lalu untuk tiap DocType mencoba draf create → submit → cancel lewat router HTTP nyata dan mengklasifikasikan hasilnya secara jujur (`ok`, `needs_payload`, `needs_seed`, `unsupported`).
+- **Apendiks status implementasi** di [`docs/09-Matriks-Paritas-dan-Ketertelusuran.md`](./docs/09-Matriks-Paritas-dan-Ketertelusuran.md): tabel 61 DocType + ringkasan kategori.
+- **Endpoint rekonsiliasi bank terotorisasi** `POST /api/v1/bank-transactions/{name}/reconcile`: memperbarui status `Reconciled`/`Unreconciled` beserta `allocated_amount`/`unallocated_amount` pada `Bank Transaction` draf maupun `Submitted` (`docstatus = 1`).
+- **Lifecycle generik Submittable non-posting** pada `POST /api/v1/docs/{slug}/{name}/submit` dan `/cancel`: mencakup dokumen kontrak/perencanaan/resep (`sales_order`, `purchase_order`, `quotation`, `supplier_quotation`, `request_for_quotation`, `proforma_invoice`, `material_request`, `pick_list`, `production_plan`, `bom`, `bank_transaction`, dll.) dengan `FOR UPDATE`, RLS, `Authorization Rule`, dan stempel `modified_by`, serta delegasi `pos_invoice` ke engine POS.
 
 ### Hasil cakupan (bukti otomatis, bukan klaim)
-- Total 61 | `ok` 4 | `needs_payload` 45 | `needs_seed` 0 | `unsupported` 12.
-- **Cakupan lifecycle generik: 4/61** (`delivery_note`, `purchase_receipt`, `stock_entry`, `stock_reconciliation`) benar-benar menempuh create → submit → cancel. DocType lain dicakup lewat rute khusus (POS, mapper O2C/P2P, voucher stok) bila disebut di dokumentasinya; **57 sisanya adalah backlog yang dilacak untuk Fase 3**.
-- 12 DocType `unsupported` berhasil dibuat sebagai draf tetapi endpoint submit generik belum punya engine selain voucher stok; 45 DocType berhenti di validasi field wajib sehingga butuh payload domain khusus.
+- Smoke tanpa payload khusus: Total 61 | `ok` 9 | `needs_payload` 45 | `needs_seed` 0 | `unsupported` 7 (`0` `unexpected`).
+- Voucher stok (`delivery_note`, `purchase_receipt`, `stock_entry`, `stock_reconciliation`, `landed_cost_voucher`), `pos_invoice`, serta 25 Submittable non-posting berjalan end-to-end lewat endpoint lifecycle; voucher buku besar/manufaktur yang belum tersambung HTTP ditolak eksplisit (`422`) agar tidak pernah berstatus `docstatus = 1` tanpa jurnal.
 
 ### Diperbaiki
-- **Mapper O2C/P2P**: dokumen sumber berdiskon (header `discount_amount`/`additional_discount_percentage` atau diskon baris) kini ditolak eksplisit dengan `Validation` "mapper belum mendukung dokumen sumber berdiskon" alih-alih menghasilkan net total menggelembung dan basis pajak basi. Ini batasan yang didokumentasikan sampai ada engine pajak/total yang dapat dipakai ulang.
-- **Mapper O2C/P2P**: izin `Read` pada DocType sumber kini diperiksa sebelum header dimuat (sebelumnya hanya `Write` target).
-- **Rekonsiliasi stok**: baris ber-serial/batch ditolak dengan `Validation` yang jelas (belum didukung); baris tanpa trace tetap diposting.
-- **Serial masuk**: keunikan kini company/item/serial lintas gudang (bukan per gudang); ketersediaan serial keluar tetap per gudang.
-- **POS**: kembalian multi-metode wajib `account_for_change_amount`; mode tunai memakai akun pembayaran tunai, bukan sekadar pembayaran pertama.
-- **Manufaktur**: beberapa Job Card dengan tarif aktual berbeda untuk operasi yang sama kini ditolak deterministik (bukan first-wins).
-- **BOM Operation `hour_rate`**: `NULL` = fallback tarif workstation, `0` eksplisit = operasi gratis (migrasi `0042_bom_operation_rate_presence.sql`).
-- **Laporan manufaktur**: biaya operasi memakai aturan engine (hourly + overhead workstation), bukan `hour_rate` workstation saja.
-- **`include_item_in_manufacturing`**: diteruskan dari BOM → ekspansi → baris Work Order → posting → laporan; item yang dikecualikan tidak ditransfer/dibiayakan.
+- **C1 & I6 (Lifecycle Atomik & Penutupan Bypass `docstatus`)**: transisi `docstatus` via `PUT /api/v1/docs/{slug}/{name}` diblokir (`422`); bypass SQL mentah di `ai_gate::transition_doc_status` ditutup; `submit_stored_document` & `cancel_stored_document` disatukan dalam satu `AuthorizedTx` (`SELECT ... FOR UPDATE` → engine → update `docstatus`); `App.tsx` memakai `POST .../submit` dan menyimpan identitas draf saat `createDoc` berhasil untuk mencegah draf ganda ketika retry.
+- **C2 & I5a (Jadwal Pajak Mapper & RLS)**: mapper O2C/P2P kini menghitung ulang pajak (`On Net Total`, `Actual`, pajak berantai, PPN inklusif `included_in_print_rate = true`, dan potongan `Deduct`) melalui `countimo_ledger::compute_invoice_schedule` tanpa penghitungan ganda, serta memuat header ber-RLS sebelum `ensure_no_discounts` sehingga dokumen lintas company selalu mengembalikan `404`.
+- **K1, K2, I5b, I5c (POS Server-Side Totals, Diskon Baris, & Retry UI)**: `submit_pos_invoice` menghitung ulang `total`, `net_total`, `total_taxes_and_charges`, `discount_amount` (termasuk diskon baris & `additional_discount_percentage`), dan `grand_total` di sisi server, melewati mutasi stok untuk item jasa (`is_stock_item = FALSE`), mendukung split payment + validasi `account_for_change_amount`, serta `PosView` memanggil `updateDoc` sebelum retry submit.
+- **I1 (Policy Gate RBAC Route Fase 2)**: `ensure_policy` (`DocPerm`) dipasang pada laporan keuangan (`gl_entry`), laporan HPP/progres manufaktur (`bom`/`work_order`), route CoreTax NSFP & batch XML, seeder perusahaan Indonesia, dan upload logo perusahaan.
+- **I2 (Validasi & Advisory Lock Serial Lintas Gudang)**: `ensure_serials_available` memvalidasi ketersediaan serial/batch keluar pada seluruh purpose `StockEntry` (termasuk `MaterialTransfer`/`Manufacture`) dan mengunci `(company, item_code, serial_no)` secara deterministik untuk mencegah duplikasi penerimaan paralel lintas gudang.
+- **I3 & I4 (Cetak `Sales Invoice`, Rekonsiliasi Bank, & Progres WO Multi-Operasi)**: `load_print_source` mendukung `sales_invoice` dan `purchase_order`; `BankReconcileView` memakai endpoint rekonsiliasi terotorisasi; `work_order_progress` memakai `MIN` dari penyelesaian per operasi pada `wo.docstatus = 1` dan `jc.docstatus = 1` serta Desktop memakai aritmetika desimal `BigInt` tanpa float.
 
 ### Verifikasi
+- `cargo fmt --all -- --check`: exit `0` (`0` diff).
 - `cargo run --offline -p countimo-codegen -- --specs-dir specs --out-root . check`: `826/826 DocType up-to-date, 0 drift, 0 errors`.
 - `cargo clippy --workspace --all-targets --offline -- -D warnings`: `0` warning/error.
 - `cargo deny --offline --target x86_64-unknown-linux-gnu check licenses`: `licenses ok` (3 peringatan *allowance* tak terpakai, non-blocking).
-- `DATABASE_URL=postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev COUNTIMO_PG_DUMP_BIN=/nonexistent/pg_dump COUNTIMO_PG_RESTORE_BIN=/nonexistent/pg_restore cargo test --offline --workspace`: `182 passed, 0 failed` (backend `pg_dump`/`pg_restore` container dipaksa karena klien host 17.x tidak kompatibel dengan PG16).
+- `DATABASE_URL=postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev COUNTIMO_PG_DUMP_BIN=/nonexistent/pg_dump COUNTIMO_PG_RESTORE_BIN=/nonexistent/pg_restore cargo test --offline --workspace`: `195 passed, 0 failed` di seluruh 11 crate workspace.
 - `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --offline`: `2 passed, 0 failed`.
-- `npm --prefix apps/desktop run typecheck && npm --prefix apps/desktop run test && npm --prefix apps/desktop run build`: exit `0` (7 berkas / 37 tes lulus, `vite build` sukses).
+- `npm --prefix apps/desktop run typecheck && npm --prefix apps/desktop run test && npm --prefix apps/desktop run build`: exit `0` (`7` berkas / `44` tes Vitest lulus, `vite build` sukses).
 
 ---
 

@@ -442,7 +442,10 @@ describe("Domain desktop views (P4)", () => {
       if (url.includes("/api/v1/docs/bank_transaction?") && (init?.method ?? "GET") === "GET") {
         return jsonResponse({ items: [row], total: 1 });
       }
-      if (url.endsWith("/api/v1/docs/bank_transaction/BTN-1") && init?.method === "PUT") {
+      if (
+        url.endsWith("/api/v1/bank-transactions/BTN-1/reconcile") &&
+        init?.method === "POST"
+      ) {
         return jsonResponse({ ...row, status: "Reconciled" });
       }
       return jsonResponse({}, 404);
@@ -462,9 +465,13 @@ describe("Domain desktop views (P4)", () => {
     expect(await screen.findByRole("button", { name: /Batalkan Cocok/i })).toBeInTheDocument();
     expect(screen.getAllByText("Cocok").length).toBeGreaterThan(0);
 
-    const putCall = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
-    expect(putCall).toBeDefined();
-    expect(JSON.parse(String(putCall![1]?.body))).toEqual({ status: "Reconciled" });
+    const reconcileCall = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        String(input).endsWith("/api/v1/bank-transactions/BTN-1/reconcile") &&
+        init?.method === "POST",
+    );
+    expect(reconcileCall).toBeDefined();
+    expect(JSON.parse(String(reconcileCall![1]?.body))).toEqual({ status: "Reconciled" });
   });
 
   it("BankReconcileView shows an empty state for an empty bank list", async () => {
@@ -741,6 +748,9 @@ describe("Domain desktop views (P4)", () => {
       if (url.endsWith("/api/v1/docs/pos_invoice") && init?.method === "POST") {
         return jsonResponse({ name: "POS-RETRY" });
       }
+      if (url.endsWith("/api/v1/docs/pos_invoice/POS-RETRY") && init?.method === "PUT") {
+        return jsonResponse({ name: "POS-RETRY" });
+      }
       if (url.endsWith("/api/v1/pos/invoices/POS-RETRY/submit")) {
         submitCalls += 1;
         if (submitCalls === 1) {
@@ -778,6 +788,8 @@ describe("Domain desktop views (P4)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Buat & Bayar/i }));
 
     expect(await screen.findByText(/sudah dibuat tetapi gagal dibayar/)).toBeInTheDocument();
+    // Edit warehouse before retry and prove updateDoc syncs the draft prior to re-submitting
+    fireEvent.change(screen.getByLabelText("Gudang"), { target: { value: "Gudang Cadangan" } });
     const retry = await screen.findByRole("button", { name: /Coba submit lagi \(POS-RETRY\)/i });
     fireEvent.click(retry);
 
@@ -787,6 +799,12 @@ describe("Domain desktop views (P4)", () => {
         String(input).endsWith("/api/v1/docs/pos_invoice") && init?.method === "POST",
     );
     expect(createCalls).toHaveLength(1);
+    const updateCalls = fetchMock.mock.calls.filter(
+      ([input, init]) =>
+        String(input).endsWith("/api/v1/docs/pos_invoice/POS-RETRY") && init?.method === "PUT",
+    );
+    expect(updateCalls).toHaveLength(1);
+    expect(JSON.parse(String(updateCalls[0][1]?.body)).items[0].warehouse).toBe("Gudang Cadangan");
     expect(submitCalls).toBe(2);
   });
 
