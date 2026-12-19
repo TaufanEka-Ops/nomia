@@ -4,6 +4,25 @@ Seluruh perubahan dicatat secara kronologis sesuai gerbang validasi (*Phase Gate
 
 ---
 
+## `[v0.4.0-phase-4-linux-native]` — 2026-12-20 (Fase 4: Hardening Runtime & Paket Linux Native)
+
+### Ditambahkan
+- **Konfigurasi runtime server** [`crates/countimo-server/src/runtime_config.rs`](./crates/countimo-server/src/runtime_config.rs): berkas `countimo.env` (`/etc/countimo/countimo.env` atau `COUNTIMO_CONFIG`), override environment, validasi boolean/angka, ringkasan DB tanpa password.
+- **CLI operasional** [`crates/countimo-server/src/main.rs`](./crates/countimo-server/src/main.rs): `serve`, `doctor`, `migrate`, `backup`, `restore --yes`, `bootstrap`, `version`, graceful shutdown SIGTERM/Ctrl-C, scheduler interval dari konfigurasi.
+- **Migrasi aman** [`crates/countimo-server/src/migration.rs`](./crates/countimo-server/src/migration.rs): deteksi migrasi tertunda, backup PostgreSQL otomatis sebelum migrasi, migrasi dibatalkan bila backup gagal.
+- **Paket server Linux native**: [`scripts/package-server-deb.sh`](./scripts/package-server-deb.sh), unit systemd [`packaging/linux/countimo-server.service`](./packaging/linux/countimo-server.service), konfigurasi contoh [`packaging/linux/countimo.env.example`](./packaging/linux/countimo.env.example), panduan [`docs/13-Panduan-Instalasi-Linux-Native.md`](./docs/13-Panduan-Instalasi-Linux-Native.md).
+- **Konfigurasi bundel desktop Linux**: target `deb` + `appimage` di [`apps/desktop/src-tauri/tauri.conf.json`](./apps/desktop/src-tauri/tauri.conf.json) dan skrip [`scripts/build-desktop-linux.sh`](./scripts/build-desktop-linux.sh).
+
+### Verifikasi Fase 4 (Linux native)
+- `cargo fmt --all -- --check`, `cargo clippy --offline --workspace --all-targets -- -D warnings`: lulus.
+- `cargo test --offline --workspace`: seluruh tes lulus, termasuk `m4a_runtime_migration_pg16` (backup pra-migrasi + blokir migrasi saat backup gagal).
+- `countimo-server doctor`: `[OK]` spesifikasi 826 DocType, direktori backup, PostgreSQL terhubung, 0 migrasi tertunda.
+- `scripts/package-server-deb.sh`: menghasilkan `dist/linux/countimo-server_0.1.0_amd64.deb` (~6.9 MB) + `.sha256`; isi paket diverifikasi (`/usr/bin/countimo-server`, unit systemd, specs, config contoh).
+- Desktop: `npm run typecheck`, `npm test` (54 tes), `npm run build`: lulus.
+- **Belum terverifikasi**: artefak `.deb`/`.AppImage` desktop belum dibangun karena `tauri-cli` belum tersedia dan crate `version-compare` tidak tersedia di indeks Cargo offline; perlu dijalankan di mesin/CI dengan toolchain lengkap.
+
+---
+
 ## `[v0.3.1-phase-2-gap-closure]` — 2026-12-17 (Penutupan Gap Operasional & Review Fase 2)
 
 ### Ditambahkan

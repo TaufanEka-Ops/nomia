@@ -1,0 +1,112 @@
+# 13 — Panduan Instalasi Linux Native (Fase 4)
+
+Dokumen ini mencakup paket native Linux untuk **Countimo Server** dan konfigurasi bundel **Countimo Desktop**. Fokus Fase 4 saat ini: Linux native terlebih dahulu (Windows menyusul).
+
+---
+
+## 1. Countimo Server — Paket `.deb`
+
+### Membangun paket
+
+```bash
+scripts/package-server-deb.sh
+```
+
+Menghasilkan:
+
+- `dist/linux/countimo-server_<versi>_<arsitektur>.deb`
+- `dist/linux/countimo-server_<versi>_<arsitektur>.deb.sha256`
+
+Prasyarat build: Rust toolchain, `dpkg-deb`, akses PostgreSQL 16 untuk pengujian.
+
+Isi paket:
+
+- `/usr/bin/countimo-server`
+- `/usr/lib/countimo/specs` (826 DocType)
+- `/lib/systemd/system/countimo-server.service`
+- `/etc/countimo/countimo.env.example`
+- `/usr/share/doc/countimo-server/README-linux.md`
+
+### Instalasi
+
+```bash
+sudo apt install ./dist/linux/countimo-server_0.1.0_amd64.deb
+sudoedit /etc/countimo/countimo.env
+sudo -u countimo countimo-server doctor
+sudo -u countimo countimo-server migrate
+sudo -u countimo countimo-server bootstrap --issue-token
+sudo systemctl start countimo-server
+sudo systemctl status countimo-server
+```
+
+Catatan:
+- `apt install` memasang dependensi `postgresql-client` dan `ca-certificates`.
+- `postinst` membuat user sistem `countimo`, direktori `/var/lib/countimo/{backups,logs}`, menyalin konfigurasi contoh bila `/etc/countimo/countimo.env` belum ada, lalu meng-`enable` service.
+- Service tidak dijalankan otomatis sebelum `DATABASE_URL` diisi dan `migrate` dijalankan.
+
+### Perintah CLI server
+
+| Perintah | Fungsi |
+|---|---|
+| `countimo-server` / `serve` | Menjalankan server HTTP + scheduler |
+| `doctor` | Memeriksa konfigurasi, spesifikasi, backup, koneksi DB, migrasi tertunda |
+| `migrate` | Backup otomatis bila ada migrasi tertunda, lalu migrasi |
+| `backup --out <dir>` | Backup PostgreSQL + checksum SHA-256 |
+| `restore --file <dump> --sha256 <hex> --yes` | Verifikasi checksum lalu restore |
+| `bootstrap ...` | One-time setup token / bootstrap Tier 0 |
+| `version` | Menampilkan versi |
+
+### Konfigurasi
+
+Urutan prioritas: environment proses > `/etc/countimo/countimo.env` (atau `COUNTIMO_CONFIG`) > default.
+
+| Variabel | Default | Keterangan |
+|---|---|---|
+| `DATABASE_URL` | dev lokal | Koneksi PostgreSQL |
+| `COUNTIMO_SPECS_DIR` | `specs` | Direktori spesifikasi |
+| `COUNTIMO_BIND` | `127.0.0.1:8443` | Alamat bind HTTP |
+| `COUNTIMO_BACKUP_DIR` | `backups` | Direktori backup |
+| `COUNTIMO_SCHEDULER_INTERVAL_SECS` | `60` | Interval scheduler (`0` nonaktif) |
+| `COUNTIMO_BACKUP_BEFORE_MIGRATION` | `true` | Backup otomatis sebelum migrasi |
+| `COUNTIMO_SETUP_TOKEN_FILE` | - | Berkas token bootstrap |
+| `RUST_LOG` | `info` | Level log |
+
+### Upgrade aman
+
+1. Pasang `.deb` versi baru.
+2. Jalankan `sudo -u countimo countimo-server migrate` → bila ada migrasi tertunda, server membuat backup lebih dulu; kegagalan backup membatalkan migrasi.
+3. Restart service: `sudo systemctl restart countimo-server`.
+
+---
+
+## 2. Countimo Desktop — Konfigurasi Bundel Linux
+
+`apps/desktop/src-tauri/tauri.conf.json` sudah diaktifkan untuk target Linux:
+
+- `.deb` (dependensi WebKitGTK 4.1, GTK 3, AppIndicator)
+- `.AppImage`
+
+Build:
+
+```bash
+scripts/build-desktop-linux.sh
+# atau hanya deb:
+COUNTIMO_BUNDLES=deb scripts/build-desktop-linux.sh
+```
+
+Prasyarat pada mesin build:
+- Node.js/npm + `apps/desktop/node_modules`
+- Rust toolchain
+- `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`
+- Tauri CLI (`cargo install tauri-cli --locked` atau `npm i -D @tauri-apps/cli`)
+
+**Status jujur saat ini:** konfigurasi dan skrip sudah tersedia, tetapi artefak desktop belum dapat dibangun di lingkungan pengembangan offline ini karena `tauri-cli` belum terpasang dan satu crate (`version-compare`) belum tersedia di indeks Cargo offline. Build bundel desktop perlu diverifikasi di mesin/CI yang memiliki toolchain tersebut.
+
+---
+
+## 3. Belum Termasuk pada Increment Ini
+
+- Installer Windows (NSIS/MSI) dan Windows Service.
+- Auto-updater desktop bertanda tangan.
+- Paket RPM/Fedora.
+- UAT lapangan UMKM dan rilis penuh v1.0.

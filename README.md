@@ -36,6 +36,27 @@ Untuk peta lengkap arsitektur, roadmap Fase 0–4, dan sistem desain visual, lih
 
 ---
 
+## Linux Native (Fase 4)
+
+Panduan lengkap ada di [docs/13-Panduan-Instalasi-Linux-Native.md](./docs/13-Panduan-Instalasi-Linux-Native.md).
+
+```bash
+# Bangun paket .deb server
+scripts/package-server-deb.sh
+
+# Perintah server setelah instalasi
+countimo-server doctor
+countimo-server migrate
+countimo-server backup --out /var/lib/countimo/backups
+countimo-server restore --file <dump> --sha256 <hex> --yes
+
+# Bangun bundle desktop Linux (butuh Tauri CLI + dependensi WebKitGTK)
+scripts/build-desktop-linux.sh
+```
+
+
+---
+
 ## Menjalankan Lingkungan Pengembangan (Fase 2)
 
 1. **Nyalakan PostgreSQL 16 lokal (Podman)**:

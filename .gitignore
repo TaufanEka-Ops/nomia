@@ -3,9 +3,11 @@
 
 # Build & dependencies
 /target/
+/dist/
 **/node_modules/
 apps/desktop/dist/
 apps/desktop/src-tauri/target/
+/dist/
 
 # Generated runtime/build caches & local env
 .env

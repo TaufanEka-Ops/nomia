@@ -1,0 +1,37 @@
+[Unit]
+Description=Countimo Server - ERP Desktop UMKM Indonesia
+Documentation=https://countimo.id/docs
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=countimo
+Group=countimo
+WorkingDirectory=/var/lib/countimo
+EnvironmentFile=-/etc/countimo/countimo.env
+ExecStart=/usr/bin/countimo-server serve
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/var/lib/countimo
+StateDirectory=countimo
+StateDirectoryMode=0750
+ConfigurationDirectory=countimo
+ConfigurationDirectoryMode=0750
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=countimo-server
+
+[Install]
+WantedBy=multi-user.target
