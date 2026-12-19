@@ -69,6 +69,42 @@ const NON_MAPPER_DOMAIN_ACTIONS: &[(&str, &str, &str, &str)] = &[
         "Subcontracting Receipt",
         "Petakan Perintah Subkontrak menjadi draf Penerimaan Barang Maklon (Fase 3).",
     ),
+    (
+        "upsert_contact",
+        "Contact",
+        "Contact",
+        "Buat atau perbarui kontak beserta email, telepon, dan tautan dokumen (Fase 3).",
+    ),
+    (
+        "validate_lower_deduction_certificate",
+        "Lower Deduction Certificate",
+        "Lower Deduction Certificate",
+        "Validasi sertifikat potongan pajak lebih rendah terhadap tanggal dan batas nilai (Fase 3).",
+    ),
+    (
+        "create_import_supplier_invoice",
+        "Import Supplier Invoice",
+        "Import Supplier Invoice",
+        "Buat konfigurasi impor faktur pemasok daerah (Fase 3).",
+    ),
+    (
+        "bulk_update_documents",
+        "Bulk Update",
+        "Bulk Transaction Log Detail",
+        "Perbarui massal dokumen dan catat log transaksi massal (Fase 3).",
+    ),
+    (
+        "sync_edi_code_list",
+        "Code List",
+        "Common Code",
+        "Impor dan sinkronkan daftar kode EDI beserta kode umumnya (Fase 3).",
+    ),
+    (
+        "lookup_common_code",
+        "Common Code",
+        "Common Code",
+        "Cari kode umum EDI berdasarkan daftar kode (Fase 3).",
+    ),
 ];
 
 fn mapper_action_json(spec: &MapperSpec) -> Value {
@@ -150,6 +186,25 @@ impl DomainProvider for ServerDomainProvider {
                     "export CoreTax adalah final action; wajib konfirmasi penuh".to_owned(),
                 ));
             }
+            let state = AppState::new(self.pool.clone(), self.registry.clone());
+            if matches!(
+                method,
+                "upsert_contact"
+                    | "validate_lower_deduction_certificate"
+                    | "create_import_supplier_invoice"
+                    | "import_supplier_invoices"
+                    | "bulk_update_documents"
+                    | "bulk_update"
+                    | "sync_edi_code_list"
+                    | "import_code_list"
+                    | "lookup_common_code"
+            ) {
+                return crate::operational_extra_routes::call_domain_action(
+                    &state, principal, method, args,
+                )
+                .await
+                .map_err(|err| CountimoError::ValidationFailed(err.to_string()));
+            }
             let company = args
                 .get("company")
                 .and_then(Value::as_str)
@@ -166,7 +221,6 @@ impl DomainProvider for ServerDomainProvider {
                 company,
                 source_name: source_name.to_owned(),
             };
-            let state = AppState::new(self.pool.clone(), self.registry.clone());
             if method == "make_work_orders_from_production_plan" {
                 return mappers_routes::make_work_orders_from_production_plan(
                     &state, principal, &body,
