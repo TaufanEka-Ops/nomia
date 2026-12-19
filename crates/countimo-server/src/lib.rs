@@ -29,6 +29,7 @@ pub mod print_routes;
 pub mod reports_routes;
 pub mod repost_worker;
 pub mod setup_routes;
+pub mod subcontracting_lifecycle_routes;
 pub mod tree;
 pub mod workflow_transition_routes;
 

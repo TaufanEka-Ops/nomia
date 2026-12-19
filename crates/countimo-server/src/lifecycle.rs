@@ -722,6 +722,16 @@ pub(crate) async fn submit_generic_document_in_tx(
         )
         .await;
     }
+    if crate::subcontracting_lifecycle_routes::is_subcontracting_voucher_slug(slug) {
+        ensure_policy(state, principal, slug, PermissionAction::Submit).await?;
+        let _ =
+            verify_doc_authz_in_tx(conn, state, principal, slug, name, PermissionAction::Submit)
+                .await?;
+        return crate::subcontracting_lifecycle_routes::submit_subcontracting_voucher_in_tx(
+            conn, principal, slug, name,
+        )
+        .await;
+    }
     if !is_non_posting_submittable_slug(slug) {
         let parsed =
             DoctypeSlug::parse(slug).map_err(|err| ServerError::Validation(err.to_string()))?;
@@ -819,6 +829,16 @@ pub(crate) async fn cancel_generic_document_in_tx(
             verify_doc_authz_in_tx(conn, state, principal, slug, name, PermissionAction::Cancel)
                 .await?;
         return crate::assets_lifecycle_routes::cancel_asset_voucher_in_tx(
+            conn, principal, slug, name,
+        )
+        .await;
+    }
+    if crate::subcontracting_lifecycle_routes::is_subcontracting_voucher_slug(slug) {
+        ensure_policy(state, principal, slug, PermissionAction::Cancel).await?;
+        let _ =
+            verify_doc_authz_in_tx(conn, state, principal, slug, name, PermissionAction::Cancel)
+                .await?;
+        return crate::subcontracting_lifecycle_routes::cancel_subcontracting_voucher_in_tx(
             conn, principal, slug, name,
         )
         .await;

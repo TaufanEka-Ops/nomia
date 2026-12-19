@@ -57,6 +57,18 @@ const NON_MAPPER_DOMAIN_ACTIONS: &[(&str, &str, &str, &str)] = &[
         "Tax Invoice",
         "Ekspor batch faktur pajak XML CoreTax DJP (Fase 2/3).",
     ),
+    (
+        "make_subcontracting_order_from_purchase_order",
+        "Purchase Order",
+        "Subcontracting Order",
+        "Petakan Pesanan Pembelian maklon menjadi draf Perintah Subkontrak beserta kebutuhan bahan baku (Fase 3).",
+    ),
+    (
+        "make_subcontracting_receipt_from_subcontracting_order",
+        "Subcontracting Order",
+        "Subcontracting Receipt",
+        "Petakan Perintah Subkontrak menjadi draf Penerimaan Barang Maklon (Fase 3).",
+    ),
 ];
 
 fn mapper_action_json(spec: &MapperSpec) -> Value {

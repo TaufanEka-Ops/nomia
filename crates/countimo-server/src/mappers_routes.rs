@@ -651,6 +651,12 @@ pub async fn map_document(
     action: &str,
     body: &MapperRequest,
 ) -> Result<Value, ServerError> {
+    if let Some(result) =
+        crate::subcontracting_lifecycle_routes::try_map_document(state, principal, action, body)
+            .await?
+    {
+        return Ok(result);
+    }
     let spec = spec_for(action)
         .ok_or_else(|| ServerError::Validation(format!("mapper '{action}' tidak dikenal")))?;
     if !principal.tier.is_admin_server()
