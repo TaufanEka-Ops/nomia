@@ -47,7 +47,7 @@ async fn catalog(
     State(_state): State<AppState>,
     ApiV1Principal(_principal): ApiV1Principal,
 ) -> Json<Value> {
-    let items: Vec<Value> = CATALOG
+    let mut items: Vec<Value> = CATALOG
         .iter()
         .map(|(id, label)| {
             json!({
@@ -57,10 +57,21 @@ async fn catalog(
             })
         })
         .collect();
+    for spec in crate::report_engine::all_specs() {
+        items.push(json!({
+            "id": spec.id,
+            "label": spec.label,
+            "module": spec.module,
+            "available": true,
+        }));
+    }
     Json(json!({ "items": items, "total": items.len() }))
 }
 
-fn ensure_report_company(principal: &AuthPrincipal, company: &str) -> Result<(), ServerError> {
+pub(crate) fn ensure_report_company(
+    principal: &AuthPrincipal,
+    company: &str,
+) -> Result<(), ServerError> {
     if !principal.tier.is_admin_server()
         && !principal
             .allowed_companies
@@ -102,9 +113,18 @@ async fn run(
         "project_cost_summary" | "timesheet_cost_summary" => {
             Ok(Json(project_cost_summary(&state, &principal, &body).await?))
         }
-        other => Err(ServerError::Validation(format!(
-            "laporan '{other}' belum tersedia pada server (catalog available=false)"
-        ))),
+        other => {
+            if let Some(spec) = crate::report_engine::spec_for(other) {
+                Ok(Json(
+                    crate::report_engine::run_grouped_report(&state, &principal, &body, spec)
+                        .await?,
+                ))
+            } else {
+                Err(ServerError::Validation(format!(
+                    "laporan '{other}' belum tersedia pada server (catalog available=false)"
+                )))
+            }
+        }
     }
 }
 

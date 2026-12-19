@@ -33,6 +33,7 @@ pub mod operational_lifecycle_routes;
 pub mod pos_routes;
 pub mod print_routes;
 pub mod quality_management_routes;
+pub mod report_engine;
 pub mod reports_routes;
 pub mod repost_worker;
 pub mod setup_routes;
