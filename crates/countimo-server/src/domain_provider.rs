@@ -105,6 +105,18 @@ const NON_MAPPER_DOMAIN_ACTIONS: &[(&str, &str, &str, &str)] = &[
         "Common Code",
         "Cari kode umum EDI berdasarkan daftar kode (Fase 3).",
     ),
+    (
+        "ingest_knowledge_base",
+        "Flow Knowledge Base",
+        "Flow Knowledge Source",
+        "Ingest dokumen/SOP UMKM ke basis pengetahuan Flow (Fase 3).",
+    ),
+    (
+        "search_knowledge_base",
+        "Flow Knowledge Base",
+        "Flow Knowledge Chunk",
+        "Cari potongan SOP lokal UMKM pada basis pengetahuan Flow (Fase 3).",
+    ),
 ];
 
 fn mapper_action_json(spec: &MapperSpec) -> Value {
@@ -200,6 +212,19 @@ impl DomainProvider for ServerDomainProvider {
                     | "lookup_common_code"
             ) {
                 return crate::operational_extra_routes::call_domain_action(
+                    &state, principal, method, args,
+                )
+                .await
+                .map_err(|err| CountimoError::ValidationFailed(err.to_string()));
+            }
+            if matches!(
+                method,
+                "ingest_knowledge_base"
+                    | "sync_knowledge_source"
+                    | "search_knowledge_base"
+                    | "retrieve_knowledge_base"
+            ) {
+                return crate::knowledge_base_routes::call_domain_action(
                     &state, principal, method, args,
                 )
                 .await
@@ -404,7 +429,7 @@ impl DomainProvider for ServerDomainProvider {
 
     fn search_knowledge<'a>(
         &'a self,
-        _principal: &'a AuthPrincipal,
+        principal: &'a AuthPrincipal,
         query: &'a str,
     ) -> BoxFuture<'a, Value> {
         Box::pin(async move {
@@ -428,9 +453,22 @@ impl DomainProvider for ServerDomainProvider {
                     }
                 }
             }
+            let state = AppState::new(self.pool.clone(), self.registry.clone());
+            if let Ok(payload) =
+                crate::knowledge_base_routes::search_knowledge(&state, principal, None, query, 10)
+                    .await
+                && let Some(chunk_matches) = payload.get("matches").and_then(Value::as_array)
+            {
+                for item in chunk_matches {
+                    matches.push(item.clone());
+                    if matches.len() >= 15 {
+                        break;
+                    }
+                }
+            }
             Ok(json!({
                 "matches": matches,
-                "status": "phase_1_metadata_fts"
+                "status": "phase_3_knowledge_base_fts"
             }))
         })
     }

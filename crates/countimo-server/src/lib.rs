@@ -21,6 +21,7 @@ pub mod domain_provider;
 pub mod error;
 pub mod extended_accounting_lifecycle_routes;
 pub mod fetch_from;
+pub mod knowledge_base_routes;
 pub mod ledger_lifecycle_routes;
 pub mod lifecycle;
 pub mod manufacturing_lifecycle_routes;
@@ -154,6 +155,7 @@ pub fn build_app_with_state(state: AppState) -> Router {
         .merge(ai_gate::router())
         .merge(repost_worker::router())
         .merge(lifecycle::router())
+        .merge(knowledge_base_routes::router())
         .merge(pos_routes::router())
         .merge(operational_extra_routes::router())
         .merge(mappers_routes::router())
