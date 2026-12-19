@@ -337,6 +337,9 @@ impl DomainProvider for ServerDomainProvider {
                 "work_order_progress" => {
                     reports_routes::work_order_progress(&state, principal, &request).await
                 }
+                "project_cost_summary" | "timesheet_cost_summary" => {
+                    reports_routes::project_cost_summary(&state, principal, &request).await
+                }
                 other => Err(crate::ServerError::Validation(format!(
                     "laporan '{other}' tidak dikenal"
                 ))),

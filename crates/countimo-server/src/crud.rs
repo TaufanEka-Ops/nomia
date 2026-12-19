@@ -371,7 +371,9 @@ fn default_value_for(f: &FieldSpec) -> Option<Value> {
         FieldType::Date if raw.eq_ignore_ascii_case("Today") => {
             Some(Value::String(Utc::now().date_naive().to_string()))
         }
-        FieldType::Datetime if raw.eq_ignore_ascii_case("Now") => {
+        FieldType::Datetime
+            if raw.eq_ignore_ascii_case("Now") || raw.eq_ignore_ascii_case("Today") =>
+        {
             Some(Value::String(Utc::now().to_rfc3339()))
         }
         FieldType::Time if raw.eq_ignore_ascii_case("Now") => {

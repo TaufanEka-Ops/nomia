@@ -22,9 +22,10 @@ use sqlx::{PgConnection, Row};
 use crate::AppState;
 use crate::ServerError;
 use crate::auth_routes::ApiV1Principal;
+use crate::ledger_lifecycle_routes::{cancel_posting_artifacts, load_ledger_context};
 use crate::lifecycle::{
-    acquire_locks, apply_bins, enqueue_repost, ensure_policy, ensure_serials_available, insert_sle,
-    is_backdated, load_bins,
+    CancelOutcome, acquire_locks, apply_bins, enqueue_repost, ensure_policy,
+    ensure_serials_available, insert_sle, is_backdated, load_bins,
 };
 use crate::repost_worker::{insert_gl_entry, insert_payment_ledger_entry, load_stock_context};
 
@@ -744,6 +745,70 @@ pub(crate) async fn submit_pos_invoice_in_tx(
         gl_entries: ledger_plan.gl_entries.len() + stock_gl_entries,
         stock_ledger_entries,
         repost_queued,
+    })
+}
+
+/// In-transaction POS Invoice cancel used by the generic lifecycle endpoint.
+pub(crate) async fn cancel_pos_invoice_in_tx(
+    conn: &mut PgConnection,
+    principal: &AuthPrincipal,
+    name: &str,
+) -> Result<CancelOutcome, ServerError> {
+    let row = sqlx::query(
+        "SELECT company, posting_date, docstatus FROM doc_pos_invoice \
+         WHERE name = $1 FOR UPDATE",
+    )
+    .bind(name)
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or_else(|| ServerError::NotFound(format!("POS Invoice '{name}' tidak ditemukan")))?;
+    let company: Option<String> = row.try_get("company")?;
+    let company = company.ok_or_else(|| {
+        ServerError::Validation(format!("POS Invoice '{name}' tidak memiliki company"))
+    })?;
+    if !principal
+        .allowed_companies
+        .iter()
+        .any(|allowed| allowed == &company)
+        && !(principal.tier.is_admin_server() && principal.allowed_companies.is_empty())
+    {
+        return Err(ServerError::Forbidden(format!(
+            "principal tidak berwenang pada company '{company}'"
+        )));
+    }
+    let docstatus: i16 = row.try_get("docstatus")?;
+    if docstatus != 1 {
+        return Err(ServerError::Conflict(format!(
+            "POS Invoice '{name}' berstatus {docstatus} (harus submitted)"
+        )));
+    }
+    let posting_date: Option<NaiveDate> = row.try_get("posting_date")?;
+    let posting_date = posting_date.unwrap_or_else(|| chrono::Utc::now().date_naive());
+    let ctx = load_ledger_context(&mut *conn, &company, posting_date, principal).await?;
+    let artifacts = cancel_posting_artifacts(
+        &mut *conn,
+        &company,
+        &ctx,
+        &[name.to_owned()],
+        &[name.to_owned(), format!("STK-{name}")],
+        &[name.to_owned()],
+        &format!("CANCEL-POS-{name}"),
+        false,
+    )
+    .await?;
+    sqlx::query(
+        "UPDATE doc_pos_invoice SET docstatus = 2, modified = NOW(), modified_by = $2 \
+         WHERE name = $1",
+    )
+    .bind(name)
+    .bind(&principal.user_id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(CancelOutcome {
+        voucher_type: "POS Invoice".to_owned(),
+        voucher_no: name.to_owned(),
+        cancelled_sle: artifacts.cancelled_sle,
+        reversed_gl: artifacts.reversed_gl,
     })
 }
 

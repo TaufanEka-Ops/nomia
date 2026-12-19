@@ -343,6 +343,83 @@ const PICK_LIST_ITEM_FIELDS: &[ItemFieldSpec] = &[
     text("name", "pick_list_item"),
 ];
 
+const OPPORTUNITY_ITEM_FIELDS: &[ItemFieldSpec] = &[
+    text("item_code", "item_code"),
+    text("item_name", "item_name"),
+    copied_decimal("qty"),
+    copied_decimal("rate"),
+    copied_decimal("amount"),
+    copied("uom"),
+];
+
+const LEAD_OPPORTUNITY_HEADERS: &[HeaderFieldSpec] = &[
+    HeaderFieldSpec {
+        source: "company_name",
+        target: "customer_name",
+    },
+    HeaderFieldSpec {
+        source: "email_id",
+        target: "contact_email",
+    },
+    HeaderFieldSpec {
+        source: "mobile_no",
+        target: "contact_mobile",
+    },
+    HeaderFieldSpec {
+        source: "website",
+        target: "website",
+    },
+    HeaderFieldSpec {
+        source: "industry",
+        target: "industry",
+    },
+    HeaderFieldSpec {
+        source: "territory",
+        target: "territory",
+    },
+];
+
+const OPPORTUNITY_TO_QUOTATION_HEADERS: &[HeaderFieldSpec] = &[
+    HeaderFieldSpec {
+        source: "name",
+        target: "opportunity",
+    },
+    HeaderFieldSpec {
+        source: "customer_name",
+        target: "customer_name",
+    },
+];
+
+const OPPORTUNITY_TO_SUPPLIER_QUOTATION_HEADERS: &[HeaderFieldSpec] = &[
+    HeaderFieldSpec {
+        source: "name",
+        target: "opportunity",
+    },
+    HeaderFieldSpec {
+        source: "party_name",
+        target: "supplier_name",
+    },
+];
+
+const ISSUE_TO_MAINTENANCE_VISIT_HEADERS: &[HeaderFieldSpec] = &[
+    HeaderFieldSpec {
+        source: "customer_name",
+        target: "customer_name",
+    },
+    HeaderFieldSpec {
+        source: "contact",
+        target: "contact_person",
+    },
+    HeaderFieldSpec {
+        source: "raised_by",
+        target: "contact_email",
+    },
+    HeaderFieldSpec {
+        source: "subject",
+        target: "customer_feedback",
+    },
+];
+
 /// Single source of truth for the O2C/P2P mapper catalog.
 pub static MAPPER_SPECS: &[MapperSpec] = &[
     MapperSpec {
@@ -621,6 +698,98 @@ pub static MAPPER_SPECS: &[MapperSpec] = &[
         item_fields: PICK_LIST_ITEM_FIELDS,
         totals: SALES_TOTALS,
     },
+    MapperSpec {
+        action: "make_opportunity_from_lead",
+        source_slug: "lead",
+        source_doctype: "Lead",
+        source_table: "doc_lead",
+        source_child: "doc_opportunity_item",
+        target_slug: "opportunity",
+        target_doctype: "Opportunity",
+        target_table: "doc_opportunity",
+        target_child: "doc_opportunity_item",
+        source_party_col: "lead_name",
+        target_party_col: "party_name",
+        suffix: "OPP",
+        description_id: "Petakan Lead menjadi draf Peluang Penjualan (Fase 3).",
+        date_sources: &[],
+        date_target: Some("transaction_date"),
+        copy_title: true,
+        copy_warehouse: false,
+        warehouse_source: None,
+        header_fields: LEAD_OPPORTUNITY_HEADERS,
+        item_fields: &[],
+        totals: QUANTITY_ONLY_TOTALS,
+    },
+    MapperSpec {
+        action: "make_quotation_from_opportunity",
+        source_slug: "opportunity",
+        source_doctype: "Opportunity",
+        source_table: "doc_opportunity",
+        source_child: "doc_opportunity_item",
+        target_slug: "quotation",
+        target_doctype: "Quotation",
+        target_table: "doc_quotation",
+        target_child: "doc_quotation_item",
+        source_party_col: "party_name",
+        target_party_col: "party_name",
+        suffix: "QTN",
+        description_id: "Petakan Peluang Penjualan menjadi draf Penawaran Penjualan (Fase 3).",
+        date_sources: &["transaction_date"],
+        date_target: Some("transaction_date"),
+        copy_title: true,
+        copy_warehouse: false,
+        warehouse_source: None,
+        header_fields: OPPORTUNITY_TO_QUOTATION_HEADERS,
+        item_fields: OPPORTUNITY_ITEM_FIELDS,
+        totals: SALES_TOTALS,
+    },
+    MapperSpec {
+        action: "make_supplier_quotation_from_opportunity",
+        source_slug: "opportunity",
+        source_doctype: "Opportunity",
+        source_table: "doc_opportunity",
+        source_child: "doc_opportunity_item",
+        target_slug: "supplier_quotation",
+        target_doctype: "Supplier Quotation",
+        target_table: "doc_supplier_quotation",
+        target_child: "doc_supplier_quotation_item",
+        source_party_col: "party_name",
+        target_party_col: "supplier",
+        suffix: "SQ",
+        description_id: "Petakan Peluang Penjualan menjadi draf Penawaran Pemasok (Fase 3).",
+        date_sources: &["transaction_date"],
+        date_target: Some("transaction_date"),
+        copy_title: true,
+        copy_warehouse: false,
+        warehouse_source: None,
+        header_fields: OPPORTUNITY_TO_SUPPLIER_QUOTATION_HEADERS,
+        item_fields: OPPORTUNITY_ITEM_FIELDS,
+        totals: PURCHASE_TOTALS,
+    },
+    MapperSpec {
+        action: "make_maintenance_visit_from_issue",
+        source_slug: "issue",
+        source_doctype: "Issue",
+        source_table: "doc_issue",
+        source_child: "doc_maintenance_visit_purpose",
+        target_slug: "maintenance_visit",
+        target_doctype: "Maintenance Visit",
+        target_table: "doc_maintenance_visit",
+        target_child: "doc_maintenance_visit_purpose",
+        source_party_col: "customer",
+        target_party_col: "customer",
+        suffix: "MVS",
+        description_id: "Petakan Keluhan Pelanggan menjadi draf Kunjungan Pemeliharaan (Fase 3).",
+        date_sources: &["opening_date"],
+        date_target: Some("mntc_date"),
+        copy_title: false,
+        copy_warehouse: false,
+        warehouse_source: None,
+        header_fields: ISSUE_TO_MAINTENANCE_VISIT_HEADERS,
+        item_fields: &[],
+        totals: QUANTITY_ONLY_TOTALS,
+    },
 ];
 
 /// Resolves an action name to its declarative spec.
@@ -684,6 +853,7 @@ pub async fn map_document(
     let header = read_source_header(&mut tx, spec, body).await?;
     ensure_no_discounts(&mut tx, spec, &body.source_name).await?;
     insert_target_header(&mut tx, spec, &new_name, &body.company, &header).await?;
+    apply_spec_defaults(&mut tx, spec, &new_name).await?;
     let items = copy_target_items(
         &mut tx,
         spec,
@@ -1161,8 +1331,10 @@ async fn read_source_header(
     // Mapping is a business transition: a draft source has not been approved
     // yet and a cancelled source is void. Only submitted documents may become
     // a new target document.
+    let document_source = matches!(spec.source_slug, "lead" | "opportunity" | "issue");
     match header.try_get::<i16, _>("source_docstatus")? {
         1 => {}
+        0 if document_source => {}
         0 => {
             return Err(ServerError::Validation(format!(
                 "sumber '{}' masih draft; submit dokumen sumber terlebih dahulu",
@@ -1232,7 +1404,12 @@ async fn insert_target_header(
     columns.push("docstatus".to_owned());
     placeholders.push("0".to_owned());
     columns.push("status".to_owned());
-    placeholders.push("'Draft'".to_owned());
+    let initial_status = if spec.target_slug == "opportunity" {
+        "'Open'"
+    } else {
+        "'Draft'"
+    };
+    placeholders.push(initial_status.to_owned());
     if spec.copy_title {
         // `title` is seeded from the document name ($1), so it adds no bind.
         columns.push("title".to_owned());
@@ -1271,6 +1448,64 @@ async fn insert_target_header(
     Ok(())
 }
 
+async fn apply_spec_defaults(
+    tx: &mut AuthorizedTx<'_>,
+    spec: &MapperSpec,
+    new_name: &str,
+) -> Result<(), ServerError> {
+    let sql = match spec.target_slug {
+        "opportunity" => {
+            "UPDATE doc_opportunity SET \
+                naming_series = COALESCE(NULLIF(naming_series, ''), 'CRM-OPP-.YYYY.-'), \
+                opportunity_from = COALESCE(NULLIF(opportunity_from, ''), 'Lead'), \
+                status = 'Open', \
+                sales_stage = COALESCE(NULLIF(sales_stage, ''), 'Prospecting'), \
+                transaction_date = COALESCE(transaction_date, CURRENT_DATE), \
+                modified = NOW() \
+             WHERE name = $1"
+        }
+        "quotation" => {
+            "UPDATE doc_quotation SET \
+                naming_series = COALESCE(NULLIF(naming_series, ''), 'SAL-QTN-.YYYY.-'), \
+                quotation_to = COALESCE(NULLIF(quotation_to, ''), 'Customer'), \
+                currency = COALESCE(NULLIF(currency, ''), 'IDR'), \
+                conversion_rate = COALESCE(NULLIF(conversion_rate, 0), 1), \
+                selling_price_list = COALESCE(NULLIF(selling_price_list, ''), 'Standard Selling'), \
+                plc_conversion_rate = COALESCE(NULLIF(plc_conversion_rate, 0), 1), \
+                status = 'Draft', \
+                transaction_date = COALESCE(transaction_date, CURRENT_DATE), \
+                modified = NOW() \
+             WHERE name = $1"
+        }
+        "supplier_quotation" => {
+            "UPDATE doc_supplier_quotation SET \
+                naming_series = COALESCE(NULLIF(naming_series, ''), 'PUR-SQTN-.YYYY.-'), \
+                currency = COALESCE(NULLIF(currency, ''), 'IDR'), \
+                conversion_rate = COALESCE(NULLIF(conversion_rate, 0), 1), \
+                status = 'Draft', \
+                transaction_date = COALESCE(transaction_date, CURRENT_DATE), \
+                modified = NOW() \
+             WHERE name = $1"
+        }
+        "maintenance_visit" => {
+            "UPDATE doc_maintenance_visit SET \
+                naming_series = COALESCE(NULLIF(naming_series, ''), 'MAT-MVS-.YYYY.-'), \
+                completion_status = COALESCE(NULLIF(completion_status, ''), 'Partially Completed'), \
+                maintenance_type = COALESCE(NULLIF(maintenance_type, ''), 'Unscheduled'), \
+                status = 'Draft', \
+                mntc_date = COALESCE(mntc_date, CURRENT_DATE), \
+                modified = NOW() \
+             WHERE name = $1"
+        }
+        _ => return Ok(()),
+    };
+    sqlx::query(sql)
+        .bind(new_name)
+        .execute(&mut **tx.tx_mut())
+        .await?;
+    Ok(())
+}
+
 async fn copy_target_items(
     tx: &mut AuthorizedTx<'_>,
     spec: &MapperSpec,
@@ -1278,6 +1513,9 @@ async fn copy_target_items(
     new_name: &str,
     fallback_warehouse: Option<&str>,
 ) -> Result<usize, ServerError> {
+    if spec.item_fields.is_empty() {
+        return Ok(0);
+    }
     let mut source_columns: Vec<&str> = Vec::new();
     for field in spec.item_fields {
         match field.source {

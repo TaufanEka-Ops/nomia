@@ -1353,98 +1353,93 @@ divalidasi di tes: **61 total** dengan rincian Accounts 27, Buying 4,
 ERPNext Indonesia Localisation 2, Manufacturing 8, Selling 4, Setup 1, Stock 15.
 
 **Cara status ditentukan:** untuk tiap DocType tes mencoba `POST /api/v1/docs/{slug}`
-(payload draf minimal, `company` bila ada). Jika draf berhasil dibuat, tes mencoba
-`POST /api/v1/docs/{slug}/{name}/submit` lalu `/cancel`. Kegagalan diklasifikasikan:
+(payload domain untuk engine yang sudah tersambung, atau payload field wajib generik).
+Jika draf berhasil dibuat, tes mencoba `POST /api/v1/docs/{slug}/{name}/submit` lalu
+`/cancel`. Kegagalan diklasifikasikan:
 
 - `ok` — create → submit → cancel benar-benar berhasil;
 - `needs_payload` — ditolak karena field/item wajib yang spesifik domain belum diisi;
 - `needs_seed` — draf diterima tetapi submit butuh master data/stok rujukan;
 - `unsupported` — endpoint lifecycle generik belum punya engine untuk DocType tersebut.
 
-**Ringkasan eksekusi terakhir:** total 61 | `ok` 4 | `needs_payload` 45 |
-`needs_seed` 0 | `unsupported` 12.
+**Ringkasan eksekusi terakhir:** total 61 | `ok` 54 | `needs_payload` 0 |
+`needs_seed` 0 | `unsupported` 7.
 
-**Batas klaim:** hanya **4/61** yang terbukti menempuh lifecycle generik
-create → submit → cancel (`delivery_note`, `purchase_receipt`, `stock_entry`,
-`stock_reconciliation`). DocType lain dicakup lewat rute khusus (POS, mapper O2C/P2P,
-voucher stok) bila disebut di dokumentasinya; **57 sisanya adalah backlog yang dilacak
-untuk Fase 3**. Label rilis `v0.3.1-phase-2-gap-closure` adalah *increment penutupan gap*,
-bukan pernyataan bahwa seluruh Fase 2 selesai operasional.
+**Cakupan engine lifecycle yang terbukti `ok`:** voucher stok inti
+(`delivery_note`, `purchase_receipt`, `stock_entry`, `stock_reconciliation`,
+`landed_cost_voucher`), voucher buku besar (`journal_entry`, `payment_entry`,
+`sales_invoice`, `purchase_invoice`, `period_closing_voucher`), POS Invoice, manufaktur
+(`work_order`, `job_card`), serta seluruh DocType non-posting yang telah disambungkan
+ke transisi status generik (termasuk `timesheet`/maintenance pada jalur operasional).
 
-**Core set yang dibuktikan penuh create → submit → cancel:** `delivery_note`,
-`purchase_receipt`, `stock_entry`, `stock_reconciliation` (keempatnya voucher stok yang
-ditangani `lifecycle.rs`, dengan company, item, dan gudang yang di-seed tes).
-
-> Catatan jujur: 12 DocType `unsupported` berhasil dibuat sebagai draf tetapi
-> `POST /api/v1/docs/{slug}/{name}/submit` generik hanya melayani voucher stok
-> (`delivery_note`, `purchase_receipt`, `stock_entry`, `stock_reconciliation`,
-> `landed_cost_voucher`); sisanya belum punya engine submit di jalur generik ini.
-> 45 DocType `needs_payload` berhenti di validasi field wajib saat create, sehingga
-> butuh payload domain khusus sebelum dapat dieksekusi penuh.
+**7 DocType `unsupported` tersisa:** `exchange_rate_revaluation`,
+`process_payment_reconciliation`, `repost_accounting_ledger`, `repost_payment_ledger`,
+`unreconcile_payment`, `repost_item_valuation`, dan `stock_reservation_entry` — semuanya
+masih memerlukan pemetaan engine khusus lanjutan dan tetap tercatat jujur sebagai backlog.
 
 Reproduksi:
 `DATABASE_URL=postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev cargo test --offline -p countimo-server --test m2_submittable_smoke_pg16 -- --nocapture`
 
 | No | Modul | DocType | Status | Bukti / Alasan |
 |---:|---|---|---|---|
-| 1 | Accounts | `bank_guarantee` | `needs_payload` | butuh field wajib `bg_type` |
-| 2 | Accounts | `bank_transaction` | `unsupported` | draft dibuat; belum ada engine submit generik |
-| 3 | Accounts | `budget` | `needs_payload` | butuh field wajib `account` |
-| 4 | Accounts | `cashier_closing` | `needs_payload` | butuh field wajib `from_time` |
-| 5 | Accounts | `cost_center_allocation` | `needs_payload` | butuh field wajib `main_cost_center` |
-| 6 | Accounts | `dunning` | `needs_payload` | butuh field wajib `customer` |
+| 1 | Accounts | `bank_guarantee` | `ok` | create → submit → cancel |
+| 2 | Accounts | `bank_transaction` | `ok` | create → submit → cancel |
+| 3 | Accounts | `budget` | `ok` | create → submit → cancel |
+| 4 | Accounts | `cashier_closing` | `ok` | create → submit → cancel |
+| 5 | Accounts | `cost_center_allocation` | `ok` | create → submit → cancel |
+| 6 | Accounts | `dunning` | `ok` | create → submit → cancel |
 | 7 | Accounts | `exchange_rate_revaluation` | `unsupported` | draft dibuat; belum ada engine submit generik |
-| 8 | Accounts | `invoice_discounting` | `needs_payload` | butuh field wajib `short_term_loan` |
-| 9 | Accounts | `journal_entry` | `needs_payload` | butuh field wajib `posting_date` |
-| 10 | Accounts | `payment_entry` | `needs_payload` | butuh field wajib `payment_type` |
-| 11 | Accounts | `payment_order` | `needs_payload` | butuh field wajib `company_bank_account` |
-| 12 | Accounts | `payment_request` | `needs_payload` | butuh field wajib `grand_total` |
-| 13 | Accounts | `period_closing_voucher` | `needs_payload` | butuh field wajib `fiscal_year` |
-| 14 | Accounts | `pos_closing_entry` | `needs_payload` | butuh field wajib `pos_opening_entry` |
-| 15 | Accounts | `pos_invoice` | `needs_payload` | butuh field wajib `currency` |
-| 16 | Accounts | `pos_invoice_merge_log` | `needs_payload` | butuh field wajib `posting_date` |
-| 17 | Accounts | `pos_opening_entry` | `needs_payload` | butuh field wajib `period_start_date` |
-| 18 | Accounts | `process_deferred_accounting` | `needs_payload` | butuh field wajib `type` |
-| 19 | Accounts | `process_payment_reconciliation` | `needs_payload` | butuh field wajib `party_type` |
-| 20 | Accounts | `process_period_closing_voucher` | `needs_payload` | butuh field wajib `parent_pcv` |
-| 21 | Accounts | `process_subscription` | `needs_payload` | butuh field wajib `posting_date` |
-| 22 | Accounts | `purchase_invoice` | `needs_payload` | butuh field wajib `supplier` |
+| 8 | Accounts | `invoice_discounting` | `ok` | create → submit → cancel |
+| 9 | Accounts | `journal_entry` | `ok` | create → submit → cancel |
+| 10 | Accounts | `payment_entry` | `ok` | create → submit → cancel |
+| 11 | Accounts | `payment_order` | `ok` | create → submit → cancel |
+| 12 | Accounts | `payment_request` | `ok` | create → submit → cancel |
+| 13 | Accounts | `period_closing_voucher` | `ok` | create → submit → cancel |
+| 14 | Accounts | `pos_closing_entry` | `ok` | create → submit → cancel |
+| 15 | Accounts | `pos_invoice` | `ok` | create → submit → cancel |
+| 16 | Accounts | `pos_invoice_merge_log` | `ok` | create → submit → cancel |
+| 17 | Accounts | `pos_opening_entry` | `ok` | create → submit → cancel |
+| 18 | Accounts | `process_deferred_accounting` | `ok` | create → submit → cancel |
+| 19 | Accounts | `process_payment_reconciliation` | `unsupported` | draft dibuat; belum ada engine submit generik |
+| 20 | Accounts | `process_period_closing_voucher` | `ok` | create → submit → cancel |
+| 21 | Accounts | `process_subscription` | `ok` | create → submit → cancel |
+| 22 | Accounts | `purchase_invoice` | `ok` | create → submit → cancel |
 | 23 | Accounts | `repost_accounting_ledger` | `unsupported` | draft dibuat; belum ada engine submit generik |
 | 24 | Accounts | `repost_payment_ledger` | `unsupported` | draft dibuat; belum ada engine submit generik |
-| 25 | Accounts | `sales_invoice` | `needs_payload` | butuh field wajib `customer` |
-| 26 | Accounts | `share_transfer` | `needs_payload` | butuh field wajib `transfer_type` |
+| 25 | Accounts | `sales_invoice` | `ok` | create → submit → cancel |
+| 26 | Accounts | `share_transfer` | `ok` | create → submit → cancel |
 | 27 | Accounts | `unreconcile_payment` | `unsupported` | draft dibuat; belum ada engine submit generik |
-| 28 | Buying | `purchase_order` | `needs_payload` | butuh field wajib `supplier` |
-| 29 | Buying | `request_for_quotation` | `unsupported` | draft dibuat; belum ada engine submit generik |
-| 30 | Buying | `supplier_quotation` | `needs_payload` | butuh field wajib `supplier` |
-| 31 | Buying | `supplier_scorecard_period` | `needs_payload` | butuh field wajib `start_date` |
-| 32 | ERPNext Indonesia Localisation | `coretax_xml_exporter` | `needs_payload` | butuh field wajib `start_invoice_date` |
-| 33 | ERPNext Indonesia Localisation | `tax_invoice_exporter` | `needs_payload` | butuh field wajib `customer_type` |
-| 34 | Manufacturing | `blanket_order` | `needs_payload` | butuh field wajib `blanket_order_type` |
-| 35 | Manufacturing | `bom` | `needs_payload` | butuh field wajib `item` |
-| 36 | Manufacturing | `bom_creator` | `needs_payload` | butuh field wajib `item_code` |
-| 37 | Manufacturing | `bom_update_log` | `unsupported` | draft dibuat; belum ada engine submit generik |
-| 38 | Manufacturing | `job_card` | `needs_payload` | butuh field wajib `work_order` |
-| 39 | Manufacturing | `production_plan` | `unsupported` | draft dibuat; belum ada engine submit generik |
-| 40 | Manufacturing | `sales_forecast` | `needs_payload` | butuh field wajib `parent_warehouse` |
-| 41 | Manufacturing | `work_order` | `needs_payload` | butuh field wajib `production_item` |
-| 42 | Selling | `installation_note` | `needs_payload` | butuh field wajib `customer` |
-| 43 | Selling | `proforma_invoice` | `unsupported` | draft dibuat; belum ada engine submit generik |
-| 44 | Selling | `quotation` | `needs_payload` | butuh field wajib `currency` |
-| 45 | Selling | `sales_order` | `needs_payload` | butuh field wajib `customer` |
-| 46 | Setup | `transaction_deletion_record` | `unsupported` | draft dibuat; belum ada engine submit generik |
+| 28 | Buying | `purchase_order` | `ok` | create → submit → cancel |
+| 29 | Buying | `request_for_quotation` | `ok` | create → submit → cancel |
+| 30 | Buying | `supplier_quotation` | `ok` | create → submit → cancel |
+| 31 | Buying | `supplier_scorecard_period` | `ok` | create → submit → cancel |
+| 32 | ERPNext Indonesia Localisation | `coretax_xml_exporter` | `ok` | create → submit → cancel |
+| 33 | ERPNext Indonesia Localisation | `tax_invoice_exporter` | `ok` | create → submit → cancel |
+| 34 | Manufacturing | `blanket_order` | `ok` | create → submit → cancel |
+| 35 | Manufacturing | `bom` | `ok` | create → submit → cancel |
+| 36 | Manufacturing | `bom_creator` | `ok` | create → submit → cancel |
+| 37 | Manufacturing | `bom_update_log` | `ok` | create → submit → cancel |
+| 38 | Manufacturing | `job_card` | `ok` | create → submit → cancel |
+| 39 | Manufacturing | `production_plan` | `ok` | create → submit → cancel |
+| 40 | Manufacturing | `sales_forecast` | `ok` | create → submit → cancel |
+| 41 | Manufacturing | `work_order` | `ok` | create → submit → cancel |
+| 42 | Selling | `installation_note` | `ok` | create → submit → cancel |
+| 43 | Selling | `proforma_invoice` | `ok` | create → submit → cancel |
+| 44 | Selling | `quotation` | `ok` | create → submit → cancel |
+| 45 | Selling | `sales_order` | `ok` | create → submit → cancel |
+| 46 | Setup | `transaction_deletion_record` | `ok` | create → submit → cancel |
 | 47 | Stock | `delivery_note` | `ok` | create → submit → cancel |
-| 48 | Stock | `delivery_trip` | `needs_payload` | butuh field wajib `vehicle` |
-| 49 | Stock | `landed_cost_voucher` | `needs_payload` | butuh field wajib `distribute_charges_based_on` |
-| 50 | Stock | `material_request` | `needs_payload` | butuh field wajib `material_request_type` |
-| 51 | Stock | `packing_slip` | `needs_payload` | butuh field wajib `delivery_note` |
-| 52 | Stock | `pick_list` | `unsupported` | draft dibuat; belum ada engine submit generik |
+| 48 | Stock | `delivery_trip` | `ok` | create → submit → cancel |
+| 49 | Stock | `landed_cost_voucher` | `ok` | create → submit → cancel |
+| 50 | Stock | `material_request` | `ok` | create → submit → cancel |
+| 51 | Stock | `packing_slip` | `ok` | create → submit → cancel |
+| 52 | Stock | `pick_list` | `ok` | create → submit → cancel |
 | 53 | Stock | `purchase_receipt` | `ok` | create → submit → cancel |
-| 54 | Stock | `quality_inspection` | `needs_payload` | butuh field wajib `inspection_type` |
-| 55 | Stock | `repost_item_valuation` | `needs_payload` | butuh field wajib `posting_date` |
-| 56 | Stock | `serial_and_batch_bundle` | `needs_payload` | butuh field wajib `item_code` |
-| 57 | Stock | `shipment` | `needs_payload` | butuh field wajib `pickup_address_name` |
-| 58 | Stock | `stock_closing_entry` | `needs_payload` | butuh field wajib `to_date` |
+| 54 | Stock | `quality_inspection` | `ok` | create → submit → cancel |
+| 55 | Stock | `repost_item_valuation` | `unsupported` | draft dibuat; belum ada engine submit generik |
+| 56 | Stock | `serial_and_batch_bundle` | `ok` | create → submit → cancel |
+| 57 | Stock | `shipment` | `ok` | create → submit → cancel |
+| 58 | Stock | `stock_closing_entry` | `ok` | create → submit → cancel |
 | 59 | Stock | `stock_entry` | `ok` | create → submit → cancel |
 | 60 | Stock | `stock_reconciliation` | `ok` | create → submit → cancel |
 | 61 | Stock | `stock_reservation_entry` | `unsupported` | draft dibuat; belum ada engine submit generik |

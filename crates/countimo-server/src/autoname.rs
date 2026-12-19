@@ -90,6 +90,87 @@ fn series_key_for_counter(pattern: &str) -> String {
     out
 }
 
+fn render_format_pattern_with_counter(
+    pattern: &str,
+    payload: &Map<String, Value>,
+    counter: Option<i64>,
+    now: DateTime<Utc>,
+) -> String {
+    let mut out = String::new();
+    let mut rest = pattern;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after_open = &rest[open + 1..];
+        if let Some(close) = after_open.find('}') {
+            let key = after_open[..close].trim();
+            if !key.is_empty() && key.chars().all(|c| c == '#') {
+                if let Some(counter) = counter {
+                    out.push_str(&format!("{counter:0width$}", width = key.len()));
+                }
+            } else {
+                match key {
+                    "YYYY" => out.push_str(&now.format("%Y").to_string()),
+                    "YY" => out.push_str(&now.format("%y").to_string()),
+                    "MM" => out.push_str(&now.format("%m").to_string()),
+                    "DD" => out.push_str(&now.format("%d").to_string()),
+                    _ => {
+                        if let Some(val) = payload.get(key) {
+                            match val {
+                                Value::String(s) => out.push_str(s.trim()),
+                                Value::Number(n) => out.push_str(&n.to_string()),
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            }
+            rest = &after_open[close + 1..];
+        } else {
+            out.push_str(&rest[open..]);
+            rest = "";
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn format_series_key(pattern: &str, payload: &Map<String, Value>, now: DateTime<Utc>) -> String {
+    let mut out = String::new();
+    let mut rest = pattern;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after_open = &rest[open + 1..];
+        if let Some(close) = after_open.find('}') {
+            let key = after_open[..close].trim();
+            if !key.is_empty() && key.chars().all(|c| c == '#') {
+                // Counter placeholder does not belong to the series key.
+            } else {
+                match key {
+                    "YYYY" => out.push_str(&now.format("%Y").to_string()),
+                    "YY" => out.push_str(&now.format("%y").to_string()),
+                    "MM" => out.push_str(&now.format("%m").to_string()),
+                    "DD" => out.push_str(&now.format("%d").to_string()),
+                    _ => {
+                        if let Some(val) = payload.get(key) {
+                            match val {
+                                Value::String(s) => out.push_str(s.trim()),
+                                Value::Number(n) => out.push_str(&n.to_string()),
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            }
+            rest = &after_open[close + 1..];
+        } else {
+            out.push_str(&rest[open..]);
+            rest = "";
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 fn expand_format_pattern(pattern: &str, payload: &Map<String, Value>) -> String {
     let mut out = String::new();
     let mut rest = pattern;
@@ -163,11 +244,23 @@ pub async fn generate_doc_name(
         }
         AutonameMode::Format => {
             let pattern = spec.autoname.pattern.as_deref().unwrap_or("");
-            let formatted = expand_format_pattern(pattern, payload);
-            if formatted.trim().is_empty() {
-                Ok(Uuid::new_v4().simple().to_string()[..12].to_owned())
+            if pattern.contains('#') {
+                let now = Utc::now();
+                let key = format_series_key(pattern, payload, now);
+                let counter = next_series_counter(tx, &key).await?;
+                Ok(render_format_pattern_with_counter(
+                    pattern,
+                    payload,
+                    Some(counter),
+                    now,
+                ))
             } else {
-                Ok(formatted)
+                let formatted = expand_format_pattern(pattern, payload);
+                if formatted.trim().is_empty() {
+                    Ok(Uuid::new_v4().simple().to_string()[..12].to_owned())
+                } else {
+                    Ok(formatted)
+                }
             }
         }
         AutonameMode::Expression => {

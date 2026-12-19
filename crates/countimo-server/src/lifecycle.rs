@@ -467,6 +467,22 @@ pub(crate) fn is_non_posting_submittable_slug(slug: &str) -> bool {
             | "bank_guarantee"
             | "dunning"
             | "cost_center_allocation"
+            | "cashier_closing"
+            | "pos_closing_entry"
+            | "pos_invoice_merge_log"
+            | "pos_opening_entry"
+            | "invoice_discounting"
+            | "process_deferred_accounting"
+            | "process_period_closing_voucher"
+            | "process_subscription"
+            | "share_transfer"
+            | "coretax_xml_exporter"
+            | "tax_invoice_exporter"
+            | "bom_creator"
+            | "bom_update_log"
+            | "transaction_deletion_record"
+            | "serial_and_batch_bundle"
+            | "stock_closing_entry"
     )
 }
 
@@ -732,6 +748,16 @@ pub(crate) async fn submit_generic_document_in_tx(
         )
         .await;
     }
+    if crate::operational_lifecycle_routes::is_operational_voucher_slug(slug) {
+        ensure_policy(state, principal, slug, PermissionAction::Submit).await?;
+        let _ =
+            verify_doc_authz_in_tx(conn, state, principal, slug, name, PermissionAction::Submit)
+                .await?;
+        return crate::operational_lifecycle_routes::submit_operational_voucher_in_tx(
+            conn, principal, slug, name,
+        )
+        .await;
+    }
     if !is_non_posting_submittable_slug(slug) {
         let parsed =
             DoctypeSlug::parse(slug).map_err(|err| ServerError::Validation(err.to_string()))?;
@@ -803,6 +829,13 @@ pub(crate) async fn cancel_generic_document_in_tx(
                 .await?;
         return cancel_stock_doc_in_tx(conn, principal, slug, name).await;
     }
+    if slug == "pos_invoice" {
+        ensure_policy(state, principal, "pos_invoice", PermissionAction::Cancel).await?;
+        let _ =
+            verify_doc_authz_in_tx(conn, state, principal, slug, name, PermissionAction::Cancel)
+                .await?;
+        return crate::pos_routes::cancel_pos_invoice_in_tx(conn, principal, name).await;
+    }
     if crate::ledger_lifecycle_routes::is_ledger_voucher_slug(slug) {
         ensure_policy(state, principal, slug, PermissionAction::Cancel).await?;
         let _ =
@@ -839,6 +872,16 @@ pub(crate) async fn cancel_generic_document_in_tx(
             verify_doc_authz_in_tx(conn, state, principal, slug, name, PermissionAction::Cancel)
                 .await?;
         return crate::subcontracting_lifecycle_routes::cancel_subcontracting_voucher_in_tx(
+            conn, principal, slug, name,
+        )
+        .await;
+    }
+    if crate::operational_lifecycle_routes::is_operational_voucher_slug(slug) {
+        ensure_policy(state, principal, slug, PermissionAction::Cancel).await?;
+        let _ =
+            verify_doc_authz_in_tx(conn, state, principal, slug, name, PermissionAction::Cancel)
+                .await?;
+        return crate::operational_lifecycle_routes::cancel_operational_voucher_in_tx(
             conn, principal, slug, name,
         )
         .await;

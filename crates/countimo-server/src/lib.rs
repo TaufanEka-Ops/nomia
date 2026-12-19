@@ -24,6 +24,7 @@ pub mod lifecycle;
 pub mod manufacturing_lifecycle_routes;
 pub mod mappers_routes;
 pub mod network;
+pub mod operational_lifecycle_routes;
 pub mod pos_routes;
 pub mod print_routes;
 pub mod reports_routes;

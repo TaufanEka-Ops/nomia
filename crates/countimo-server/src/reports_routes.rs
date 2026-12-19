@@ -40,6 +40,7 @@ const CATALOG: &[(&str, &str)] = &[
     ("accounts_aging", "Umur Piutang/Utang"),
     ("manufacturing_cost", "Biaya Manufaktur"),
     ("work_order_progress", "Progres Perintah Kerja"),
+    ("project_cost_summary", "Ringkasan Biaya Jam Kerja Proyek"),
 ];
 
 async fn catalog(
@@ -98,6 +99,9 @@ async fn run(
         "accounts_aging" => Ok(Json(accounts_aging(&state, &principal, &body).await?)),
         "manufacturing_cost" => Ok(Json(manufacturing_cost(&state, &principal, &body).await?)),
         "work_order_progress" => Ok(Json(work_order_progress(&state, &principal, &body).await?)),
+        "project_cost_summary" | "timesheet_cost_summary" => {
+            Ok(Json(project_cost_summary(&state, &principal, &body).await?))
+        }
         other => Err(ServerError::Validation(format!(
             "laporan '{other}' belum tersedia pada server (catalog available=false)"
         ))),
@@ -522,6 +526,71 @@ pub async fn work_order_progress(
         "company": body.company,
         "items": items,
         "total": items.len(),
+    }))
+}
+
+pub async fn project_cost_summary(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    body: &RunReportRequest,
+) -> Result<Value, ServerError> {
+    ensure_report_company(principal, &body.company)?;
+    ensure_policy(state, principal, "timesheet", PermissionAction::Read).await?;
+    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    let rows = sqlx::query(
+        "SELECT COALESCE(NULLIF(d.project, ''), t.parent_project) AS project, \
+                d.task AS task, \
+                COALESCE(SUM(d.hours), 0) AS hours, \
+                COALESCE(SUM(CASE WHEN d.is_billable THEN d.hours ELSE 0 END), 0) AS billable_hours, \
+                COALESCE(SUM(COALESCE(d.costing_amount, 0)), 0) AS costing_amount, \
+                COALESCE(SUM(COALESCE(d.billing_amount, 0)), 0) AS billing_amount \
+         FROM doc_timesheet_detail d \
+         JOIN doc_timesheet t ON t.name = d.parent AND d.parentfield = 'time_logs' \
+         WHERE t.company = $1 AND t.docstatus = 1 \
+           AND ($2::date IS NULL OR t.start_date >= $2) \
+           AND ($3::date IS NULL OR t.end_date <= $3) \
+         GROUP BY COALESCE(NULLIF(d.project, ''), t.parent_project), d.task \
+         ORDER BY project NULLS LAST, task NULLS LAST",
+    )
+    .bind(&body.company)
+    .bind(body.from_date)
+    .bind(body.to_date)
+    .fetch_all(&mut **tx.tx_mut())
+    .await?;
+    tx.commit().await?;
+    let mut total_hours = Decimal::ZERO;
+    let mut total_billable_hours = Decimal::ZERO;
+    let mut total_costing = Decimal::ZERO;
+    let mut total_billing = Decimal::ZERO;
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        let hours: Decimal = row.try_get("hours")?;
+        let billable_hours: Decimal = row.try_get("billable_hours")?;
+        let costing: Decimal = row.try_get("costing_amount")?;
+        let billing: Decimal = row.try_get("billing_amount")?;
+        total_hours += hours;
+        total_billable_hours += billable_hours;
+        total_costing += costing;
+        total_billing += billing;
+        items.push(json!({
+            "project": row.try_get::<Option<String>, _>("project")?,
+            "task": row.try_get::<Option<String>, _>("task")?,
+            "hours": hours,
+            "billable_hours": billable_hours,
+            "costing_amount": costing,
+            "billing_amount": billing,
+            "gross_margin": billing - costing,
+        }));
+    }
+    Ok(json!({
+        "report": "project_cost_summary",
+        "company": body.company,
+        "items": items,
+        "total_hours": total_hours,
+        "total_billable_hours": total_billable_hours,
+        "total_costing_amount": total_costing,
+        "total_billing_amount": total_billing,
+        "gross_margin": total_billing - total_costing,
     }))
 }
 
