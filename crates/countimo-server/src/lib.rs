@@ -9,6 +9,7 @@ pub mod admin_routes;
 pub mod ai_gate;
 pub mod auth_routes;
 pub mod authz;
+pub mod automation_runner;
 pub mod autoname;
 pub mod backup;
 pub mod boot;
@@ -26,6 +27,7 @@ pub mod reports_routes;
 pub mod repost_worker;
 pub mod setup_routes;
 pub mod tree;
+pub mod workflow_transition_routes;
 
 use std::sync::Arc;
 
@@ -147,6 +149,8 @@ pub fn build_app_with_state(state: AppState) -> Router {
         .merge(reports_routes::router())
         .merge(coretax_routes::router())
         .merge(setup_routes::router())
+        .merge(workflow_transition_routes::router())
+        .merge(automation_runner::router())
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
