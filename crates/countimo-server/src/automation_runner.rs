@@ -256,6 +256,30 @@ async fn execute_job_handler(
         DEPRECIATION_METHOD | DEPRECIATION_METHOD_ALIAS | "countimo.assets.depreciation" => {
             crate::assets_lifecycle_routes::post_due_depreciation_entries(conn).await
         }
+        "countimo.email.flush_queue" | "countimo.email.flush" | "frappe.email.queue.flush" => {
+            let (sent, failed) =
+                crate::messaging_routes::flush_email_queue_on_conn(conn, Utc::now()).await?;
+            Ok(format!("email: {sent} terkirim, {failed} gagal"))
+        }
+        "countimo.notifications.process"
+        | "countimo.notifications.dispatch"
+        | "frappe.email.doctype.notification.notification.trigger_notifications" => {
+            let (logs, queues) = crate::messaging_routes::process_notifications_on_conn(
+                conn,
+                Some(registry),
+                Utc::now(),
+            )
+            .await?;
+            Ok(format!(
+                "notification: {logs} log dibuat, {queues} email diantrekan"
+            ))
+        }
+        "countimo.webhooks.dispatch"
+        | "countimo.webhooks.retry_failed"
+        | "frappe.integrations.doctype.webhook.webhook.run_webhooks" => {
+            let retried = crate::messaging_routes::retry_failed_webhooks_on_conn(conn).await?;
+            Ok(format!("webhook: {retried} antrean diproses"))
+        }
         other => Err(ServerError::NotImplemented(format!(
             "handler scheduled job '{other}' tidak dikenali"
         ))),

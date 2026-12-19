@@ -454,6 +454,14 @@ pub async fn submit_pos_invoice(
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let outcome = submit_pos_invoice_in_tx(tx.tx_mut(), principal, name).await?;
     tx.commit().await?;
+    crate::messaging_routes::emit_lifecycle_webhook(
+        state,
+        principal,
+        "pos_invoice",
+        "on_submit",
+        name,
+    )
+    .await;
     Ok(outcome)
 }
 

@@ -1152,6 +1152,14 @@ async fn v1_create_doc_inner(
     auth_tx.commit().await?;
 
     let Json(created) = v1_get_doc_inner(state, slug, &name, principal).await?;
+    crate::messaging_routes::emit_document_webhooks(
+        state,
+        principal,
+        &spec.name,
+        "after_insert",
+        &created,
+    )
+    .await;
     Ok((StatusCode::CREATED, Json(created)))
 }
 
@@ -1391,7 +1399,16 @@ async fn v1_update_doc_inner(
 
     auth_tx.commit().await?;
 
-    v1_get_doc_inner(state, slug, name, principal).await
+    let Json(updated) = v1_get_doc_inner(state, slug, name, principal).await?;
+    crate::messaging_routes::emit_document_webhooks(
+        state,
+        principal,
+        &spec.name,
+        "on_update",
+        &updated,
+    )
+    .await;
+    Ok(Json(updated))
 }
 
 pub async fn v1_delete_doc(
@@ -1473,5 +1490,14 @@ async fn v1_delete_doc_inner(
         .await?;
 
     auth_tx.commit().await?;
+    let deleted_doc = Value::Object(existing_doc);
+    crate::messaging_routes::emit_document_webhooks(
+        state,
+        principal,
+        &spec.name,
+        "on_trash",
+        &deleted_doc,
+    )
+    .await;
     Ok(Json(json!({ "deleted": name })))
 }

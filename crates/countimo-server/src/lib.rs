@@ -24,6 +24,7 @@ pub mod ledger_lifecycle_routes;
 pub mod lifecycle;
 pub mod manufacturing_lifecycle_routes;
 pub mod mappers_routes;
+pub mod messaging_routes;
 pub mod network;
 pub mod operational_lifecycle_routes;
 pub mod pos_routes;
@@ -152,6 +153,7 @@ pub fn build_app_with_state(state: AppState) -> Router {
         .merge(lifecycle::router())
         .merge(pos_routes::router())
         .merge(mappers_routes::router())
+        .merge(messaging_routes::router())
         .merge(print_routes::router())
         .merge(quality_management_routes::router())
         .merge(reports_routes::router())
