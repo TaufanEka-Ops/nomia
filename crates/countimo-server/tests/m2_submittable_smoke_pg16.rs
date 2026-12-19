@@ -429,6 +429,16 @@ fn payload_for(
             payload.insert("total_time_in_mins".to_owned(), json!(30));
             payload.insert("hour_rate".to_owned(), json!(100));
         }
+        "repost_item_valuation" => {
+            payload.insert("based_on".to_owned(), json!("Transaction"));
+            payload.insert("voucher_type".to_owned(), json!("Purchase Receipt"));
+            payload.insert(
+                "voucher_no".to_owned(),
+                json!(format!("PR-SEED-{item}-{warehouse}")),
+            );
+            payload.insert("item_code".to_owned(), json!(item));
+            payload.insert("warehouse".to_owned(), json!(warehouse));
+        }
         _ => {}
     }
     for field in &spec.fields {
@@ -627,14 +637,24 @@ async fn m2_phase2_submittables_smoke_create_submit_cancel() {
     .await
     .unwrap();
 
-    // Seed a Purchase Receipt item reference for Landed Cost Voucher allocation.
-    let seed_pr_item = format!("PR-SMOKE-P5-{suffix}-1");
+    // Seed warehouse + Purchase Receipt row matching the seeded SLE for fetches.
+    sqlx::query(
+        "INSERT INTO doc_warehouse (name, warehouse_name, company, lft, rgt, is_group) \
+         VALUES ($1, $1, $2, 0, 0, FALSE) ON CONFLICT (name) DO NOTHING",
+    )
+    .bind(&warehouse)
+    .bind(&company)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let seed_pr_name = format!("PR-SEED-{item}-{warehouse}");
+    let seed_pr_item = format!("{seed_pr_name}-1");
     sqlx::query(
         "INSERT INTO doc_purchase_receipt \
             (name, company, supplier, posting_date, set_warehouse, docstatus) \
          VALUES ($1, $2, 'SUP-P5', '2026-12-12', $3, 1)",
     )
-    .bind(format!("PR-SMOKE-P5-{suffix}"))
+    .bind(&seed_pr_name)
     .bind(&company)
     .bind(&warehouse)
     .execute(&pool)
@@ -646,7 +666,7 @@ async fn m2_phase2_submittables_smoke_create_submit_cancel() {
          VALUES ($1, $2, 'Purchase Receipt', 'items', 1, $3, 1, 100, $4)",
     )
     .bind(&seed_pr_item)
-    .bind(format!("PR-SMOKE-P5-{suffix}"))
+    .bind(&seed_pr_name)
     .bind(&item)
     .bind(&warehouse)
     .execute(&pool)

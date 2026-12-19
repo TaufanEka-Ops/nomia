@@ -206,7 +206,7 @@ async fn set_docstatus(
     Ok(())
 }
 
-async fn persist_plan(
+pub(crate) async fn persist_plan(
     conn: &mut PgConnection,
     prefix: &str,
     plan: &LedgerPostingPlan,

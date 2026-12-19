@@ -18,6 +18,7 @@ pub mod coretax_routes;
 pub mod crud;
 pub mod domain_provider;
 pub mod error;
+pub mod extended_accounting_lifecycle_routes;
 pub mod fetch_from;
 pub mod ledger_lifecycle_routes;
 pub mod lifecycle;
