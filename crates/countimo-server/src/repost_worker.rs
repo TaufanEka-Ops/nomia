@@ -11,7 +11,7 @@ use axum::extract::State;
 use chrono::{NaiveDate, NaiveTime};
 use countimo_ledger::{
     AccountReportType, AccountRootType, LedgerAccountKind, LedgerAccountMeta, LedgerContext,
-    PlannedGlEntry, RepostReference, YesNoFlag,
+    PlannedGlEntry, PlannedPaymentLedgerEntry, RepostReference, YesNoFlag,
 };
 use countimo_rbac::AuthorizedTx;
 use countimo_stock::{StockContext, StockEngine, StockEvent, StockGlConfig, empty_state};
@@ -391,6 +391,49 @@ pub(crate) async fn insert_gl_entry(
     .bind(entry.is_advance.as_str())
     .bind(entry.is_cancelled)
     .bind(&entry.remarks)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn insert_payment_ledger_entry(
+    conn: &mut PgConnection,
+    prefix: &str,
+    index: usize,
+    entry: &PlannedPaymentLedgerEntry,
+) -> Result<(), ServerError> {
+    let prefix: String = prefix.chars().take(100).collect();
+    let name = format!("PLE-{prefix}-{index:03}");
+    sqlx::query(
+        "INSERT INTO doc_payment_ledger_entry \
+            (name, posting_date, company, account_type, account, party_type, party, due_date, \
+             voucher_detail_no, cost_center, finance_book, voucher_type, voucher_no, \
+             against_voucher_type, against_voucher_no, amount, account_currency, \
+             amount_in_account_currency, delinked, remarks, project) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, \
+                 $18, $19, $20, $21)",
+    )
+    .bind(name)
+    .bind(entry.posting_date)
+    .bind(&entry.company)
+    .bind(entry.account_type.as_str())
+    .bind(&entry.account)
+    .bind(&entry.party_type)
+    .bind(&entry.party)
+    .bind(entry.due_date)
+    .bind(&entry.voucher_detail_no)
+    .bind(&entry.cost_center)
+    .bind(&entry.finance_book)
+    .bind(&entry.voucher_type)
+    .bind(&entry.voucher_no)
+    .bind(&entry.against_voucher_type)
+    .bind(&entry.against_voucher_no)
+    .bind(entry.amount)
+    .bind(&entry.account_currency)
+    .bind(entry.amount_in_account_currency)
+    .bind(entry.delinked)
+    .bind(&entry.remarks)
+    .bind(&entry.project)
     .execute(&mut *conn)
     .await?;
     Ok(())

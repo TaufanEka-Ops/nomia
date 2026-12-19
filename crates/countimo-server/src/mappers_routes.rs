@@ -20,7 +20,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::query::Query;
-use sqlx::{Postgres, Row};
+use sqlx::{PgConnection, Postgres, Row};
 use std::collections::BTreeMap;
 
 use crate::AppState;
@@ -808,7 +808,7 @@ pub async fn make_work_orders_from_production_plan(
     }
 
     let boms = load_bom_graph(
-        &mut tx,
+        tx.tx_mut(),
         &body.company,
         items.iter().map(|item| item.bom_no.clone()),
     )
@@ -963,8 +963,8 @@ async fn effective_workstation_rate(
 }
 
 /// Loads every BOM reachable from `roots`, resolving sub-assemblies by item.
-async fn load_bom_graph(
-    tx: &mut AuthorizedTx<'_>,
+pub(crate) async fn load_bom_graph(
+    conn: &mut PgConnection,
     company: &str,
     roots: impl IntoIterator<Item = String>,
 ) -> Result<BTreeMap<String, Bom>, ServerError> {
@@ -980,7 +980,7 @@ async fn load_bom_graph(
         )
         .bind(&bom_no)
         .bind(company)
-        .fetch_optional(&mut **tx.tx_mut())
+        .fetch_optional(&mut *conn)
         .await?
         else {
             // The engine reports the missing BOM with its domain error.
@@ -994,7 +994,7 @@ async fn load_bom_graph(
              FROM doc_bom_item WHERE parent = $1 ORDER BY idx, name",
         )
         .bind(&bom_no)
-        .fetch_all(&mut **tx.tx_mut())
+        .fetch_all(&mut *conn)
         .await?;
         let mut lines = Vec::with_capacity(line_rows.len());
         for row in &line_rows {
@@ -1020,7 +1020,7 @@ async fn load_bom_graph(
                 )
                 .bind(&item)
                 .bind(company)
-                .fetch_optional(&mut **tx.tx_mut())
+                .fetch_optional(&mut *conn)
                 .await?;
                 if let Some(child) = child {
                     pending.push(child);
@@ -1033,7 +1033,7 @@ async fn load_bom_graph(
              WHERE parent = $1 ORDER BY idx, name",
         )
         .bind(&bom_no)
-        .fetch_all(&mut **tx.tx_mut())
+        .fetch_all(&mut *conn)
         .await?;
         let operations = operation_rows
             .iter()

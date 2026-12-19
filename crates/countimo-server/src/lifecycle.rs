@@ -692,6 +692,26 @@ pub(crate) async fn submit_generic_document_in_tx(
             repost_queued: pos.repost_queued,
         });
     }
+    if crate::ledger_lifecycle_routes::is_ledger_voucher_slug(slug) {
+        ensure_policy(state, principal, slug, PermissionAction::Submit).await?;
+        let _ =
+            verify_doc_authz_in_tx(conn, state, principal, slug, name, PermissionAction::Submit)
+                .await?;
+        return crate::ledger_lifecycle_routes::submit_ledger_voucher_in_tx(
+            conn, principal, slug, name,
+        )
+        .await;
+    }
+    if crate::manufacturing_lifecycle_routes::is_manufacturing_voucher_slug(slug) {
+        ensure_policy(state, principal, slug, PermissionAction::Submit).await?;
+        let _ =
+            verify_doc_authz_in_tx(conn, state, principal, slug, name, PermissionAction::Submit)
+                .await?;
+        return crate::manufacturing_lifecycle_routes::submit_manufacturing_voucher_in_tx(
+            conn, principal, slug, name,
+        )
+        .await;
+    }
     if !is_non_posting_submittable_slug(slug) {
         let parsed =
             DoctypeSlug::parse(slug).map_err(|err| ServerError::Validation(err.to_string()))?;
@@ -762,6 +782,26 @@ pub(crate) async fn cancel_generic_document_in_tx(
             verify_doc_authz_in_tx(conn, state, principal, slug, name, PermissionAction::Cancel)
                 .await?;
         return cancel_stock_doc_in_tx(conn, principal, slug, name).await;
+    }
+    if crate::ledger_lifecycle_routes::is_ledger_voucher_slug(slug) {
+        ensure_policy(state, principal, slug, PermissionAction::Cancel).await?;
+        let _ =
+            verify_doc_authz_in_tx(conn, state, principal, slug, name, PermissionAction::Cancel)
+                .await?;
+        return crate::ledger_lifecycle_routes::cancel_ledger_voucher_in_tx(
+            conn, principal, slug, name,
+        )
+        .await;
+    }
+    if crate::manufacturing_lifecycle_routes::is_manufacturing_voucher_slug(slug) {
+        ensure_policy(state, principal, slug, PermissionAction::Cancel).await?;
+        let _ =
+            verify_doc_authz_in_tx(conn, state, principal, slug, name, PermissionAction::Cancel)
+                .await?;
+        return crate::manufacturing_lifecycle_routes::cancel_manufacturing_voucher_in_tx(
+            conn, principal, slug, name,
+        )
+        .await;
     }
     if !is_non_posting_submittable_slug(slug) {
         let parsed =
@@ -1656,7 +1696,7 @@ fn yes_no(value: Option<String>) -> YesNoFlag {
     }
 }
 
-async fn apply_single_bin(
+pub(crate) async fn apply_single_bin(
     conn: &mut PgConnection,
     company: &str,
     item_code: &str,

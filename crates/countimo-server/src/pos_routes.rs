@@ -26,7 +26,7 @@ use crate::lifecycle::{
     acquire_locks, apply_bins, enqueue_repost, ensure_policy, ensure_serials_available, insert_sle,
     is_backdated, load_bins,
 };
-use crate::repost_worker::{insert_gl_entry, load_stock_context};
+use crate::repost_worker::{insert_gl_entry, insert_payment_ledger_entry, load_stock_context};
 
 /// Result of one successful POS Invoice submit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -695,7 +695,7 @@ pub(crate) async fn submit_pos_invoice_in_tx(
         insert_gl_entry(conn, &format!("POSP-{name}"), index, entry).await?;
     }
     for (index, entry) in ledger_plan.payment_ledger_entries.iter().enumerate() {
-        insert_payment_ledger_entry(conn, name, index, entry).await?;
+        insert_payment_ledger_entry(conn, &format!("POSP-{name}"), index, entry).await?;
     }
 
     let base_total = quantize2(line_subtotal * header.conversion_rate);
@@ -745,49 +745,6 @@ pub(crate) async fn submit_pos_invoice_in_tx(
         stock_ledger_entries,
         repost_queued,
     })
-}
-
-async fn insert_payment_ledger_entry(
-    conn: &mut PgConnection,
-    voucher_no: &str,
-    index: usize,
-    entry: &countimo_ledger::PlannedPaymentLedgerEntry,
-) -> Result<(), ServerError> {
-    let prefix: String = format!("POSP-{voucher_no}").chars().take(100).collect();
-    let name = format!("PLE-{prefix}-{index:03}");
-    sqlx::query(
-        "INSERT INTO doc_payment_ledger_entry \
-            (name, posting_date, company, account_type, account, party_type, party, due_date, \
-             voucher_detail_no, cost_center, finance_book, voucher_type, voucher_no, \
-             against_voucher_type, against_voucher_no, amount, account_currency, \
-             amount_in_account_currency, delinked, remarks, project) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, \
-                 $18, $19, $20, $21)",
-    )
-    .bind(name)
-    .bind(entry.posting_date)
-    .bind(&entry.company)
-    .bind(entry.account_type.as_str())
-    .bind(&entry.account)
-    .bind(&entry.party_type)
-    .bind(&entry.party)
-    .bind(entry.due_date)
-    .bind(&entry.voucher_detail_no)
-    .bind(&entry.cost_center)
-    .bind(&entry.finance_book)
-    .bind(&entry.voucher_type)
-    .bind(&entry.voucher_no)
-    .bind(&entry.against_voucher_type)
-    .bind(&entry.against_voucher_no)
-    .bind(entry.amount)
-    .bind(&entry.account_currency)
-    .bind(entry.amount_in_account_currency)
-    .bind(entry.delinked)
-    .bind(&entry.remarks)
-    .bind(&entry.project)
-    .execute(&mut *conn)
-    .await?;
-    Ok(())
 }
 
 /// Router for POS Invoice actions.
