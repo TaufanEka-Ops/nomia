@@ -12,7 +12,16 @@ export interface NavSubTab {
     | "print"
     | "bank_reconcile"
     | "manufacturing"
-    | "pos";
+    | "pos"
+    | "assets"
+    | "subcontracting"
+    | "operations"
+    | "quality"
+    | "automation"
+    | "messaging"
+    | "contacts"
+    | "analytics"
+    | "knowledge";
   slug?: string;
   /** Optional level-3 dropdown sub-items inside this tab */
   dropdown?: { label: string; slug: string }[];
@@ -122,6 +131,8 @@ export const NAV_AREAS: NavAreaConfig[] = [
       { id: "perintah", label: "Perintah Kerja", targetType: "doctype", slug: "work_order" },
       { id: "kartu_kerja", label: "Kartu Kerja", targetType: "doctype", slug: "job_card" },
       { id: "progres_produksi", label: "Progres Produksi", targetType: "manufacturing" },
+      { id: "maklon_subkontrak", label: "Maklon & Subkontrak", targetType: "subcontracting" },
+      { id: "mutu_fase3", label: "Manajemen Mutu", targetType: "quality" },
       {
         id: "stasiun_op",
         label: "Stasiun & Operasi",
@@ -170,7 +181,10 @@ export const NAV_AREAS: NavAreaConfig[] = [
     id: "aset_tetap",
     label: "Aset Tetap",
     icon: "building",
-    tabs: [{ id: "aset_info", label: "Ringkasan Aset", targetType: "overview" }],
+    tabs: [
+      { id: "aset_info", label: "Ringkasan Aset", targetType: "overview" },
+      { id: "aset_penyusutan", label: "Aset & Penyusutan", targetType: "assets" },
+    ],
   },
   {
     id: "laporan_pajak",
@@ -192,7 +206,15 @@ export const NAV_AREAS: NavAreaConfig[] = [
     id: "modul_lain",
     label: "Modul Lain",
     icon: "grid",
-    tabs: [{ id: "modul_fase3", label: "Ekspansi Fase 3", targetType: "overview" }],
+    tabs: [
+      { id: "modul_fase3", label: "Ekspansi Fase 3", targetType: "overview" },
+      { id: "operasional_fase3", label: "CRM & Proyek", targetType: "operations" },
+      { id: "otomasi_fase3", label: "Workflow & Otomasi", targetType: "automation" },
+      { id: "pesan_fase3", label: "Email & Webhook", targetType: "messaging" },
+      { id: "kontak_fase3", label: "Kontak & EDI", targetType: "contacts" },
+      { id: "analitik_fase3", label: "Dasbor & Onboarding", targetType: "analytics" },
+      { id: "pengetahuan_fase3", label: "Pengetahuan Flow", targetType: "knowledge" },
+    ],
   },
   {
     id: "setelan",

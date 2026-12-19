@@ -654,6 +654,240 @@ export const apiClient = {
     },
   },
 
+  phase3: {
+    mapDocument(
+      action: string,
+      payload: { company: string; source_name: string },
+    ): Promise<Record<string, unknown>> {
+      return requestJson(`/api/v1/mappers/${encodeURIComponent(action)}`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    qualityProcedures(): Promise<{ items: Record<string, unknown>[]; total: number }> {
+      return requestJson("/api/v1/quality/procedures");
+    },
+
+    qualitySummary(): Promise<Record<string, unknown>> {
+      return requestJson("/api/v1/quality/summary");
+    },
+
+    evaluateQualityInspection(name: string): Promise<Record<string, unknown>> {
+      return requestJson(`/api/v1/quality/inspections/${encodeURIComponent(name)}/evaluate`, {
+        method: "POST",
+      });
+    },
+
+    reviewQualityGoal(
+      name: string,
+      payload: { status?: string; additional_information?: string },
+    ): Promise<Record<string, unknown>> {
+      return requestJson(`/api/v1/quality/goals/${encodeURIComponent(name)}/review`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    listAutomationJobs(): Promise<{ items: Record<string, unknown>[]; total: number }> {
+      return requestJson("/api/v1/automation/jobs");
+    },
+
+    listPendingAutomationJobs(): Promise<Record<string, unknown>> {
+      return requestJson("/api/v1/automation/jobs/pending");
+    },
+
+    drainAutomationJobs(): Promise<Record<string, unknown>> {
+      return requestJson("/api/v1/automation/jobs/drain", { method: "POST" });
+    },
+
+    workflowTransitions(
+      slug: string,
+      name: string,
+    ): Promise<{
+      workflow: string | null;
+      current_state: string | null;
+      transitions: Record<string, unknown>[];
+    }> {
+      return requestJson(
+        `/api/v1/workflows/${encodeURIComponent(slug)}/${encodeURIComponent(name)}/transitions`,
+      );
+    },
+
+    applyWorkflowTransition(
+      slug: string,
+      name: string,
+      action: string,
+    ): Promise<Record<string, unknown>> {
+      return requestJson(
+        `/api/v1/workflows/${encodeURIComponent(slug)}/${encodeURIComponent(name)}/apply`,
+        { method: "POST", body: JSON.stringify({ action }) },
+      );
+    },
+
+    listEmailQueue(): Promise<{ items: Record<string, unknown>[]; total: number }> {
+      return requestJson("/api/v1/email/queue");
+    },
+
+    flushEmailQueue(): Promise<{ sent: number; failed: number }> {
+      return requestJson("/api/v1/email/queue/flush", { method: "POST" });
+    },
+
+    sendEmailQueueItem(name: string): Promise<Record<string, unknown>> {
+      return requestJson(`/api/v1/email/queue/${encodeURIComponent(name)}/send`, {
+        method: "POST",
+      });
+    },
+
+    processNotifications(): Promise<{ logs_created: number; emails_queued: number }> {
+      return requestJson("/api/v1/notifications/process", { method: "POST" });
+    },
+
+    listNotificationLogs(): Promise<{ items: Record<string, unknown>[]; total: number }> {
+      return requestJson("/api/v1/notifications/logs");
+    },
+
+    listWebhookLogs(): Promise<{ items: Record<string, unknown>[]; total: number }> {
+      return requestJson("/api/v1/webhooks/logs");
+    },
+
+    testWebhook(name: string): Promise<Record<string, unknown>> {
+      return requestJson(`/api/v1/webhooks/${encodeURIComponent(name)}/test`, {
+        method: "POST",
+      });
+    },
+
+    triggerWebhook(payload: {
+      doctype: string;
+      event: string;
+      name?: string;
+      data?: Record<string, unknown>;
+    }): Promise<Record<string, unknown>> {
+      return requestJson("/api/v1/webhooks/trigger", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    searchContacts(q: string, limit = 20): Promise<{ items: Record<string, unknown>[]; total: number }> {
+      const params = new URLSearchParams();
+      if (q.trim()) params.set("q", q.trim());
+      params.set("limit", String(limit));
+      return requestJson(`/api/v1/contacts/search?${params.toString()}`);
+    },
+
+    upsertContact(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+      return requestJson("/api/v1/contacts/upsert", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    bulkUpdate(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+      return requestJson("/api/v1/bulk-transaction/update", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    listBulkLogs(): Promise<{ items: Record<string, unknown>[]; total: number }> {
+      return requestJson("/api/v1/bulk-transaction/logs");
+    },
+
+    importEdiCodeList(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+      return requestJson("/api/v1/edi/code-lists/import", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    listEdiCodes(
+      codeList: string,
+      q = "",
+    ): Promise<{ code_list: string; items: Record<string, unknown>[]; total: number }> {
+      const params = new URLSearchParams();
+      if (q.trim()) params.set("q", q.trim());
+      const qs = params.toString() ? `?${params.toString()}` : "";
+      return requestJson(`/api/v1/edi/code-lists/${encodeURIComponent(codeList)}/codes${qs}`);
+    },
+
+    lookupEdiCode(list: string, code: string): Promise<Record<string, unknown>> {
+      const params = new URLSearchParams();
+      if (list.trim()) params.set("list", list.trim());
+      params.set("code", code.trim());
+      return requestJson(`/api/v1/edi/common-codes/lookup?${params.toString()}`);
+    },
+
+    listDashboards(): Promise<{ items: Record<string, unknown>[]; total: number }> {
+      return requestJson("/api/v1/dashboards");
+    },
+
+    getDashboard(name: string, company = ""): Promise<Record<string, unknown>> {
+      const qs = company.trim() ? `?company=${encodeURIComponent(company.trim())}` : "";
+      return requestJson(`/api/v1/dashboards/${encodeURIComponent(name)}${qs}`);
+    },
+
+    listDashboardCharts(): Promise<{ items: Record<string, unknown>[]; total: number }> {
+      return requestJson("/api/v1/dashboard-charts");
+    },
+
+    syncDashboardChart(name: string, company = ""): Promise<Record<string, unknown>> {
+      const qs = company.trim() ? `?company=${encodeURIComponent(company.trim())}` : "";
+      return requestJson(`/api/v1/dashboard-charts/${encodeURIComponent(name)}/sync${qs}`, {
+        method: "POST",
+      });
+    },
+
+    listNumberCards(): Promise<{ items: Record<string, unknown>[]; total: number }> {
+      return requestJson("/api/v1/number-cards");
+    },
+
+    numberCardValue(name: string, company = ""): Promise<Record<string, unknown>> {
+      const qs = company.trim() ? `?company=${encodeURIComponent(company.trim())}` : "";
+      return requestJson(`/api/v1/number-cards/${encodeURIComponent(name)}/value${qs}`);
+    },
+
+    listOnboarding(): Promise<Record<string, unknown>> {
+      return requestJson("/api/v1/onboarding");
+    },
+
+    completeOnboardingStep(name: string, step: string): Promise<Record<string, unknown>> {
+      return requestJson(
+        `/api/v1/onboarding/${encodeURIComponent(name)}/steps/${encodeURIComponent(step)}/complete`,
+        { method: "POST" },
+      );
+    },
+
+    listKnowledgeBases(): Promise<{ items: Record<string, unknown>[]; total: number }> {
+      return requestJson("/api/v1/knowledge-bases");
+    },
+
+    listKnowledgeSources(
+      name: string,
+    ): Promise<{ knowledge_base: string; items: Record<string, unknown>[]; total: number }> {
+      return requestJson(`/api/v1/knowledge-bases/${encodeURIComponent(name)}/sources`);
+    },
+
+    ingestKnowledge(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+      return requestJson("/api/v1/knowledge-bases/ingest", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    searchKnowledge(
+      query: string,
+      knowledgeBase = "",
+      limit = 10,
+    ): Promise<Record<string, unknown>> {
+      const params = new URLSearchParams();
+      params.set("q", query);
+      if (knowledgeBase.trim()) params.set("knowledge_base", knowledgeBase.trim());
+      params.set("limit", String(limit));
+      return requestJson(`/api/v1/knowledge/search?${params.toString()}`);
+    },
+  },
+
   admin: {
     listAccounts(): Promise<SafeAccountView[]> {
       return requestJson("/api/v1/admin/accounts");

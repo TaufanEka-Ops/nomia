@@ -12,6 +12,15 @@ import { PrintPreview } from "./components/PrintPreview";
 import { BankReconcileView } from "./components/BankReconcileView";
 import { ManufacturingProgressView } from "./components/ManufacturingProgressView";
 import { PosView } from "./components/PosView";
+import { Phase3AssetsView } from "./components/phase3/Phase3AssetsView";
+import { Phase3SubcontractingView } from "./components/phase3/Phase3SubcontractingView";
+import { Phase3OperationsView } from "./components/phase3/Phase3OperationsView";
+import { Phase3QualityView } from "./components/phase3/Phase3QualityView";
+import { Phase3AutomationView } from "./components/phase3/Phase3AutomationView";
+import { Phase3MessagingView } from "./components/phase3/Phase3MessagingView";
+import { Phase3ContactsView } from "./components/phase3/Phase3ContactsView";
+import { Phase3AnalyticsView } from "./components/phase3/Phase3AnalyticsView";
+import { Phase3KnowledgeView } from "./components/phase3/Phase3KnowledgeView";
 import {
   apiClient,
   getApiAccessToken,
@@ -46,7 +55,16 @@ export type ShellViewKind =
   | "print"
   | "bank_reconcile"
   | "manufacturing"
-  | "pos";
+  | "pos"
+  | "assets"
+  | "subcontracting"
+  | "operations"
+  | "quality"
+  | "automation"
+  | "messaging"
+  | "contacts"
+  | "analytics"
+  | "knowledge";
 
 /** Maps a navigation tab to the shell view that renders it. */
 export function resolveTabViewKind(tab: NavSubTab): ShellViewKind {
@@ -65,6 +83,24 @@ export function resolveTabViewKind(tab: NavSubTab): ShellViewKind {
       return "manufacturing";
     case "pos":
       return "pos";
+    case "assets":
+      return "assets";
+    case "subcontracting":
+      return "subcontracting";
+    case "operations":
+      return "operations";
+    case "quality":
+      return "quality";
+    case "automation":
+      return "automation";
+    case "messaging":
+      return "messaging";
+    case "contacts":
+      return "contacts";
+    case "analytics":
+      return "analytics";
+    case "knowledge":
+      return "knowledge";
     default:
       return "doctype";
   }
@@ -969,6 +1005,24 @@ export function CountimoShell() {
               <ManufacturingProgressView />
             ) : viewKind === "pos" ? (
               <PosView />
+            ) : viewKind === "assets" ? (
+              <Phase3AssetsView />
+            ) : viewKind === "subcontracting" ? (
+              <Phase3SubcontractingView />
+            ) : viewKind === "operations" ? (
+              <Phase3OperationsView />
+            ) : viewKind === "quality" ? (
+              <Phase3QualityView />
+            ) : viewKind === "automation" ? (
+              <Phase3AutomationView />
+            ) : viewKind === "messaging" ? (
+              <Phase3MessagingView />
+            ) : viewKind === "contacts" ? (
+              <Phase3ContactsView />
+            ) : viewKind === "analytics" ? (
+              <Phase3AnalyticsView />
+            ) : viewKind === "knowledge" ? (
+              <Phase3KnowledgeView />
             ) : viewKind === "experience" ? (
               <ExperienceSettingsView />
             ) : viewKind === "doctype" && currentSchema && treeMode && currentSchema.kind === "tree" ? (
