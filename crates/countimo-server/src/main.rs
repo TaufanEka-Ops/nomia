@@ -131,6 +131,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Countimo Server siap melayani"
     );
 
+    let _scheduler = countimo_server::automation_runner::spawn_scheduler(
+        state.pool.clone(),
+        state.registry.clone(),
+    );
     let app = countimo_server::build_app_with_state(state);
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
     axum::serve(

@@ -20,6 +20,11 @@ use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
 use tower::ServiceExt;
 
+// Automation tests share global scheduler fixtures (`doc_scheduled_job_type`,
+// `doc_assignment_rule`) in the dev database, so they must not drain concurrently.
+static AUTOMATION_TEST_LOCK: std::sync::LazyLock<tokio::sync::Mutex<()>> =
+    std::sync::LazyLock::new(|| tokio::sync::Mutex::new(()));
+
 async fn setup_pool() -> PgPool {
     let db_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
         "postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev".to_owned()
@@ -513,6 +518,7 @@ async fn workflow_transitions_enforce_rbac_self_approval_condition_and_company_i
 
 #[tokio::test]
 async fn automation_drain_processes_auto_repeat_and_assignment_rule_with_logs() {
+    let _automation_guard = AUTOMATION_TEST_LOCK.lock().await;
     let pool = setup_pool().await;
     let state = AppState::new(pool.clone(), registry());
     let app = countimo_server::build_app_with_state(state);
@@ -819,4 +825,352 @@ async fn automation_drain_processes_auto_repeat_and_assignment_rule_with_logs() 
 
     // Silence unused import in case the assertion path changes.
     let _ = ApiV1Principal(admin);
+}
+
+async fn insert_delivery_note_workflow(pool: &PgPool, wf_name: &str, state_field: &str) {
+    sqlx::query("UPDATE doc_workflow SET is_active = FALSE WHERE document_type = 'Delivery Note'")
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO doc_workflow \
+            (name, workflow_name, document_type, is_active, workflow_state_field, owner) \
+         VALUES ($1, $1, 'Delivery Note', TRUE, $2, 'Administrator')",
+    )
+    .bind(wf_name)
+    .bind(state_field)
+    .execute(pool)
+    .await
+    .unwrap();
+    for (state, doc_status, idx) in [("Draft", "0", 1), ("Pending", "0", 2), ("Approved", "1", 3)] {
+        sqlx::query(
+            "INSERT INTO doc_workflow_document_state \
+                (name, parent, parenttype, parentfield, idx, state, doc_status, owner) \
+             VALUES ($1, $2, 'Workflow', 'states', $3, $4, $5, 'Administrator')",
+        )
+        .bind(format!("{wf_name}-STATE-{state}"))
+        .bind(wf_name)
+        .bind(idx)
+        .bind(state)
+        .bind(doc_status)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    for (suffix, state, idx) in [("Draft", "Draft", 1), ("Pending", "Pending", 2)] {
+        sqlx::query(
+            "INSERT INTO doc_workflow_transition \
+                (name, parent, parenttype, parentfield, idx, state, action, next_state, \
+                 allowed, allow_self_approval, owner) \
+             VALUES ($1, $2, 'Workflow', 'transitions', $3, $4, 'Setujui', 'Approved', \
+                     'System Manager', TRUE, 'Administrator')",
+        )
+        .bind(format!("{wf_name}-TR-{suffix}"))
+        .bind(wf_name)
+        .bind(idx)
+        .bind(state)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn workflow_transition_failure_rolls_back_state_and_rejects_unpersisted_state() {
+    let pool = setup_pool().await;
+    let state = AppState::new(pool.clone(), registry());
+    let app = countimo_server::build_app_with_state(state);
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company = format!("PT WF Atomic {nanos}");
+    let admin = principal(
+        &company,
+        nanos,
+        "Administrator",
+        UserTier::Tier0AdminServer,
+        &["Administrator", "System Manager"],
+    );
+
+    // 1. Lifecycle submit fails (no items) -> workflow state update must roll back too.
+    let wf_name = format!("WF-DN-ATOMIC-{nanos}");
+    insert_delivery_note_workflow(&pool, &wf_name, "title").await;
+    let dn_name = format!("DN-WF-{nanos}");
+    sqlx::query(
+        "INSERT INTO doc_delivery_note \
+            (name, company, title, customer, docstatus, owner, modified_by) \
+         VALUES ($1, $2, 'Pending', $3, 0, 'Administrator', 'Administrator')",
+    )
+    .bind(&dn_name)
+    .bind(&company)
+    .bind(format!("CUST-{nanos}"))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let (status, body) = send_req(
+        &app,
+        Method::POST,
+        &format!("/api/v1/workflows/delivery_note/{dn_name}/apply"),
+        Some(json!({ "action": "Setujui" })),
+        &admin,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "body: {body}");
+    let row = sqlx::query("SELECT title, docstatus FROM doc_delivery_note WHERE name = $1")
+        .bind(&dn_name)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        row.try_get::<Option<String>, _>("title")
+            .unwrap()
+            .as_deref(),
+        Some("Pending"),
+        "status workflow tidak boleh maju saat submit lifecycle gagal"
+    );
+    assert_eq!(row.try_get::<i16, _>("docstatus").unwrap(), 0);
+
+    // 2. Workflow whose state column does not exist must reject instead of silently succeeding.
+    let wf_missing = format!("WF-DN-MISSING-{nanos}");
+    insert_delivery_note_workflow(&pool, &wf_missing, "kolom_status_tidak_ada").await;
+    let dn_missing = format!("DN-WF-MISSING-{nanos}");
+    sqlx::query(
+        "INSERT INTO doc_delivery_note \
+            (name, company, title, customer, docstatus, owner, modified_by) \
+         VALUES ($1, $2, 'Draft', $3, 0, 'Administrator', 'Administrator')",
+    )
+    .bind(&dn_missing)
+    .bind(&company)
+    .bind(format!("CUST-{nanos}"))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let (status, body) = send_req(
+        &app,
+        Method::POST,
+        &format!("/api/v1/workflows/delivery_note/{dn_missing}/apply"),
+        Some(json!({ "action": "Setujui" })),
+        &admin,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "body: {body}");
+    let title: Option<String> =
+        sqlx::query_scalar("SELECT title FROM doc_delivery_note WHERE name = $1")
+            .bind(&dn_missing)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(title.as_deref(), Some("Draft"));
+
+    sqlx::query("UPDATE doc_workflow SET is_active = FALSE WHERE name = ANY($1)")
+        .bind(vec![wf_name, wf_missing])
+        .execute(&pool)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn automation_drain_endpoint_scopes_mutations_to_principal_authorized_tx() {
+    let _automation_guard = AUTOMATION_TEST_LOCK.lock().await;
+    let pool = setup_pool().await;
+    let state = AppState::new(pool.clone(), registry());
+    let app = countimo_server::build_app_with_state(state);
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company_a = format!("PT Scope A {nanos}");
+    let company_b = format!("PT Scope B {nanos}");
+    let scoped_manager = principal(
+        &company_a,
+        nanos,
+        &format!("sysmgr-{nanos}@contoh.id"),
+        UserTier::Tier2Head,
+        &["System Manager"],
+    );
+
+    let job = format!("JOB-SCOPE-{nanos}");
+    sqlx::query(
+        "INSERT INTO doc_scheduled_job_type \
+            (name, method, frequency, stopped, create_log, last_execution) \
+         VALUES ($1, 'countimo.automation.apply_assignment_rules', 'Daily', FALSE, TRUE, NULL)",
+    )
+    .bind(&job)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let issue_a = format!("ISS-SCOPE-{nanos}-A");
+    let issue_b = format!("ISS-SCOPE-{nanos}-B");
+    for (issue, company) in [(&issue_a, &company_a), (&issue_b, &company_b)] {
+        sqlx::query(
+            "INSERT INTO doc_issue (name, subject, status, company, owner, modified_by) \
+             VALUES ($1, $2, 'Open', $3, 'Administrator', 'Administrator')",
+        )
+        .bind(issue)
+        .bind(format!("Keluhan {issue}"))
+        .bind(company)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    let rule = format!("RULE-SCOPE-{nanos}");
+    let condition = json!({
+        "op": "or",
+        "args": [
+            {
+                "op": "eq",
+                "left": { "kind": "doc", "field": "subject" },
+                "right": { "kind": "lit", "value": format!("Keluhan {issue_a}") }
+            },
+            {
+                "op": "eq",
+                "left": { "kind": "doc", "field": "subject" },
+                "right": { "kind": "lit", "value": format!("Keluhan {issue_b}") }
+            }
+        ]
+    })
+    .to_string();
+    sqlx::query(
+        "INSERT INTO doc_assignment_rule \
+            (name, document_type, priority, disabled, description, assign_condition, \
+             rule, current_index, owner, modified_by) \
+         VALUES ($1, 'Issue', 10, FALSE, 'Penugasan scope', $2, 'Round Robin', 0, \
+                 'Administrator', 'Administrator')",
+    )
+    .bind(&rule)
+    .bind(&condition)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO doc_assignment_rule_user \
+            (name, parent, parenttype, parentfield, idx, \"user\", weight) \
+         VALUES ($1, $2, 'Assignment Rule', 'users', 1, $3, 1)",
+    )
+    .bind(format!("{rule}-USER-1"))
+    .bind(&rule)
+    .bind(format!("staff-scope-{nanos}@contoh.id"))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let (status, body) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/automation/jobs/drain",
+        Some(json!({})),
+        &scoped_manager,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body: {body}");
+    assert_eq!(body["failed"].as_u64().unwrap_or(1), 0, "body: {body}");
+
+    let todo_a: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM doc_todo \
+         WHERE reference_type = 'Issue' AND reference_name = $1 AND assignment_rule = $2",
+    )
+    .bind(&issue_a)
+    .bind(&rule)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let todo_b: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM doc_todo \
+         WHERE reference_type = 'Issue' AND reference_name = $1 AND assignment_rule = $2",
+    )
+    .bind(&issue_b)
+    .bind(&rule)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        todo_a, 1,
+        "Issue pada company yang diizinkan harus ditugaskan"
+    );
+    assert_eq!(
+        todo_b, 0,
+        "Issue di luar allowed_companies tidak boleh disentuh drain endpoint"
+    );
+
+    sqlx::query("UPDATE doc_assignment_rule SET disabled = TRUE WHERE name = $1")
+        .bind(&rule)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE doc_scheduled_job_type SET stopped = TRUE WHERE name = $1")
+        .bind(&job)
+        .execute(&pool)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn background_scheduler_drains_due_job_and_records_failed_log() {
+    let _automation_guard = AUTOMATION_TEST_LOCK.lock().await;
+    let pool = setup_pool().await;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let job = format!("JOB-BG-{nanos}");
+    sqlx::query(
+        "INSERT INTO doc_scheduled_job_type \
+            (name, method, frequency, stopped, create_log, last_execution) \
+         VALUES ($1, 'countimo.test.handler_tidak_ada', 'Daily', FALSE, TRUE, NULL)",
+    )
+    .bind(&job)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let handle = countimo_server::automation_runner::spawn_scheduler_with_interval(
+        pool.clone(),
+        registry(),
+        std::time::Duration::from_millis(50),
+    );
+
+    let mut drained = false;
+    for _ in 0..60 {
+        let last_exec: Option<chrono::DateTime<Utc>> =
+            sqlx::query_scalar("SELECT last_execution FROM doc_scheduled_job_type WHERE name = $1")
+                .bind(&job)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        if last_exec.is_some() {
+            drained = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    handle.abort();
+    let _ = handle.await;
+    assert!(
+        drained,
+        "scheduler background tidak menjalankan job yang jatuh tempo"
+    );
+
+    let failed_log: Option<String> = sqlx::query_scalar(
+        "SELECT status FROM doc_scheduled_job_log \
+         WHERE scheduled_job_type = $1 ORDER BY creation DESC, name DESC LIMIT 1",
+    )
+    .bind(&job)
+    .fetch_optional(&pool)
+    .await
+    .unwrap()
+    .flatten();
+    assert_eq!(failed_log.as_deref(), Some("Failed"));
+
+    sqlx::query("UPDATE doc_scheduled_job_type SET stopped = TRUE WHERE name = $1")
+        .bind(&job)
+        .execute(&pool)
+        .await
+        .unwrap();
 }

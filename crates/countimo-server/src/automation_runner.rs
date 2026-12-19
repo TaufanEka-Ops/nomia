@@ -4,6 +4,9 @@
 //! handlers for Auto Repeat and Assignment Rule, updates `last_execution`, and records
 //! `doc_scheduled_job_log` entries.
 
+use std::sync::Arc;
+use std::time::Duration as StdDuration;
+
 use axum::extract::State;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -15,7 +18,7 @@ use countimo_rbac::AuthorizedTx;
 use countimo_types::PermissionAction;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
-use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
+use sqlx::{PgConnection, PgPool, Row};
 use uuid::Uuid;
 
 use crate::AppState;
@@ -47,14 +50,13 @@ pub struct DrainSummary {
     pub jobs: Vec<JobOutcome>,
 }
 
-/// Runs one deterministic scheduler drain cycle.
-pub async fn drain_due_scheduled_jobs(
-    pool: &PgPool,
+/// Runs one deterministic scheduler drain cycle on an existing connection/transaction.
+async fn drain_due_scheduled_jobs_on_conn(
+    conn: &mut PgConnection,
     registry: &MetadataRegistry,
 ) -> Result<DrainSummary, ServerError> {
     let now = Utc::now();
     let candidate_names: Vec<String> = {
-        let mut tx = pool.begin().await?;
         let rows = sqlx::query(
             "SELECT name, frequency, cron_format, last_execution \
              FROM doc_scheduled_job_type \
@@ -62,7 +64,7 @@ pub async fn drain_due_scheduled_jobs(
              ORDER BY name ASC \
              FOR UPDATE SKIP LOCKED",
         )
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut *conn)
         .await?;
         let mut names = Vec::new();
         for row in rows {
@@ -79,13 +81,11 @@ pub async fn drain_due_scheduled_jobs(
                 names.push(name);
             }
         }
-        tx.commit().await?;
         names
     };
 
     let mut summary = DrainSummary::default();
     for job_name in candidate_names {
-        let mut tx = pool.begin().await?;
         let row = sqlx::query(
             "SELECT method, frequency, cron_format, create_log, last_execution \
              FROM doc_scheduled_job_type \
@@ -93,10 +93,9 @@ pub async fn drain_due_scheduled_jobs(
              FOR UPDATE SKIP LOCKED",
         )
         .bind(&job_name)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut *conn)
         .await?;
         let Some(row) = row else {
-            tx.rollback().await?;
             continue;
         };
         let method: Option<String> = row.try_get("method")?;
@@ -110,26 +109,30 @@ pub async fn drain_due_scheduled_jobs(
             last_execution,
             Utc::now(),
         ) {
-            tx.rollback().await?;
             continue;
         }
 
         let method = method.unwrap_or_default();
-        let outcome = execute_job_handler(&mut tx, registry, &method).await;
+        sqlx::query("SAVEPOINT countimo_job")
+            .execute(&mut *conn)
+            .await?;
+        let outcome = execute_job_handler(&mut *conn, registry, &method).await;
         match outcome {
             Ok(details) => {
+                sqlx::query("RELEASE SAVEPOINT countimo_job")
+                    .execute(&mut *conn)
+                    .await?;
                 sqlx::query(
                     "UPDATE doc_scheduled_job_type \
                      SET last_execution = NOW(), modified = NOW() \
                      WHERE name = $1",
                 )
                 .bind(&job_name)
-                .execute(&mut *tx)
+                .execute(&mut *conn)
                 .await?;
                 if create_log {
-                    insert_job_log(&mut tx, &job_name, "Complete", &details, None).await?;
+                    insert_job_log(&mut *conn, &job_name, "Complete", &details, None).await?;
                 }
-                tx.commit().await?;
                 summary.succeeded += 1;
                 summary.jobs.push(JobOutcome {
                     job: job_name,
@@ -139,29 +142,24 @@ pub async fn drain_due_scheduled_jobs(
             }
             Err(err) => {
                 let message = err.to_string();
-                let _ = tx.rollback().await;
-                let mut log_tx = pool.begin().await?;
-                let create_log_now: bool = sqlx::query_scalar(
-                    "SELECT create_log FROM doc_scheduled_job_type \
-                     WHERE name = $1 FOR UPDATE SKIP LOCKED",
-                )
-                .bind(&job_name)
-                .fetch_optional(&mut *log_tx)
-                .await?
-                .unwrap_or(create_log);
+                sqlx::query("ROLLBACK TO SAVEPOINT countimo_job")
+                    .execute(&mut *conn)
+                    .await?;
+                sqlx::query("RELEASE SAVEPOINT countimo_job")
+                    .execute(&mut *conn)
+                    .await?;
                 sqlx::query(
                     "UPDATE doc_scheduled_job_type \
                      SET last_execution = NOW(), modified = NOW() \
                      WHERE name = $1",
                 )
                 .bind(&job_name)
-                .execute(&mut *log_tx)
+                .execute(&mut *conn)
                 .await?;
-                if create_log_now {
-                    insert_job_log(&mut log_tx, &job_name, "Failed", &message, Some(&message))
+                if create_log {
+                    insert_job_log(&mut *conn, &job_name, "Failed", &message, Some(&message))
                         .await?;
                 }
-                log_tx.commit().await?;
                 summary.failed += 1;
                 summary.jobs.push(JobOutcome {
                     job: job_name,
@@ -174,6 +172,17 @@ pub async fn drain_due_scheduled_jobs(
     Ok(summary)
 }
 
+/// Runs one deterministic scheduler drain cycle in a system transaction.
+pub async fn drain_due_scheduled_jobs(
+    pool: &PgPool,
+    registry: &MetadataRegistry,
+) -> Result<DrainSummary, ServerError> {
+    let mut tx = pool.begin().await?;
+    let summary = drain_due_scheduled_jobs_on_conn(&mut tx, registry).await?;
+    tx.commit().await?;
+    Ok(summary)
+}
+
 /// Drains due jobs once and returns the number of successful jobs.
 pub async fn drain_scheduled_jobs_once(
     pool: &PgPool,
@@ -182,12 +191,62 @@ pub async fn drain_scheduled_jobs_once(
     Ok(drain_due_scheduled_jobs(pool, registry).await?.succeeded)
 }
 
+/// Spawns the background scheduler loop with an explicit interval (used by tests).
+pub fn spawn_scheduler_with_interval(
+    pool: PgPool,
+    registry: Arc<MetadataRegistry>,
+    interval: StdDuration,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        if interval.is_zero() {
+            return;
+        }
+        let mut ticker = tokio::time::interval(interval);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            ticker.tick().await;
+            match drain_due_scheduled_jobs(&pool, &registry).await {
+                Ok(summary) => {
+                    if summary.failed > 0 {
+                        tracing::warn!(
+                            succeeded = summary.succeeded,
+                            failed = summary.failed,
+                            "siklus scheduler selesai dengan job gagal"
+                        );
+                    } else if summary.succeeded > 0 {
+                        tracing::info!(
+                            succeeded = summary.succeeded,
+                            "siklus scheduler menyelesaikan job"
+                        );
+                    }
+                }
+                Err(error) => {
+                    tracing::error!(%error, "gagal menjalankan siklus scheduler");
+                }
+            }
+        }
+    })
+}
+
+/// Spawns the production background scheduler loop.
+///
+/// Interval is configured via `COUNTIMO_SCHEDULER_INTERVAL_SECS` (default `60`; `0` disables it).
+pub fn spawn_scheduler(
+    pool: PgPool,
+    registry: Arc<MetadataRegistry>,
+) -> tokio::task::JoinHandle<()> {
+    let seconds = std::env::var("COUNTIMO_SCHEDULER_INTERVAL_SECS")
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .unwrap_or(60);
+    spawn_scheduler_with_interval(pool, registry, StdDuration::from_secs(seconds))
+}
+
 async fn execute_job_handler(
-    tx: &mut Transaction<'_, Postgres>,
+    conn: &mut PgConnection,
     registry: &MetadataRegistry,
     method: &str,
 ) -> Result<String, ServerError> {
-    let conn: &mut PgConnection = &mut *tx;
     match method {
         AUTO_REPEAT_METHOD => process_auto_repeat(conn, registry).await,
         ASSIGNMENT_RULE_METHOD => process_assignment_rules(conn, registry).await,
@@ -198,7 +257,7 @@ async fn execute_job_handler(
 }
 
 async fn insert_job_log(
-    tx: &mut Transaction<'_, Postgres>,
+    conn: &mut PgConnection,
     job_name: &str,
     status: &str,
     details: &str,
@@ -215,7 +274,7 @@ async fn insert_job_log(
     .bind(job_name)
     .bind(details)
     .bind(debug_log)
-    .execute(&mut **tx)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
@@ -1059,6 +1118,8 @@ async fn drain_jobs(
         PermissionAction::Write,
     )
     .await?;
-    let summary = drain_due_scheduled_jobs(&state.pool, &state.registry).await?;
+    let mut tx = AuthorizedTx::begin(&state.pool, &principal).await?;
+    let summary = drain_due_scheduled_jobs_on_conn(tx.tx_mut(), &state.registry).await?;
+    tx.commit().await?;
     Ok(Json(json!(summary)))
 }

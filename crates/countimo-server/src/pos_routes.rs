@@ -450,9 +450,19 @@ pub async fn submit_pos_invoice(
     name: &str,
 ) -> Result<PosSubmitOutcome, ServerError> {
     ensure_policy(state, principal, "pos_invoice", PermissionAction::Submit).await?;
-
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
-    let header = load_header(tx.tx_mut(), name).await?;
+    let outcome = submit_pos_invoice_in_tx(tx.tx_mut(), principal, name).await?;
+    tx.commit().await?;
+    Ok(outcome)
+}
+
+/// In-transaction POS Invoice submit used by both the POS endpoint and workflow lifecycle dispatch.
+pub(crate) async fn submit_pos_invoice_in_tx(
+    conn: &mut PgConnection,
+    principal: &AuthPrincipal,
+    name: &str,
+) -> Result<PosSubmitOutcome, ServerError> {
+    let header = load_header(conn, name).await?;
     if !principal
         .allowed_companies
         .iter()
@@ -475,11 +485,11 @@ pub async fn submit_pos_invoice(
         ));
     }
 
-    let items = load_items(tx.tx_mut(), name).await?;
-    let payments = load_payments(tx.tx_mut(), name, &header).await?;
-    let taxes = load_taxes(tx.tx_mut(), name).await?;
+    let items = load_items(conn, name).await?;
+    let payments = load_payments(conn, name, &header).await?;
+    let taxes = load_taxes(conn, name).await?;
 
-    let mut ctx = load_stock_context(tx.tx_mut(), &header.company).await?;
+    let mut ctx = load_stock_context(conn, &header.company).await?;
     ctx.posting_time = chrono::NaiveTime::from_hms_opt(0, 0, 0).unwrap();
 
     // The client-supplied `grand_total` is not trusted: derive the authoritative total from the
@@ -544,7 +554,7 @@ pub async fn submit_pos_invoice(
     }
     let change_amount = paid_amount - grand_total;
     let change_account = resolve_change_account(
-        tx.tx_mut(),
+        conn,
         header.change_account.as_deref(),
         &payments,
         change_amount,
@@ -609,7 +619,7 @@ pub async fn submit_pos_invoice(
             "SELECT name FROM doc_item WHERE name = ANY($1) AND is_stock_item = FALSE",
         )
         .bind(&item_codes)
-        .fetch_all(&mut **tx.tx_mut())
+        .fetch_all(&mut *conn)
         .await?;
         let stock_items: Vec<&PosItem> = items
             .iter()
@@ -656,43 +666,36 @@ pub async fn submit_pos_invoice(
                 "POS Invoice tidak menyentuh gudang mana pun".to_owned(),
             ));
         }
-        acquire_locks(tx.tx_mut(), &locks).await?;
-        ensure_serials_available(tx.tx_mut(), &header.company, &voucher).await?;
-        let initial = load_bins(tx.tx_mut(), &header.company, &locks).await?;
+        acquire_locks(conn, &locks).await?;
+        ensure_serials_available(conn, &header.company, &voucher).await?;
+        let initial = load_bins(conn, &header.company, &locks).await?;
         let stock_plan = StockEngine
             .plan_submit(&voucher, &ctx, &initial)
             .map_err(|err| ServerError::Validation(err.to_string()))?;
-        let backdated =
-            is_backdated(tx.tx_mut(), &header.company, &locks, header.posting_date).await?;
+        let backdated = is_backdated(conn, &header.company, &locks, header.posting_date).await?;
 
         for entry in &stock_plan.stock_ledger_entries {
-            insert_sle(tx.tx_mut(), entry).await?;
+            insert_sle(conn, entry).await?;
         }
-        apply_bins(
-            tx.tx_mut(),
-            &header.company,
-            &locks,
-            &stock_plan.resulting_state,
-        )
-        .await?;
+        apply_bins(conn, &header.company, &locks, &stock_plan.resulting_state).await?;
         stock_ledger_entries = stock_plan.stock_ledger_entries.len();
 
         if let Some(gl) = &stock_plan.ledger_posting_plan {
             for (index, entry) in gl.gl_entries.iter().enumerate() {
-                insert_gl_entry(tx.tx_mut(), &format!("STKP-{name}"), index, entry).await?;
+                insert_gl_entry(conn, &format!("STKP-{name}"), index, entry).await?;
                 stock_gl_entries += 1;
             }
         }
         if backdated {
-            repost_queued = enqueue_repost(tx.tx_mut(), &voucher, &locks).await?;
+            repost_queued = enqueue_repost(conn, &voucher, &locks).await?;
         }
     }
 
     for (index, entry) in ledger_plan.gl_entries.iter().enumerate() {
-        insert_gl_entry(tx.tx_mut(), &format!("POSP-{name}"), index, entry).await?;
+        insert_gl_entry(conn, &format!("POSP-{name}"), index, entry).await?;
     }
     for (index, entry) in ledger_plan.payment_ledger_entries.iter().enumerate() {
-        insert_payment_ledger_entry(tx.tx_mut(), name, index, entry).await?;
+        insert_payment_ledger_entry(conn, name, index, entry).await?;
     }
 
     let base_total = quantize2(line_subtotal * header.conversion_rate);
@@ -730,10 +733,9 @@ pub async fn submit_pos_invoice(
     .bind(change_amount)
     .bind(base_change)
     .bind(outstanding)
-    .execute(&mut **tx.tx_mut())
+    .execute(&mut *conn)
     .await?;
 
-    tx.commit().await?;
     Ok(PosSubmitOutcome {
         voucher_no: name.to_owned(),
         grand_total,

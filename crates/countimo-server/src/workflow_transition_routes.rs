@@ -503,6 +503,7 @@ async fn apply_transition(
         set_parts.push(format!("\"{state_field}\" = {placeholder}"));
     }
 
+    let mut update_field_applied = false;
     if let Some(ref update_field) = state_config.update_field {
         let field_name = update_field.trim();
         let is_safe_column = is_valid_identifier(field_name)
@@ -524,7 +525,15 @@ async fn apply_transition(
             set_parts.push(format!(
                 "\"{field_name}\" = CAST({placeholder} AS {base_type})"
             ));
+            update_field_applied = true;
         }
+    }
+
+    if !state_field_exists && !update_field_applied {
+        return Err(ServerError::Validation(format!(
+            "status workflow tidak dapat disimpan: kolom '{}' tidak ada dan update_field transisi '{action}' tidak valid",
+            state_field
+        )));
     }
 
     set_parts.push("\"modified\" = NOW()".to_owned());
@@ -595,15 +604,29 @@ async fn apply_transition(
         && desired_docstatus == Some(2)
         && current_docstatus == 1;
 
-    tx.commit().await?;
-
-    // Lifecycle opens its own `AuthorizedTx` and locks the row, so it runs after the workflow
-    // transaction commits to avoid self-deadlock.
+    // Lifecycle runs in the same transaction: a posting/permission failure rolls back the
+    // workflow state, workflow action rows, and field updates together.
     if needs_submit {
-        crate::lifecycle::submit_generic_document(&state, &principal, &spec.slug, &name).await?;
+        crate::lifecycle::submit_generic_document_in_tx(
+            tx.tx_mut(),
+            &state,
+            &principal,
+            &spec.slug,
+            &name,
+        )
+        .await?;
     } else if needs_cancel {
-        crate::lifecycle::cancel_generic_document(&state, &principal, &spec.slug, &name).await?;
+        crate::lifecycle::cancel_generic_document_in_tx(
+            tx.tx_mut(),
+            &state,
+            &principal,
+            &spec.slug,
+            &name,
+        )
+        .await?;
     }
+
+    tx.commit().await?;
 
     let final_docstatus = if needs_submit {
         1

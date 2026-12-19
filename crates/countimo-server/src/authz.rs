@@ -9,7 +9,7 @@ use countimo_rbac::{
 use countimo_types::{AuthPrincipal, PermissionAction};
 use rust_decimal::Decimal;
 use serde_json::{Map, Value};
-use sqlx::{Postgres, QueryBuilder, Transaction};
+use sqlx::{PgConnection, Postgres, QueryBuilder, Transaction};
 
 use crate::AppState;
 use crate::error::ServerError;
@@ -205,6 +205,29 @@ pub async fn verify_row_rls_access(
     scopes: &[UserPermissionScope],
     denied_msg: &str,
 ) -> Result<(), ServerError> {
+    verify_row_rls_access_on(
+        tx,
+        principal,
+        spec,
+        doc_name,
+        if_owner_only,
+        scopes,
+        denied_msg,
+    )
+    .await
+}
+
+/// Connection-level variant of [`verify_row_rls_access`] for callers already inside a transaction.
+#[allow(clippy::too_many_arguments)]
+pub async fn verify_row_rls_access_on(
+    conn: &mut PgConnection,
+    principal: &AuthPrincipal,
+    spec: &DoctypeSpec,
+    doc_name: &str,
+    if_owner_only: bool,
+    scopes: &[UserPermissionScope],
+    denied_msg: &str,
+) -> Result<(), ServerError> {
     let clauses = RlsCompiler::compile_clauses(principal, spec, if_owner_only, scopes);
     if clauses.is_empty() {
         return Ok(());
@@ -217,7 +240,7 @@ pub async fn verify_row_rls_access(
     RlsCompiler::push_where_clauses(&mut qb, &clauses);
     qb.push(")");
 
-    let allowed = qb.build().fetch_optional(&mut **tx).await?.is_some();
+    let allowed = qb.build().fetch_optional(&mut *conn).await?.is_some();
     if !allowed {
         return Err(ServerError::Forbidden(denied_msg.to_owned()));
     }

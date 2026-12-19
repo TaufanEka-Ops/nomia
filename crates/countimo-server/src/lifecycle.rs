@@ -509,7 +509,7 @@ pub(crate) fn ensure_company_allowed(
 }
 
 async fn verify_doc_authz_in_tx(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    conn: &mut PgConnection,
     state: &AppState,
     principal: &AuthPrincipal,
     slug: &str,
@@ -543,7 +543,7 @@ async fn verify_doc_authz_in_tx(
         "SELECT {cols} FROM \"{table}\" WHERE \"name\" = $1 FOR UPDATE"
     ))
     .bind(name)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(&mut *conn)
     .await?
     .ok_or_else(|| ServerError::NotFound(format!("{} '{name}' tidak ditemukan", spec.label_id)))?;
 
@@ -554,8 +554,8 @@ async fn verify_doc_authz_in_tx(
         }
     }
 
-    authz::verify_row_rls_access(
-        tx,
+    authz::verify_row_rls_access_on(
+        conn,
         principal,
         &spec,
         name,
@@ -664,19 +664,26 @@ pub async fn cancel_stored_document(
     Ok(outcome)
 }
 
-/// Dispatches generic `POST /api/v1/docs/{slug}/{name}/submit` across stock vouchers,
-/// POS invoices, validated non-posting Submittables, and rejects unwired posting vouchers.
-pub async fn submit_generic_document(
+/// Dispatches generic submit inside an existing transaction (used by `/docs/.../submit` and
+/// workflow transitions so both run atomically).
+pub(crate) async fn submit_generic_document_in_tx(
+    conn: &mut PgConnection,
     state: &AppState,
     principal: &AuthPrincipal,
     slug: &str,
     name: &str,
 ) -> Result<SubmitOutcome, ServerError> {
     if is_stock_voucher_slug(slug) {
-        return submit_stored_document(state, principal, slug, name).await;
+        let _ = stock_tables_for_slug(slug)?;
+        ensure_policy(state, principal, slug, PermissionAction::Submit).await?;
+        let _ =
+            verify_doc_authz_in_tx(conn, state, principal, slug, name, PermissionAction::Submit)
+                .await?;
+        return submit_stock_doc_in_tx(conn, principal, slug, name).await;
     }
     if slug == "pos_invoice" {
-        let pos = crate::pos_routes::submit_pos_invoice(state, principal, name).await?;
+        ensure_policy(state, principal, "pos_invoice", PermissionAction::Submit).await?;
+        let pos = crate::pos_routes::submit_pos_invoice_in_tx(conn, principal, name).await?;
         return Ok(SubmitOutcome {
             voucher_type: "POS Invoice".to_owned(),
             voucher_no: pos.voucher_no,
@@ -697,16 +704,9 @@ pub async fn submit_generic_document(
             "submit untuk voucher posting '{slug}' belum atau tidak didukung melalui lifecycle generik"
         )));
     }
-    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
-    let (spec, existing_doc) = verify_doc_authz_in_tx(
-        tx.tx_mut(),
-        state,
-        principal,
-        slug,
-        name,
-        PermissionAction::Submit,
-    )
-    .await?;
+    let (spec, existing_doc) =
+        verify_doc_authz_in_tx(conn, state, principal, slug, name, PermissionAction::Submit)
+            .await?;
     let ds = existing_doc
         .get("docstatus")
         .and_then(Value::as_i64)
@@ -722,9 +722,8 @@ pub async fn submit_generic_document(
     ))
     .bind(name)
     .bind(&principal.user_id)
-    .execute(&mut **tx.tx_mut())
+    .execute(&mut *conn)
     .await?;
-    tx.commit().await?;
     Ok(SubmitOutcome {
         voucher_type: spec.name,
         voucher_no: name.to_owned(),
@@ -734,16 +733,35 @@ pub async fn submit_generic_document(
     })
 }
 
-/// Dispatches generic `POST /api/v1/docs/{slug}/{name}/cancel` across stock vouchers,
-/// validated non-posting Submittables, and rejects unwired posting vouchers.
-pub async fn cancel_generic_document(
+/// Dispatches generic `POST /api/v1/docs/{slug}/{name}/submit` across stock vouchers,
+/// POS invoices, validated non-posting Submittables, and rejects unwired posting vouchers.
+pub async fn submit_generic_document(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    slug: &str,
+    name: &str,
+) -> Result<SubmitOutcome, ServerError> {
+    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    let outcome = submit_generic_document_in_tx(tx.tx_mut(), state, principal, slug, name).await?;
+    tx.commit().await?;
+    Ok(outcome)
+}
+
+/// Dispatches generic cancel inside an existing transaction.
+pub(crate) async fn cancel_generic_document_in_tx(
+    conn: &mut PgConnection,
     state: &AppState,
     principal: &AuthPrincipal,
     slug: &str,
     name: &str,
 ) -> Result<CancelOutcome, ServerError> {
     if is_stock_voucher_slug(slug) {
-        return cancel_stored_document(state, principal, slug, name).await;
+        let _ = stock_tables_for_slug(slug)?;
+        ensure_policy(state, principal, slug, PermissionAction::Cancel).await?;
+        let _ =
+            verify_doc_authz_in_tx(conn, state, principal, slug, name, PermissionAction::Cancel)
+                .await?;
+        return cancel_stock_doc_in_tx(conn, principal, slug, name).await;
     }
     if !is_non_posting_submittable_slug(slug) {
         let parsed =
@@ -757,16 +775,9 @@ pub async fn cancel_generic_document(
             "cancel untuk voucher posting '{slug}' belum atau tidak didukung melalui lifecycle generik"
         )));
     }
-    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
-    let (spec, existing_doc) = verify_doc_authz_in_tx(
-        tx.tx_mut(),
-        state,
-        principal,
-        slug,
-        name,
-        PermissionAction::Cancel,
-    )
-    .await?;
+    let (spec, existing_doc) =
+        verify_doc_authz_in_tx(conn, state, principal, slug, name, PermissionAction::Cancel)
+            .await?;
     let ds = existing_doc
         .get("docstatus")
         .and_then(Value::as_i64)
@@ -782,15 +793,28 @@ pub async fn cancel_generic_document(
     ))
     .bind(name)
     .bind(&principal.user_id)
-    .execute(&mut **tx.tx_mut())
+    .execute(&mut *conn)
     .await?;
-    tx.commit().await?;
     Ok(CancelOutcome {
         voucher_type: spec.name,
         voucher_no: name.to_owned(),
         cancelled_sle: 0,
         reversed_gl: 0,
     })
+}
+
+/// Dispatches generic `POST /api/v1/docs/{slug}/{name}/cancel` across stock vouchers,
+/// validated non-posting Submittables, and rejects unwired posting vouchers.
+pub async fn cancel_generic_document(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    slug: &str,
+    name: &str,
+) -> Result<CancelOutcome, ServerError> {
+    let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
+    let outcome = cancel_generic_document_in_tx(tx.tx_mut(), state, principal, slug, name).await?;
+    tx.commit().await?;
+    Ok(outcome)
 }
 
 /// Creates a new draft copy of a cancelled stock document (`docstatus = 0`, `amended_from`).
