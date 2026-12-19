@@ -7,6 +7,7 @@
 
 pub mod admin_routes;
 pub mod ai_gate;
+pub mod assets_lifecycle_routes;
 pub mod auth_routes;
 pub mod authz;
 pub mod automation_runner;

@@ -27,6 +27,9 @@ use crate::auth_routes::ApiV1Principal;
 
 const AUTO_REPEAT_METHOD: &str = "countimo.automation.process_auto_repeat";
 const ASSIGNMENT_RULE_METHOD: &str = "countimo.automation.apply_assignment_rules";
+const DEPRECIATION_METHOD: &str = "countimo.assets.post_depreciation_entries";
+const DEPRECIATION_METHOD_ALIAS: &str =
+    "erpnext.assets.doctype.asset.depreciation.post_depreciation_entries";
 
 /// Router for scheduled automation jobs.
 pub fn router() -> Router<AppState> {
@@ -250,6 +253,9 @@ async fn execute_job_handler(
     match method {
         AUTO_REPEAT_METHOD => process_auto_repeat(conn, registry).await,
         ASSIGNMENT_RULE_METHOD => process_assignment_rules(conn, registry).await,
+        DEPRECIATION_METHOD | DEPRECIATION_METHOD_ALIAS | "countimo.assets.depreciation" => {
+            crate::assets_lifecycle_routes::post_due_depreciation_entries(conn).await
+        }
         other => Err(ServerError::NotImplemented(format!(
             "handler scheduled job '{other}' tidak dikenali"
         ))),
