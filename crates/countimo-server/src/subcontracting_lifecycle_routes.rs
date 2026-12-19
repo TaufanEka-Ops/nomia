@@ -272,7 +272,7 @@ pub(crate) async fn cancel_subcontracting_voucher_in_tx(
                 &[service_voucher, consume_gl, manufacture_gl],
                 &[name.to_owned()],
                 &prefix,
-                false,
+                true,
             )
             .await?;
             revert_receipt_order_progress(&mut *conn, name).await?;
