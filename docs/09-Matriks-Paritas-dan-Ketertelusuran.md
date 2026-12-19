@@ -17,6 +17,21 @@
 | **Tugas Terjadwal (`Scheduled Job Type`)** | **88** | 88 (dievaluasi per modul) | - | 100% Tercatat |
 | **Alat AI (`Flow Tool`)** | **25** | 25 (`8` konfirmasi + `17` baca/bantu) | 0 | 100% Tercatat |
 
+
+### 1.1 Ringkasan Audit Implementasi Nyata (Gate 3)
+
+> **Penting:** Angka pada tabel §1 adalah **rekonsiliasi inventaris** (berapa DocType/laporan/format/job yang masuk cakupan aktif vs Drop). Itu **bukan** klaim bahwa seluruh 205 laporan, 72 format cetak, dan 88 job sudah memiliki engine khusus yang teruji. Audit di bawah mencatat bukti kode + tes PG16 nyata dan memisahkan `Terimplementasi`, `Adaptasi`, `Drop`, dan `Backlog`.
+
+| Area | Status Nyata (Audit Gate 3) | Bukti / Catatan |
+|---|---|---|
+| **Modul Fase 3** | 5 modul `Drop`/`Adaptasi` di §2; modul fungsional yang tercakup §2.1 memiliki route/engine/tes PG16; sisanya Adaptasi metadata/CRUD generik | Lihat §2.1 untuk peta modul → file → tes |
+| **Submittable Fase 2 (61)** | **61/61 `ok`** (0 `needs_payload`, 0 `needs_seed`, 0 `unsupported`) | `m2_submittable_smoke_pg16` (output live) + `m3e_extended_submittables_pg16` |
+| **Laporan (205)** | 7 terimplementasi (endpoint khusus), 25 adaptasi, 5 drop, 168 backlog | §4; katalog `/api/v1/reports` saat ini berisi 9 laporan (5 keuangan inti + 4 kustom) |
+| **Format Cetak (72)** | 0 terimplementasi (alias method/preset), 32 adaptasi (layout/preset/ekspor), 15 drop, 25 backlog | §5; `print_routes.rs`, `countimo-print`, tes `m2_print_routes_pg16`/`m2_pos_pg16` |
+| **Tugas Terjadwal (88)** | 2 terimplementasi (method/alias exact), 26 adaptasi (handler/worker setara), 25 drop, 35 backlog | §6; `automation_runner.rs`, `repost_worker.rs`, tes `m3d`/`m3a`/`m3g`/`m2_repost_worker_pg16` |
+
+**Kesimpulan jujur Gate 3:** paritas inventaris 35 modul aktif / 826 DocType / 203 laporan aktif / 72 format / 88 job tetap 100% tercatat, tetapi implementasi engine khusus untuk 205 laporan, 72 format cetak, dan 88 job **belum seluruhnya selesai**; baris `Backlog` pada §4–§6 adalah daftar kerja tersisa yang tidak boleh dibaca sebagai "sudah teruji".
+
 ---
 
 ## 2. Matriks Paritas Seluruh `40` Modul (`erpnext-harvest/index/modules_summary.json`)
@@ -63,6 +78,29 @@
 | 38 | `Email Delivery Service` | **Layanan Email (Adaptasi SMTP)** | `email_delivery_service` | 0 | 0 | 0 | 1 | 0 | 2 | **Adaptasi** | Relay Frappe Cloud diganti konfigurasi SMTP standar pada modul Email |
 | 39 | `System` | **Administrasi Sistem** | `frappe` | 0 | 0 | 0 | 0 | 1 | 18 | **Wajib — Fase 1** | Fondasi Platform, RBAC Admin Server, & AI Agent Flow |
 | 40 | `Users` | **Pengguna & Akses** | `frappe` | 0 | 0 | 0 | 0 | 1 | 21 | **Wajib — Fase 1** | Fondasi Platform, RBAC Admin Server, & AI Agent Flow |
+
+
+### 2.1 Bukti Implementasi Modul Fase 3 (Kode & Tes PG16)
+
+| Modul | Status | Bukti implementasi | Tes PG16 |
+|---|---|---|---|
+| `Assets` | Terimplementasi & teruji | `assets_lifecycle_routes.rs` (jadwal penyusutan SL/DDB, posting GL, handler scheduler) | `m3a_assets_depreciation_pg16.rs` |
+| `Subcontracting` | Terimplementasi & teruji | `subcontracting_lifecycle_routes.rs` (order → transfer → receipt, valuasi) | `m3b_subcontracting_pg16.rs` |
+| `CRM`/`Projects`/`Support`/`Maintenance` | Terimplementasi & teruji | `mappers_routes.rs`, `operational_lifecycle_routes.rs`, laporan biaya proyek | `m3c_operational_modules_pg16.rs` |
+| `Quality Management` | Terimplementasi & teruji | `quality_management_routes.rs` (prosedur, evaluasi inspeksi, resolve NC, review goal, ringkasan) | `m3f_quality_management_pg16.rs` |
+| `Workflow` | Terimplementasi & teruji | `workflow_transition_routes.rs` (transisi, role, self-approval, `SafeExpr`) | `m3d_workflow_automation_pg16.rs` |
+| `Automation` | Terimplementasi & teruji | `automation_runner.rs` (drain SKIP LOCKED, Auto Repeat, Assignment Rule, handler depresiasi/email/notifikasi/webhook) | `m3d`, `m3g`, `m3a` |
+| `Email`/`Notification`/`Webhook` | Terimplementasi & teruji | `messaging_routes.rs` (SMTP queue+flush, processor notifikasi, webhook HMAC, log) | `m3g_messaging_pg16.rs` |
+| `Contacts` | Terimplementasi & teruji | `operational_extra_routes.rs` (`/contacts/search`, `/contacts/upsert`, child email/phone/link) | `m3h_contacts_regional_bulk_edi_pg16.rs` |
+| `Regional` | Terimplementasi & teruji (inti) | `operational_extra_routes.rs` (settings, validasi LDC, konfigurasi `import_supplier_invoice`) | `m3h` (settings UAE/SA VAT hanya dibaca statusnya) |
+| `Bulk Transaction` | Terimplementasi & teruji | `operational_extra_routes.rs` (`/bulk-transaction/update`, log detail) | `m3h` |
+| `EDI` | Terimplementasi & teruji | `operational_extra_routes.rs` (impor `code_list`/`common_code`, lookup) | `m3h` |
+| `Dashboard`/`Dashboard Chart`/`Number Card` | Terimplementasi & teruji (subset) | `analytics_onboarding_routes.rs` (Count/Sum/Average/Group By/Report chart; number card Count/Sum/Avg/Min/Max/Custom) | `m3i_analytics_onboarding_pg16.rs` (catatan: `time_interval`/heatmap belum diimplementasikan) |
+| `Module Onboarding` | Terimplementasi & teruji | `analytics_onboarding_routes.rs` (9 modul/69 langkah Bahasa Indonesia, `is_complete`) | `m3i` |
+| `Flow Knowledge Base` | Terimplementasi & teruji | `knowledge_base_routes.rs` (ingest Text/URL/File/DocType, chunk SHA-256, retrieval leksikal, integrasi provider) | `m3j_knowledge_base_pg16.rs` |
+| `Integrations` | Terimplementasi sebagian | webhook framework (m3g), EDI (m3h); integrasi eksternal lain (Plaid, Google Calendar) ditandai Drop/Backlog di §6 | `m3g`, `m3h` |
+| `Utilities` | Terimplementasi sebagian | Bulk Transaction (m3h); Video/YouTube ditandai Drop | `m3h` |
+| `Geo`/`Communication`/`Printing`/`ERPNext Integrations` | Adaptasi metadata/CRUD generik | Spesifikasi DocType + CRUD generik (`specs/doctypes`); tidak ada route domain khusus | Smoke/CRUD generik |
 
 ---
 
@@ -957,387 +995,393 @@
 
 ## 4. Matriks Seluruh `205` Laporan (`erpnext-harvest/raw/lists/Report.json`)
 
-| # | Nama Laporan | Modul | Ref DocType | Tipe Laporan | Target Fase |
+> Status audit per baris: `Terimplementasi` (endpoint khusus + uji), `Adaptasi` (mekanisme generik/padanan eksplisit), `Drop` (tidak relevan), `Backlog` (belum dibuat). Ringkasan: Terimplementasi 7, Adaptasi 25, Drop 5, Backlog 168.
+
+| # | Nama Laporan | Modul | Ref DocType | Tipe Laporan | Status Countimo (Audit Gate 3) |
 |---:|---|---|---|---|---|
-| 1 | `Account Balance` | Accounts | `Bank Account` | `Script Report` | Wajib — Fase 2 |
-| 2 | `Accounts Payable` | Accounts | `Purchase Invoice` | `Script Report` | Wajib — Fase 2 |
-| 3 | `Accounts Payable Summary` | Accounts | `Purchase Invoice` | `Script Report` | Wajib — Fase 2 |
-| 4 | `Accounts Receivable` | Accounts | `Sales Invoice` | `Script Report` | Wajib — Fase 2 |
-| 5 | `Accounts Receivable Summary` | Accounts | `Sales Invoice` | `Script Report` | Wajib — Fase 2 |
-| 6 | `Asset Depreciation Ledger` | Accounts | `Asset` | `Script Report` | Wajib — Fase 2 |
-| 7 | `Asset Depreciations and Balances` | Accounts | `Asset` | `Script Report` | Wajib — Fase 2 |
-| 8 | `Balance Sheet` | Accounts | `GL Entry` | `Script Report` | Wajib — Fase 2 |
-| 9 | `Bank Clearance Summary` | Accounts | `Journal Entry` | `Script Report` | Wajib — Fase 2 |
-| 10 | `Bank Reconciliation Statement` | Accounts | `Journal Entry` | `Script Report` | Wajib — Fase 2 |
-| 11 | `Billed Items To Be Received` | Accounts | `Purchase Invoice` | `Script Report` | Wajib — Fase 2 |
-| 12 | `Budget Variance Report` | Accounts | `Cost Center` | `Script Report` | Wajib — Fase 2 |
-| 13 | `Calculated Discount Mismatch` | Accounts | `Sales Invoice` | `Script Report` | Wajib — Fase 2 |
-| 14 | `Cash Flow` | Accounts | `GL Entry` | `Script Report` | Wajib — Fase 2 |
-| 15 | `Cheques and Deposits Incorrectly cleared` | Accounts | `Payment Entry` | `Script Report` | Wajib — Fase 2 |
-| 16 | `Consolidated Accounts Payable` | Accounts | `Purchase Invoice` | `Script Report` | Wajib — Fase 2 |
-| 17 | `Consolidated Accounts Payable Summary` | Accounts | `Purchase Invoice` | `Script Report` | Wajib — Fase 2 |
-| 18 | `Consolidated Accounts Receivable` | Accounts | `Sales Invoice` | `Script Report` | Wajib — Fase 2 |
-| 19 | `Consolidated Accounts Receivable Summary` | Accounts | `Sales Invoice` | `Script Report` | Wajib — Fase 2 |
-| 20 | `Consolidated Financial Statement` | Accounts | `Account` | `Script Report` | Wajib — Fase 2 |
-| 21 | `Consolidated Trial Balance` | Accounts | `GL Entry` | `Script Report` | Wajib — Fase 2 |
-| 22 | `Custom Financial Statement` | Accounts | `GL Entry` | `Script Report` | Wajib — Fase 2 |
-| 23 | `Customer Ledger Summary` | Accounts | `Sales Invoice` | `Script Report` | Wajib — Fase 2 |
-| 24 | `Day Book` | Accounts | `GL Entry` | `Script Report` | Wajib — Fase 2 |
-| 25 | `Deferred Revenue and Expense` | Accounts | `GL Entry` | `Script Report` | Wajib — Fase 2 |
-| 26 | `Delivered Items To Be Billed` | Accounts | `Sales Invoice` | `Script Report` | Wajib — Fase 2 |
-| 27 | `Dimension-wise Accounts Balance Report` | Accounts | `GL Entry` | `Script Report` | Wajib — Fase 2 |
-| 28 | `Financial Ratios` | Accounts | `Account` | `Script Report` | Wajib — Fase 2 |
-| 29 | `General Ledger` | Accounts | `GL Entry` | `Script Report` | Wajib — Fase 2 |
-| 30 | `General and Payment Ledger Comparison` | Accounts | `GL Entry` | `Script Report` | Wajib — Fase 2 |
-| 31 | `Gross Profit` | Accounts | `Sales Invoice` | `Script Report` | Wajib — Fase 2 |
-| 32 | `Gross and Net Profit Report` | Accounts | `GL Entry` | `Script Report` | Wajib — Fase 2 |
-| 33 | `Inactive Sales Items` | Accounts | `Sales Invoice` | `Script Report` | Wajib — Fase 2 |
-| 34 | `Invalid Ledger Entries` | Accounts | `GL Entry` | `Script Report` | Wajib — Fase 2 |
-| 35 | `Item-wise Purchase Register` | Accounts | `Purchase Invoice` | `Script Report` | Wajib — Fase 2 |
-| 36 | `Item-wise Sales Register` | Accounts | `Sales Invoice` | `Script Report` | Wajib — Fase 2 |
-| 37 | `POS Register` | Accounts | `POS Invoice` | `Script Report` | Wajib — Fase 2 |
-| 38 | `Payment Ledger` | Accounts | `Payment Ledger Entry` | `Script Report` | Wajib — Fase 2 |
-| 39 | `Payment Period Based On Invoice Date` | Accounts | `Journal Entry` | `Script Report` | Wajib — Fase 2 |
-| 40 | `Profit and Loss Statement` | Accounts | `GL Entry` | `Script Report` | Wajib — Fase 2 |
-| 41 | `Profitability Analysis` | Accounts | `GL Entry` | `Script Report` | Wajib — Fase 2 |
-| 42 | `Purchase Invoice Trends` | Accounts | `Purchase Invoice` | `Script Report` | Wajib — Fase 2 |
-| 43 | `Purchase Register` | Accounts | `Purchase Invoice` | `Script Report` | Wajib — Fase 2 |
-| 44 | `Received Items To Be Billed` | Accounts | `Purchase Invoice` | `Script Report` | Wajib — Fase 2 |
-| 45 | `Sales Invoice Trends` | Accounts | `Sales Invoice` | `Script Report` | Wajib — Fase 2 |
-| 46 | `Sales Partners Commission` | Accounts | `Sales Invoice` | `Script Report` | Wajib — Fase 2 |
-| 47 | `Sales Payment Summary` | Accounts | `Sales Invoice` | `Script Report` | Wajib — Fase 2 |
-| 48 | `Sales Register` | Accounts | `Sales Invoice` | `Script Report` | Wajib — Fase 2 |
-| 49 | `Share Balance` | Accounts | `Share Transfer` | `Script Report` | Wajib — Fase 2 |
-| 50 | `Share Ledger` | Accounts | `Share Transfer` | `Script Report` | Wajib — Fase 2 |
-| 51 | `Supplier Ledger Summary` | Accounts | `Purchase Invoice` | `Script Report` | Wajib — Fase 2 |
-| 52 | `TDS Computation Summary` | Accounts | `Purchase Invoice` | `Script Report` | Wajib — Fase 2 |
-| 53 | `Tax Withholding Details` | Accounts | `Purchase Invoice` | `Script Report` | Wajib — Fase 2 |
-| 54 | `Trial Balance` | Accounts | `GL Entry` | `Script Report` | Wajib — Fase 2 |
-| 55 | `Trial Balance (Simple)` | Accounts | `GL Entry` | `Query Report` | Wajib — Fase 2 |
-| 56 | `Trial Balance for Party` | Accounts | `GL Entry` | `Script Report` | Wajib — Fase 2 |
-| 57 | `Voucher-wise Balance` | Accounts | `GL Entry` | `Script Report` | Wajib — Fase 2 |
-| 58 | `Asset Activity` | Assets | `Asset Activity` | `Report Builder` | Wajib — Fase 3 |
-| 59 | `Asset Maintenance` | Assets | `Asset Maintenance` | `Report Builder` | Wajib — Fase 3 |
-| 60 | `Fixed Asset Register` | Assets | `Asset` | `Script Report` | Wajib — Fase 3 |
-| 61 | `Item-wise Purchase History` | Buying | `Purchase Order` | `Script Report` | Wajib — Fase 2 |
-| 62 | `Procurement Tracker` | Buying | `Purchase Order` | `Script Report` | Wajib — Fase 2 |
-| 63 | `Purchase Analytics` | Buying | `Purchase Order` | `Script Report` | Wajib — Fase 2 |
-| 64 | `Purchase Order Analysis` | Buying | `Purchase Order` | `Script Report` | Wajib — Fase 2 |
-| 65 | `Purchase Order Trends` | Buying | `Purchase Order` | `Script Report` | Wajib — Fase 2 |
-| 66 | `Requested Items to Order and Receive` | Buying | `Material Request` | `Script Report` | Wajib — Fase 2 |
-| 67 | `Subcontract Order Summary` | Buying | `Subcontracting Order` | `Script Report` | Wajib — Fase 2 |
-| 68 | `Subcontracted Item To Be Received` | Buying | `Subcontracting Order` | `Script Report` | Wajib — Fase 2 |
-| 69 | `Subcontracted Raw Materials To Be Transferred` | Buying | `Subcontracting Order` | `Script Report` | Wajib — Fase 2 |
-| 70 | `Supplier Quotation Comparison` | Buying | `Supplier Quotation` | `Script Report` | Wajib — Fase 2 |
-| 71 | `Campaign Efficiency` | CRM | `Lead` | `Script Report` | Wajib — Fase 3 |
-| 72 | `First Response Time for Opportunity` | CRM | `Opportunity` | `Script Report` | Wajib — Fase 3 |
-| 73 | `Lead Conversion Time` | CRM | `Opportunity` | `Script Report` | Wajib — Fase 3 |
-| 74 | `Lead Details` | CRM | `Lead` | `Script Report` | Wajib — Fase 3 |
-| 75 | `Lead Owner Efficiency` | CRM | `Lead` | `Script Report` | Wajib — Fase 3 |
-| 76 | `Lost Opportunity` | CRM | `Opportunity` | `Script Report` | Wajib — Fase 3 |
-| 77 | `Opportunity Summary by Sales Stage` | CRM | `Opportunity` | `Script Report` | Wajib — Fase 3 |
-| 78 | `Prospects Engaged But Not Converted` | CRM | `Lead` | `Script Report` | Wajib — Fase 3 |
-| 79 | `Sales Pipeline Analytics` | CRM | `Opportunity` | `Script Report` | Wajib — Fase 3 |
-| 80 | `Addresses And Contacts` | Contacts | `Address` | `Script Report` | Wajib — Fase 3 |
-| 81 | `Database Storage Usage By Tables` | Core | `Error Log` | `Script Report` | Wajib — Fase 1 |
-| 82 | `Document Share Report` | Core | `DocShare` | `Report Builder` | Wajib — Fase 1 |
-| 83 | `Permitted Documents For User` | Core | `User` | `Script Report` | Wajib — Fase 1 |
-| 84 | `Prepared Report Analytics` | Core | `Prepared Report` | `Script Report` | Wajib — Fase 1 |
-| 85 | `User Doctype Permissions` | Core | `User` | `Script Report` | Wajib — Fase 1 |
-| 86 | `Audit System Hooks` | Custom | `Property Setter` | `Script Report` | Wajib — Fase 1 |
-| 87 | `ToDo` | Desk | `ToDo` | `Script Report` | Wajib — Fase 1 |
-| 88 | `PPN Keluaran` | ERPNext Indonesia Localisation | `Sales Invoice` | `Query Report` | Wajib — Fase 2 |
-| 89 | `Email Delivery Analytics` | Email Delivery Service | `Email Queue` | `Script Report` | Adaptasi |
-| 90 | `Maintenance Schedules` | Maintenance | `Maintenance Schedule` | `Query Report` | Wajib — Fase 3 |
-| 91 | `BOM Explorer` | Manufacturing | `BOM` | `Script Report` | Wajib — Fase 2 |
-| 92 | `BOM Operations Time` | Manufacturing | `BOM` | `Script Report` | Wajib — Fase 2 |
-| 93 | `BOM Stock Analysis` | Manufacturing | `BOM` | `Script Report` | Wajib — Fase 2 |
-| 94 | `BOM Variance Report` | Manufacturing | `Stock Entry` | `Script Report` | Wajib — Fase 2 |
-| 95 | `Completed Work Orders` | Manufacturing | `Work Order` | `Query Report` | Wajib — Fase 2 |
-| 96 | `Cost of Poor Quality Report` | Manufacturing | `Job Card` | `Script Report` | Wajib — Fase 2 |
-| 97 | `Downtime Analysis` | Manufacturing | `Downtime Entry` | `Script Report` | Wajib — Fase 2 |
-| 98 | `Exponential Smoothing Forecasting` | Manufacturing | `Sales Order` | `Script Report` | Wajib — Fase 2 |
-| 99 | `Issued Items Against Work Order` | Manufacturing | `Work Order` | `Query Report` | Wajib — Fase 2 |
-| 100 | `Job Card Summary` | Manufacturing | `Job Card` | `Script Report` | Wajib — Fase 2 |
-| 101 | `Material Requirements Planning Report` | Manufacturing | `Master Production Schedule` | `Script Report` | Wajib — Fase 2 |
-| 102 | `Open Work Orders` | Manufacturing | `Work Order` | `Query Report` | Wajib — Fase 2 |
-| 103 | `Process Loss Report` | Manufacturing | `Work Order` | `Script Report` | Wajib — Fase 2 |
-| 104 | `Production Analytics` | Manufacturing | `Work Order` | `Script Report` | Wajib — Fase 2 |
-| 105 | `Production Plan Summary` | Manufacturing | `Production Plan` | `Script Report` | Wajib — Fase 2 |
-| 106 | `Production Planning Report` | Manufacturing | `Work Order` | `Script Report` | Wajib — Fase 2 |
-| 107 | `Quality Inspection Summary` | Manufacturing | `Quality Inspection` | `Script Report` | Wajib — Fase 2 |
-| 108 | `Work Order Consumed Materials` | Manufacturing | `Work Order` | `Script Report` | Wajib — Fase 2 |
-| 109 | `Work Order Stock Report` | Manufacturing | `Work Order` | `Script Report` | Wajib — Fase 2 |
-| 110 | `Work Order Summary` | Manufacturing | `Work Order` | `Script Report` | Wajib — Fase 2 |
-| 111 | `Work Orders in Progress` | Manufacturing | `Work Order` | `Query Report` | Wajib — Fase 2 |
-| 112 | `Daily Timesheet Summary` | Projects | `Timesheet` | `Script Report` | Wajib — Fase 3 |
-| 113 | `Delayed Tasks Summary` | Projects | `Task` | `Script Report` | Wajib — Fase 3 |
-| 114 | `Project Summary` | Projects | `Project` | `Script Report` | Wajib — Fase 3 |
-| 115 | `Project wise Stock Tracking` | Projects | `Project` | `Script Report` | Wajib — Fase 3 |
-| 116 | `Timesheet Billing Summary` | Projects | `Timesheet` | `Script Report` | Wajib — Fase 3 |
-| 117 | `Review` | Quality Management | `Quality Action` | `Script Report` | Wajib — Fase 3 |
-| 118 | `Electronic Invoice Register` | Regional | `Sales Invoice` | `Script Report` | Wajib — Fase 3 |
-| 119 | `IRS 1099` | Regional | `Supplier` | `Script Report` | Wajib — Fase 3 |
-| 120 | `UAE VAT 201` | Regional | `GL Entry` | `Script Report` | Wajib — Fase 3 |
-| 121 | `VAT Audit Report` | Regional | `GL Entry` | `Script Report` | Wajib — Fase 3 |
-| 122 | `Address And Contacts` | Selling | `Address` | `Script Report` | Wajib — Fase 2 |
-| 123 | `Available Stock for Packing Items` | Selling | `Product Bundle` | `Script Report` | Wajib — Fase 2 |
-| 124 | `Customer Acquisition and Loyalty` | Selling | `Customer` | `Script Report` | Wajib — Fase 2 |
-| 125 | `Customer Credit Balance` | Selling | `Customer` | `Script Report` | Wajib — Fase 2 |
-| 126 | `Customer-wise Item Price` | Selling | `Customer` | `Script Report` | Wajib — Fase 2 |
-| 127 | `Customers Without Any Sales Transactions` | Selling | `Customer` | `Script Report` | Wajib — Fase 2 |
-| 128 | `Inactive Customers` | Selling | `Sales Order` | `Script Report` | Wajib — Fase 2 |
-| 129 | `Item-wise Sales History` | Selling | `Sales Order` | `Script Report` | Wajib — Fase 2 |
-| 130 | `Lost Quotations` | Selling | `Quotation` | `Script Report` | Wajib — Fase 2 |
-| 131 | `Payment Terms Status for Sales Order` | Selling | `Sales Order` | `Script Report` | Wajib — Fase 2 |
-| 132 | `Pending SO Items For Purchase Request` | Selling | `Sales Order` | `Script Report` | Wajib — Fase 2 |
-| 133 | `Quotation Trends` | Selling | `Quotation` | `Script Report` | Wajib — Fase 2 |
-| 134 | `Sales Analytics` | Selling | `Sales Order` | `Script Report` | Wajib — Fase 2 |
-| 135 | `Sales Order Analysis` | Selling | `Sales Order` | `Script Report` | Wajib — Fase 2 |
-| 136 | `Sales Order Trends` | Selling | `Sales Order` | `Script Report` | Wajib — Fase 2 |
-| 137 | `Sales Partner Commission Summary` | Selling | `Sales Order` | `Script Report` | Wajib — Fase 2 |
-| 138 | `Sales Partner Target Variance based on Item Group` | Selling | `Sales Order` | `Script Report` | Wajib — Fase 2 |
-| 139 | `Sales Partner Transaction Summary` | Selling | `Sales Order` | `Script Report` | Wajib — Fase 2 |
-| 140 | `Sales Person Commission Summary` | Selling | `Sales Order` | `Script Report` | Wajib — Fase 2 |
-| 141 | `Sales Person Target Variance Based On Item Group` | Selling | `Sales Order` | `Script Report` | Wajib — Fase 2 |
-| 142 | `Sales Person-wise Transaction Summary` | Selling | `Sales Order` | `Script Report` | Wajib — Fase 2 |
-| 143 | `Territory Target Variance Based On Item Group` | Selling | `Sales Order` | `Script Report` | Wajib — Fase 2 |
-| 144 | `Territory-wise Sales` | Selling | `Opportunity` | `Script Report` | Wajib — Fase 2 |
-| 145 | `Available Batch Report` | Stock | `Stock Ledger Entry` | `Script Report` | Wajib — Fase 2 |
-| 146 | `Available Serial No` | Stock | `Stock Ledger Entry` | `Script Report` | Wajib — Fase 2 |
-| 147 | `BOM Search` | Stock | `BOM` | `Script Report` | Wajib — Fase 2 |
-| 148 | `Batch Item Expiry Status` | Stock | `Stock Ledger Entry` | `Script Report` | Wajib — Fase 2 |
-| 149 | `Batch-Wise Balance History` | Stock | `Stock Ledger Entry` | `Script Report` | Wajib — Fase 2 |
-| 150 | `COGS By Item Group` | Stock | `GL Entry` | `Script Report` | Wajib — Fase 2 |
-| 151 | `Delayed Item Report` | Stock | `Delivery Note` | `Script Report` | Wajib — Fase 2 |
-| 152 | `Delayed Order Report` | Stock | `Delivery Note` | `Script Report` | Wajib — Fase 2 |
-| 153 | `Delivery Note Trends` | Stock | `Delivery Note` | `Script Report` | Wajib — Fase 2 |
-| 154 | `FIFO Queue vs Qty After Transaction Comparison` | Stock | `Stock Ledger Entry` | `Script Report` | Wajib — Fase 2 |
-| 155 | `Incorrect Balance Qty After Transaction` | Stock | `Stock Ledger Entry` | `Script Report` | Wajib — Fase 2 |
-| 156 | `Incorrect Serial No Valuation` | Stock | `Stock Ledger Entry` | `Script Report` | Wajib — Fase 2 |
-| 157 | `Incorrect Serial and Batch Bundle` | Stock | `Serial and Batch Bundle` | `Script Report` | Wajib — Fase 2 |
-| 158 | `Incorrect Stock Value Report` | Stock | `Stock Ledger Entry` | `Script Report` | Wajib — Fase 2 |
-| 159 | `Item Balance (Simple)` | Stock | `Bin` | `Script Report` | Wajib — Fase 2 |
-| 160 | `Item Price Stock` | Stock | `Item` | `Script Report` | Wajib — Fase 2 |
-| 161 | `Item Prices` | Stock | `Stock Ledger Entry` | `Script Report` | Wajib — Fase 2 |
-| 162 | `Item Shortage Report` | Stock | `Bin` | `Script Report` | Wajib — Fase 2 |
-| 163 | `Item Variant Details` | Stock | `Item` | `Script Report` | Wajib — Fase 2 |
-| 164 | `Item Where Used` | Stock | `Item` | `Script Report` | Wajib — Fase 2 |
-| 165 | `Item Wise Consumption` | Stock | `Stock Ledger Entry` | `Script Report` | Wajib — Fase 2 |
-| 166 | `Item-wise Price List Rate` | Stock | `Item Price` | `Report Builder` | Wajib — Fase 2 |
-| 167 | `Items To Be Requested` | Stock | `Material Request` | `Script Report` | Wajib — Fase 2 |
-| 168 | `Itemwise Recommended Reorder Level` | Stock | `Item` | `Script Report` | Wajib — Fase 2 |
-| 169 | `Landed Cost Report` | Stock | `Landed Cost Voucher` | `Script Report` | Wajib — Fase 2 |
-| 170 | `Material Requests for which Supplier Quotations are not created` | Stock | `Material Request` | `Query Report` | Wajib — Fase 2 |
-| 171 | `Negative Batch Report` | Stock | `Serial and Batch Bundle` | `Script Report` | Wajib — Fase 2 |
-| 172 | `Product Bundle Balance` | Stock | `Stock Ledger Entry` | `Script Report` | Wajib — Fase 2 |
-| 173 | `Purchase Receipt Trends` | Stock | `Purchase Receipt` | `Script Report` | Wajib — Fase 2 |
-| 174 | `Requested Items To Be Transferred` | Stock | `Stock Entry` | `Query Report` | Wajib — Fase 2 |
-| 175 | `Reserved Stock` | Stock | `Stock Reservation Entry` | `Script Report` | Wajib — Fase 2 |
-| 176 | `Serial No Ledger` | Stock | `Stock Ledger Entry` | `Script Report` | Wajib — Fase 2 |
-| 177 | `Serial No Service Contract Expiry` | Stock | `Serial No` | `Report Builder` | Wajib — Fase 2 |
-| 178 | `Serial No Status` | Stock | `Serial No` | `Report Builder` | Wajib — Fase 2 |
-| 179 | `Serial No Warranty Expiry` | Stock | `Serial No` | `Report Builder` | Wajib — Fase 2 |
-| 180 | `Serial No and Batch Traceability` | Stock | `Serial and Batch Bundle` | `Script Report` | Wajib — Fase 2 |
-| 181 | `Serial and Batch Summary` | Stock | `Serial and Batch Bundle` | `Script Report` | Wajib — Fase 2 |
-| 182 | `Stock Ageing` | Stock | `Item` | `Script Report` | Wajib — Fase 2 |
-| 183 | `Stock Analytics` | Stock | `Stock Entry` | `Script Report` | Wajib — Fase 2 |
-| 184 | `Stock Balance` | Stock | `Stock Ledger Entry` | `Script Report` | Wajib — Fase 2 |
-| 185 | `Stock Ledger` | Stock | `Stock Ledger Entry` | `Script Report` | Wajib — Fase 2 |
-| 186 | `Stock Ledger Entries of Cancelled Vouchers` | Stock | `Stock Ledger Entry` | `Script Report` | Wajib — Fase 2 |
-| 187 | `Stock Ledger Invariant Check` | Stock | `Stock Ledger Entry` | `Script Report` | Wajib — Fase 2 |
-| 188 | `Stock Ledger Variance` | Stock | `Stock Ledger Entry` | `Script Report` | Wajib — Fase 2 |
-| 189 | `Stock Projected Qty` | Stock | `Item` | `Script Report` | Wajib — Fase 2 |
-| 190 | `Stock Qty vs Batch Qty` | Stock | `Item` | `Script Report` | Wajib — Fase 2 |
-| 191 | `Stock Qty vs Serial No Count` | Stock | `Item` | `Script Report` | Wajib — Fase 2 |
-| 192 | `Stock Valuation Comparison` | Stock | `Stock Ledger Entry` | `Script Report` | Wajib — Fase 2 |
-| 193 | `Stock and Account Value Comparison` | Stock | `Stock Ledger Entry` | `Script Report` | Wajib — Fase 2 |
-| 194 | `Total Stock Summary` | Stock | `Stock Entry` | `Script Report` | Wajib — Fase 2 |
-| 195 | `Warehouse Wise Stock Balance` | Stock | `Stock Ledger Entry` | `Script Report` | Wajib — Fase 2 |
-| 196 | `Warehouse wise Item Balance Age and Value` | Stock | `Stock Ledger Entry` | `Script Report` | Wajib — Fase 2 |
-| 197 | `Subcontracted Items To Be Delivered` | Subcontracting | `Subcontracting Inward Order` | `Script Report` | Wajib — Fase 3 |
-| 198 | `Subcontracted Raw Materials To Be Received` | Subcontracting | `Subcontracting Inward Order` | `Script Report` | Wajib — Fase 3 |
-| 199 | `Subcontracting Inward Order Summary` | Subcontracting | `Subcontracting Inward Order` | `Script Report` | Wajib — Fase 3 |
-| 200 | `First Response Time for Issues` | Support | `Issue` | `Script Report` | Wajib — Fase 3 |
-| 201 | `Issue Analytics` | Support | `Issue` | `Script Report` | Wajib — Fase 3 |
-| 202 | `Issue Summary` | Support | `Issue` | `Script Report` | Wajib — Fase 3 |
-| 203 | `Support Hour Distribution` | Support | `Issue` | `Script Report` | Wajib — Fase 3 |
-| 204 | `YouTube Interactions` | Utilities | `Video` | `Script Report` | Wajib — Fase 3 |
-| 205 | `Website Analytics` | Website | `Web Page View` | `Script Report` | Drop |
+| 1 | `Account Balance` | Accounts | `Bank Account` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 2 | `Accounts Payable` | Accounts | `Purchase Invoice` | `Script Report` | Adaptasi — `/api/v1/reports/accounts_aging/run` (umur utang per party). |
+| 3 | `Accounts Payable Summary` | Accounts | `Purchase Invoice` | `Script Report` | Adaptasi — ringkasan party dari `/api/v1/reports/accounts_aging/run`. |
+| 4 | `Accounts Receivable` | Accounts | `Sales Invoice` | `Script Report` | Adaptasi — `/api/v1/reports/accounts_aging/run` (umur piutang per party). |
+| 5 | `Accounts Receivable Summary` | Accounts | `Sales Invoice` | `Script Report` | Adaptasi — ringkasan party dari `/api/v1/reports/accounts_aging/run`. |
+| 6 | `Address And Contacts` | Selling | `Address` | `Script Report` | Adaptasi — `/api/v1/contacts/search` + `/api/v1/contacts/upsert` (uji `m3h_contacts_regional_bulk_edi_pg16`). |
+| 7 | `Addresses And Contacts` | Contacts | `Address` | `Script Report` | Adaptasi — `/api/v1/contacts/search` + child `links`/`address` (uji `m3h`). |
+| 8 | `Asset Activity` | Assets | `Asset Activity` | `Report Builder` | Adaptasi — Report Builder diganti List/CRUD generik `asset_activity`. |
+| 9 | `Asset Depreciation Ledger` | Accounts | `Asset` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 10 | `Asset Depreciations and Balances` | Accounts | `Asset` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 11 | `Asset Maintenance` | Assets | `Asset Maintenance` | `Report Builder` | Adaptasi — Report Builder diganti List/CRUD generik `asset_maintenance`. |
+| 12 | `Audit System Hooks` | Custom | `Property Setter` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 13 | `Available Batch Report` | Stock | `Stock Ledger Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 14 | `Available Serial No` | Stock | `Stock Ledger Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 15 | `Available Stock for Packing Items` | Selling | `Product Bundle` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 16 | `Balance Sheet` | Accounts | `GL Entry` | `Script Report` | Terimplementasi — `/api/v1/reports/balance_sheet/run` (uji `m2_finish_5d_pg16`). |
+| 17 | `Bank Clearance Summary` | Accounts | `Journal Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 18 | `Bank Reconciliation Statement` | Accounts | `Journal Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 19 | `Batch Item Expiry Status` | Stock | `Stock Ledger Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 20 | `Batch-Wise Balance History` | Stock | `Stock Ledger Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 21 | `Billed Items To Be Received` | Accounts | `Purchase Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 22 | `BOM Explorer` | Manufacturing | `BOM` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 23 | `BOM Operations Time` | Manufacturing | `BOM` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 24 | `BOM Search` | Stock | `BOM` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 25 | `BOM Stock Analysis` | Manufacturing | `BOM` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 26 | `BOM Variance Report` | Manufacturing | `Stock Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 27 | `Budget Variance Report` | Accounts | `Cost Center` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 28 | `Calculated Discount Mismatch` | Accounts | `Sales Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 29 | `Campaign Efficiency` | CRM | `Lead` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 30 | `Cash Flow` | Accounts | `GL Entry` | `Script Report` | Terimplementasi — `/api/v1/reports/cash_flow/run` (uji `m2_finish_5d_pg16`). |
+| 31 | `Cheques and Deposits Incorrectly cleared` | Accounts | `Payment Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 32 | `COGS By Item Group` | Stock | `GL Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 33 | `Completed Work Orders` | Manufacturing | `Work Order` | `Query Report` | Adaptasi — Number Card/Dashboard Chart generik pada `Work Order` dengan filter status (uji `m3i_analytics_onboarding_pg16`). |
+| 34 | `Consolidated Accounts Payable` | Accounts | `Purchase Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 35 | `Consolidated Accounts Payable Summary` | Accounts | `Purchase Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 36 | `Consolidated Accounts Receivable` | Accounts | `Sales Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 37 | `Consolidated Accounts Receivable Summary` | Accounts | `Sales Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 38 | `Consolidated Financial Statement` | Accounts | `Account` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 39 | `Consolidated Trial Balance` | Accounts | `GL Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 40 | `Cost of Poor Quality Report` | Manufacturing | `Job Card` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 41 | `Custom Financial Statement` | Accounts | `GL Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 42 | `Customer Acquisition and Loyalty` | Selling | `Customer` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 43 | `Customer Credit Balance` | Selling | `Customer` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 44 | `Customer Ledger Summary` | Accounts | `Sales Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 45 | `Customer-wise Item Price` | Selling | `Customer` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 46 | `Customers Without Any Sales Transactions` | Selling | `Customer` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 47 | `Daily Timesheet Summary` | Projects | `Timesheet` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 48 | `Database Storage Usage By Tables` | Core | `Error Log` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 49 | `Day Book` | Accounts | `GL Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 50 | `Deferred Revenue and Expense` | Accounts | `GL Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 51 | `Delayed Item Report` | Stock | `Delivery Note` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 52 | `Delayed Order Report` | Stock | `Delivery Note` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 53 | `Delayed Tasks Summary` | Projects | `Task` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 54 | `Delivered Items To Be Billed` | Accounts | `Sales Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 55 | `Delivery Note Trends` | Stock | `Delivery Note` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 56 | `Dimension-wise Accounts Balance Report` | Accounts | `GL Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 57 | `Document Share Report` | Core | `DocShare` | `Report Builder` | Adaptasi — List/CRUD generik `doc_share`. |
+| 58 | `Downtime Analysis` | Manufacturing | `Downtime Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 59 | `Electronic Invoice Register` | Regional | `Sales Invoice` | `Script Report` | Adaptasi — `/api/v1/coretax/nsfp/status` + `/api/v1/coretax/batches/export-xml`. |
+| 60 | `Email Delivery Analytics` | Email Delivery Service | `Email Queue` | `Script Report` | Adaptasi — monitoring antrean `/api/v1/email/queue` & `/api/v1/notifications/logs` (uji `m3g_messaging_pg16`). |
+| 61 | `Exponential Smoothing Forecasting` | Manufacturing | `Sales Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 62 | `FIFO Queue vs Qty After Transaction Comparison` | Stock | `Stock Ledger Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 63 | `Financial Ratios` | Accounts | `Account` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 64 | `First Response Time for Issues` | Support | `Issue` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 65 | `First Response Time for Opportunity` | CRM | `Opportunity` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 66 | `Fixed Asset Register` | Assets | `Asset` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 67 | `General and Payment Ledger Comparison` | Accounts | `GL Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 68 | `General Ledger` | Accounts | `GL Entry` | `Script Report` | Terimplementasi — `/api/v1/reports/general_ledger/run` (`reports_routes::general_ledger`); engine `countimo-ledger::reports::general_ledger` diuji unit/proptest (endpoint belum punya tes PG16 khusus). |
+| 69 | `Gross and Net Profit Report` | Accounts | `GL Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 70 | `Gross Profit` | Accounts | `Sales Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 71 | `Inactive Customers` | Selling | `Sales Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 72 | `Inactive Sales Items` | Accounts | `Sales Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 73 | `Incorrect Balance Qty After Transaction` | Stock | `Stock Ledger Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 74 | `Incorrect Serial and Batch Bundle` | Stock | `Serial and Batch Bundle` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 75 | `Incorrect Serial No Valuation` | Stock | `Stock Ledger Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 76 | `Incorrect Stock Value Report` | Stock | `Stock Ledger Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 77 | `Invalid Ledger Entries` | Accounts | `GL Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 78 | `IRS 1099` | Regional | `Supplier` | `Script Report` | Drop — formulir pajak AS di luar yurisdiksi Indonesia. |
+| 79 | `Issue Analytics` | Support | `Issue` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 80 | `Issue Summary` | Support | `Issue` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 81 | `Issued Items Against Work Order` | Manufacturing | `Work Order` | `Query Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 82 | `Item Balance (Simple)` | Stock | `Bin` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 83 | `Item Price Stock` | Stock | `Item` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 84 | `Item Prices` | Stock | `Stock Ledger Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 85 | `Item Shortage Report` | Stock | `Bin` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 86 | `Item Variant Details` | Stock | `Item` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 87 | `Item Where Used` | Stock | `Item` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 88 | `Item Wise Consumption` | Stock | `Stock Ledger Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 89 | `Item-wise Price List Rate` | Stock | `Item Price` | `Report Builder` | Adaptasi — Report Builder diganti List/CRUD generik `item_price`. |
+| 90 | `Item-wise Purchase History` | Buying | `Purchase Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 91 | `Item-wise Purchase Register` | Accounts | `Purchase Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 92 | `Item-wise Sales History` | Selling | `Sales Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 93 | `Item-wise Sales Register` | Accounts | `Sales Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 94 | `Items To Be Requested` | Stock | `Material Request` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 95 | `Itemwise Recommended Reorder Level` | Stock | `Item` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 96 | `Job Card Summary` | Manufacturing | `Job Card` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 97 | `Landed Cost Report` | Stock | `Landed Cost Voucher` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 98 | `Lead Conversion Time` | CRM | `Opportunity` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 99 | `Lead Details` | CRM | `Lead` | `Script Report` | Adaptasi — List/CRUD generik `/api/v1/docs/lead`. |
+| 100 | `Lead Owner Efficiency` | CRM | `Lead` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 101 | `Lost Opportunity` | CRM | `Opportunity` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 102 | `Lost Quotations` | Selling | `Quotation` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 103 | `Maintenance Schedules` | Maintenance | `Maintenance Schedule` | `Query Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 104 | `Material Requests for which Supplier Quotations are not created` | Stock | `Material Request` | `Query Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 105 | `Material Requirements Planning Report` | Manufacturing | `Master Production Schedule` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 106 | `Negative Batch Report` | Stock | `Serial and Batch Bundle` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 107 | `Open Work Orders` | Manufacturing | `Work Order` | `Query Report` | Adaptasi — Number Card/Dashboard Chart generik pada `Work Order` dengan filter status (uji `m3i`). |
+| 108 | `Opportunity Summary by Sales Stage` | CRM | `Opportunity` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 109 | `Payment Ledger` | Accounts | `Payment Ledger Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 110 | `Payment Period Based On Invoice Date` | Accounts | `Journal Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 111 | `Payment Terms Status for Sales Order` | Selling | `Sales Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 112 | `Pending SO Items For Purchase Request` | Selling | `Sales Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 113 | `Permitted Documents For User` | Core | `User` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 114 | `POS Register` | Accounts | `POS Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 115 | `PPN Keluaran` | ERPNext Indonesia Localisation | `Sales Invoice` | `Query Report` | Adaptasi — ekspor faktur pajak CoreTax + field pajak `Sales Invoice` (uji CoreTax). |
+| 116 | `Prepared Report Analytics` | Core | `Prepared Report` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 117 | `Process Loss Report` | Manufacturing | `Work Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 118 | `Procurement Tracker` | Buying | `Purchase Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 119 | `Product Bundle Balance` | Stock | `Stock Ledger Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 120 | `Production Analytics` | Manufacturing | `Work Order` | `Script Report` | Adaptasi — kombinasi `/api/v1/reports/work_order_progress/run` dan `/api/v1/reports/manufacturing_cost/run` (uji `m3c`). |
+| 121 | `Production Plan Summary` | Manufacturing | `Production Plan` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 122 | `Production Planning Report` | Manufacturing | `Work Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 123 | `Profit and Loss Statement` | Accounts | `GL Entry` | `Script Report` | Terimplementasi — `/api/v1/reports/profit_and_loss/run` (agregasi `doc_gl_entry` per `root_type`; uji `m2_finish_5d_pg16`). |
+| 124 | `Profitability Analysis` | Accounts | `GL Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 125 | `Project Summary` | Projects | `Project` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 126 | `Project wise Stock Tracking` | Projects | `Project` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 127 | `Prospects Engaged But Not Converted` | CRM | `Lead` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 128 | `Purchase Analytics` | Buying | `Purchase Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 129 | `Purchase Invoice Trends` | Accounts | `Purchase Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 130 | `Purchase Order Analysis` | Buying | `Purchase Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 131 | `Purchase Order Trends` | Buying | `Purchase Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 132 | `Purchase Receipt Trends` | Stock | `Purchase Receipt` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 133 | `Purchase Register` | Accounts | `Purchase Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 134 | `Quality Inspection Summary` | Manufacturing | `Quality Inspection` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 135 | `Quotation Trends` | Selling | `Quotation` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 136 | `Received Items To Be Billed` | Accounts | `Purchase Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 137 | `Requested Items To Be Transferred` | Stock | `Stock Entry` | `Query Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 138 | `Requested Items to Order and Receive` | Buying | `Material Request` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 139 | `Reserved Stock` | Stock | `Stock Reservation Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 140 | `Review` | Quality Management | `Quality Action` | `Script Report` | Adaptasi — `/api/v1/quality/summary` + `/api/v1/quality/goals/{name}/review` (uji `m3f_quality_management_pg16`). |
+| 141 | `Sales Analytics` | Selling | `Sales Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 142 | `Sales Invoice Trends` | Accounts | `Sales Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 143 | `Sales Order Analysis` | Selling | `Sales Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 144 | `Sales Order Trends` | Selling | `Sales Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 145 | `Sales Partner Commission Summary` | Selling | `Sales Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 146 | `Sales Partner Target Variance based on Item Group` | Selling | `Sales Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 147 | `Sales Partner Transaction Summary` | Selling | `Sales Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 148 | `Sales Partners Commission` | Accounts | `Sales Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 149 | `Sales Payment Summary` | Accounts | `Sales Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 150 | `Sales Person Commission Summary` | Selling | `Sales Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 151 | `Sales Person Target Variance Based On Item Group` | Selling | `Sales Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 152 | `Sales Person-wise Transaction Summary` | Selling | `Sales Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 153 | `Sales Pipeline Analytics` | CRM | `Opportunity` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 154 | `Sales Register` | Accounts | `Sales Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 155 | `Serial and Batch Summary` | Stock | `Serial and Batch Bundle` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 156 | `Serial No and Batch Traceability` | Stock | `Serial and Batch Bundle` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 157 | `Serial No Ledger` | Stock | `Stock Ledger Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 158 | `Serial No Service Contract Expiry` | Stock | `Serial No` | `Report Builder` | Adaptasi — Report Builder diganti List/CRUD generik `serial_no` dengan filter kolom. |
+| 159 | `Serial No Status` | Stock | `Serial No` | `Report Builder` | Adaptasi — Report Builder diganti List/CRUD generik `serial_no`. |
+| 160 | `Serial No Warranty Expiry` | Stock | `Serial No` | `Report Builder` | Adaptasi — Report Builder diganti List/CRUD generik `serial_no` dengan filter kolom. |
+| 161 | `Share Balance` | Accounts | `Share Transfer` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 162 | `Share Ledger` | Accounts | `Share Transfer` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 163 | `Stock Ageing` | Stock | `Item` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 164 | `Stock Analytics` | Stock | `Stock Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 165 | `Stock and Account Value Comparison` | Stock | `Stock Ledger Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 166 | `Stock Balance` | Stock | `Stock Ledger Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 167 | `Stock Ledger` | Stock | `Stock Ledger Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 168 | `Stock Ledger Entries of Cancelled Vouchers` | Stock | `Stock Ledger Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 169 | `Stock Ledger Invariant Check` | Stock | `Stock Ledger Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 170 | `Stock Ledger Variance` | Stock | `Stock Ledger Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 171 | `Stock Projected Qty` | Stock | `Item` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 172 | `Stock Qty vs Batch Qty` | Stock | `Item` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 173 | `Stock Qty vs Serial No Count` | Stock | `Item` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 174 | `Stock Valuation Comparison` | Stock | `Stock Ledger Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 175 | `Subcontract Order Summary` | Buying | `Subcontracting Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 176 | `Subcontracted Item To Be Received` | Buying | `Subcontracting Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 177 | `Subcontracted Items To Be Delivered` | Subcontracting | `Subcontracting Inward Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 178 | `Subcontracted Raw Materials To Be Received` | Subcontracting | `Subcontracting Inward Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 179 | `Subcontracted Raw Materials To Be Transferred` | Buying | `Subcontracting Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 180 | `Subcontracting Inward Order Summary` | Subcontracting | `Subcontracting Inward Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 181 | `Supplier Ledger Summary` | Accounts | `Purchase Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 182 | `Supplier Quotation Comparison` | Buying | `Supplier Quotation` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 183 | `Support Hour Distribution` | Support | `Issue` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 184 | `Tax Withholding Details` | Accounts | `Purchase Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 185 | `TDS Computation Summary` | Accounts | `Purchase Invoice` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 186 | `Territory Target Variance Based On Item Group` | Selling | `Sales Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 187 | `Territory-wise Sales` | Selling | `Opportunity` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 188 | `Timesheet Billing Summary` | Projects | `Timesheet` | `Script Report` | Terimplementasi — `/api/v1/reports/timesheet_cost_summary/run` (alias `project_cost_summary`; uji `m3c_operational_modules_pg16`). |
+| 189 | `ToDo` | Desk | `ToDo` | `Script Report` | Adaptasi — List/CRUD generik `/api/v1/docs/todo`. |
+| 190 | `Total Stock Summary` | Stock | `Stock Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 191 | `Trial Balance` | Accounts | `GL Entry` | `Script Report` | Terimplementasi — `/api/v1/reports/trial_balance/run` (`reports_routes::trial_balance`; uji `m2_finish_5d_pg16`). |
+| 192 | `Trial Balance (Simple)` | Accounts | `GL Entry` | `Query Report` | Adaptasi — `/api/v1/reports/trial_balance/run`. |
+| 193 | `Trial Balance for Party` | Accounts | `GL Entry` | `Script Report` | Adaptasi — saldo party via `/api/v1/reports/accounts_aging/run`. |
+| 194 | `UAE VAT 201` | Regional | `GL Entry` | `Script Report` | Drop — laporan PPN UAE di luar yurisdiksi Indonesia. |
+| 195 | `User Doctype Permissions` | Core | `User` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 196 | `VAT Audit Report` | Regional | `GL Entry` | `Script Report` | Drop — rezim audit PPN non-Indonesia; PPN Indonesia ditangani CoreTax/PPN Keluaran. |
+| 197 | `Voucher-wise Balance` | Accounts | `GL Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 198 | `Warehouse wise Item Balance Age and Value` | Stock | `Stock Ledger Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 199 | `Warehouse Wise Stock Balance` | Stock | `Stock Ledger Entry` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 200 | `Website Analytics` | Website | `Web Page View` | `Script Report` | Drop — modul Website di-drop pada §2. |
+| 201 | `Work Order Consumed Materials` | Manufacturing | `Work Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 202 | `Work Order Stock Report` | Manufacturing | `Work Order` | `Script Report` | Backlog — belum terimplementasi/teruji di server; sisa Gate 3 yang tercatat jujur. |
+| 203 | `Work Order Summary` | Manufacturing | `Work Order` | `Script Report` | Adaptasi — `/api/v1/reports/work_order_progress/run` + `/api/v1/reports/manufacturing_cost/run` (uji `m3c`). |
+| 204 | `Work Orders in Progress` | Manufacturing | `Work Order` | `Query Report` | Terimplementasi — `/api/v1/reports/work_order_progress/run` (uji `m3c_operational_modules_pg16`). |
+| 205 | `YouTube Interactions` | Utilities | `Video` | `Script Report` | Drop — integrasi YouTube di luar lingkup desktop offline v1.0. |
 
 ---
 
 ## 5. Matriks Seluruh `72` Format Cetak (`erpnext-harvest/raw/lists/Print Format.json`)
 
-| # | Nama Format Cetak | Target DocType | Modul | Tipe Asal | Target Fase |
+> Status audit per baris: `Terimplementasi` (alias method/preset exact), `Adaptasi` (preset/layout/ekspor pengganti), `Drop` (tidak relevan/duplikat gaya), `Backlog` (template/loader belum dibuat). Ringkasan: Terimplementasi 0, Adaptasi 32, Drop 15, Backlog 25.
+
+| # | Nama Format Cetak | Target DocType | Modul | Tipe Asal | Status Countimo (Audit Gate 3) |
 |---:|---|---|---|---|---|
-| 1 | `Cheque Printing Format` | `Journal Entry` | - | `Jinja` | Wajib — Fase 3 |
-| 2 | `Drop Shipping Format` | `Purchase Order` | - | `Jinja` | Wajib — Fase 3 |
-| 3 | `Payment Receipt Voucher` | `Journal Entry` | - | `Jinja` | Wajib — Fase 3 |
-| 4 | `Accounts Payable Standard` | `-` | Accounts | `JS` | Wajib — Fase 2 |
-| 5 | `Accounts Payable Summary Standard` | `-` | Accounts | `JS` | Wajib — Fase 2 |
-| 6 | `Accounts Receivable Standard` | `-` | Accounts | `JS` | Wajib — Fase 2 |
-| 7 | `Accounts Receivable Summary Standard` | `-` | Accounts | `JS` | Wajib — Fase 2 |
-| 8 | `Balance Sheet Standard` | `-` | Accounts | `JS` | Wajib — Fase 2 |
-| 9 | `Bank and Cash Payment Voucher` | `Payment Entry` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 10 | `Cash Flow Statement Standard` | `-` | Accounts | `JS` | Wajib — Fase 2 |
-| 11 | `Credit Note` | `Journal Entry` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 12 | `Customer Balance Confirmation` | `-` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 13 | `Customer Bill-wise Pending` | `-` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 14 | `Day Book` | `-` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 15 | `Dunning Letter` | `Dunning` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 16 | `General Ledger Standard` | `-` | Accounts | `JS` | Wajib — Fase 2 |
-| 17 | `Journal Auditing Voucher` | `Journal Entry` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 18 | `P&L Statement Standard` | `-` | Accounts | `JS` | Wajib — Fase 2 |
-| 19 | `POS Invoice Bordered` | `POS Invoice` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 20 | `POS Invoice Classic` | `POS Invoice` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 21 | `POS Invoice Modern` | `POS Invoice` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 22 | `POS Invoice Modern with Images` | `POS Invoice` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 23 | `Purchase Auditing Voucher` | `Purchase Invoice` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 24 | `Purchase Invoice Bordered` | `Purchase Invoice` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 25 | `Purchase Invoice Classic` | `Purchase Invoice` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 26 | `Purchase Invoice Modern` | `Purchase Invoice` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 27 | `Purchase Invoice Modern with Images` | `Purchase Invoice` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 28 | `Purchase Register` | `-` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 29 | `Sales Auditing Voucher` | `Sales Invoice` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 30 | `Sales Invoice Bordered` | `Sales Invoice` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 31 | `Sales Invoice Classic` | `Sales Invoice` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 32 | `Sales Invoice Modern` | `Sales Invoice` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 33 | `Sales Invoice Modern with Images` | `Sales Invoice` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 34 | `Sales Invoice Return` | `Sales Invoice` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 35 | `Sales Register` | `-` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 36 | `Statement of Account` | `-` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 37 | `Supplier Balance Confirmation` | `-` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 38 | `Supplier Bill-wise Pending` | `-` | Accounts | `Jinja` | Wajib — Fase 2 |
-| 39 | `Trial Balance Standard` | `-` | Accounts | `JS` | Wajib — Fase 2 |
-| 40 | `Purchase Order Bordered` | `Purchase Order` | Buying | `Jinja` | Wajib — Fase 2 |
-| 41 | `Purchase Order Classic` | `Purchase Order` | Buying | `Jinja` | Wajib — Fase 2 |
-| 42 | `Purchase Order Modern` | `Purchase Order` | Buying | `Jinja` | Wajib — Fase 2 |
-| 43 | `Purchase Order Modern with Images` | `Purchase Order` | Buying | `Jinja` | Wajib — Fase 2 |
-| 44 | `Purchase Orders Outstanding` | `-` | Buying | `Jinja` | Wajib — Fase 2 |
-| 45 | `Request for Quotation Bordered` | `Request for Quotation` | Buying | `Jinja` | Wajib — Fase 2 |
-| 46 | `Request for Quotation Classic` | `Request for Quotation` | Buying | `Jinja` | Wajib — Fase 2 |
-| 47 | `Request for Quotation Modern` | `Request for Quotation` | Buying | `Jinja` | Wajib — Fase 2 |
-| 48 | `Request for Quotation Modern with Images` | `Request for Quotation` | Buying | `Jinja` | Wajib — Fase 2 |
-| 49 | `Detailed Tax Invoice` | `Sales Invoice` | Regional | `Jinja` | Wajib — Fase 3 |
-| 50 | `IRS 1099 Form` | `Supplier` | Regional | `Jinja` | Wajib — Fase 3 |
-| 51 | `Purchase eInvoice` | `Purchase Invoice` | Regional | `Jinja` | Wajib — Fase 3 |
-| 52 | `Simplified Tax Invoice` | `Sales Invoice` | Regional | `Jinja` | Wajib — Fase 3 |
-| 53 | `Tax Invoice` | `Sales Invoice` | Regional | `Jinja` | Wajib — Fase 3 |
-| 54 | `POS Invoice` | `POS Invoice` | Selling | `Jinja` | Wajib — Fase 2 |
-| 55 | `Proforma Invoice` | `Sales Order` | Selling | `Jinja` | Wajib — Fase 2 |
-| 56 | `Quotation Bordered` | `Quotation` | Selling | `Jinja` | Wajib — Fase 2 |
-| 57 | `Quotation Classic` | `Quotation` | Selling | `Jinja` | Wajib — Fase 2 |
-| 58 | `Quotation Modern` | `Quotation` | Selling | `Jinja` | Wajib — Fase 2 |
-| 59 | `Quotation Modern with Images` | `Quotation` | Selling | `Jinja` | Wajib — Fase 2 |
-| 60 | `Return POS Invoice` | `POS Invoice` | Selling | `Jinja` | Wajib — Fase 2 |
-| 61 | `Sales Order Bordered` | `Sales Order` | Selling | `Jinja` | Wajib — Fase 2 |
-| 62 | `Sales Order Classic` | `Sales Order` | Selling | `Jinja` | Wajib — Fase 2 |
-| 63 | `Sales Order Modern` | `Sales Order` | Selling | `Jinja` | Wajib — Fase 2 |
-| 64 | `Sales Order Modern with Images` | `Sales Order` | Selling | `Jinja` | Wajib — Fase 2 |
-| 65 | `Sales Orders Outstanding` | `-` | Selling | `Jinja` | Wajib — Fase 2 |
-| 66 | `Delivery Note Bordered` | `Delivery Note` | Stock | `Jinja` | Wajib — Fase 2 |
-| 67 | `Delivery Note Classic` | `Delivery Note` | Stock | `Jinja` | Wajib — Fase 2 |
-| 68 | `Delivery Note Modern` | `Delivery Note` | Stock | `Jinja` | Wajib — Fase 2 |
-| 69 | `Delivery Note Modern with Images` | `Delivery Note` | Stock | `Jinja` | Wajib — Fase 2 |
-| 70 | `Pick List` | `Pick List` | Stock | `Jinja` | Wajib — Fase 2 |
-| 71 | `Purchase Receipt Serial and Batch Bundle Print` | `Purchase Receipt` | Stock | `Jinja` | Wajib — Fase 2 |
-| 72 | `Warehouse Stock Summary` | `-` | Stock | `Jinja` | Wajib — Fase 2 |
+| 1 | `Accounts Payable Standard` | - | Accounts | `JS` | Adaptasi — ekspor `SheetData` XLSX/CSV via `countimo-print` (uji unit `countimo-print::tests`); template JS ERPNext tidak dipakai. |
+| 2 | `Accounts Payable Summary Standard` | - | Accounts | `JS` | Adaptasi — ekspor `SheetData` XLSX/CSV via `countimo-print` (uji unit `countimo-print::tests`); template JS ERPNext tidak dipakai. |
+| 3 | `Accounts Receivable Standard` | - | Accounts | `JS` | Adaptasi — ekspor `SheetData` XLSX/CSV via `countimo-print` (uji unit `countimo-print::tests`); template JS ERPNext tidak dipakai. |
+| 4 | `Accounts Receivable Summary Standard` | - | Accounts | `JS` | Adaptasi — ekspor `SheetData` XLSX/CSV via `countimo-print` (uji unit `countimo-print::tests`); template JS ERPNext tidak dipakai. |
+| 5 | `Balance Sheet Standard` | - | Accounts | `JS` | Adaptasi — ekspor `SheetData` XLSX/CSV via `countimo-print` (uji unit `countimo-print::tests`); template JS ERPNext tidak dipakai. |
+| 6 | `Bank and Cash Payment Voucher` | `Payment Entry` | Accounts | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 7 | `Cash Flow Statement Standard` | - | Accounts | `JS` | Adaptasi — ekspor `SheetData` XLSX/CSV via `countimo-print` (uji unit `countimo-print::tests`); template JS ERPNext tidak dipakai. |
+| 8 | `Cheque Printing Format` | `Journal Entry` | - | `Jinja` | Drop — pencetakan cek fisik di luar lingkup desktop UMKM v1.0. |
+| 9 | `Credit Note` | `Journal Entry` | Accounts | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 10 | `Customer Balance Confirmation` | - | Accounts | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 11 | `Customer Bill-wise Pending` | - | Accounts | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 12 | `Day Book` | - | Accounts | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 13 | `Delivery Note Bordered` | `Delivery Note` | Stock | `Jinja` | Adaptasi — layout Surat Jalan (`print_routes::render_document`; uji `m2_print_routes_pg16`; varian gaya digabung). |
+| 14 | `Delivery Note Classic` | `Delivery Note` | Stock | `Jinja` | Adaptasi — layout Surat Jalan (`print_routes::render_document`; uji `m2_print_routes_pg16`; varian gaya digabung). |
+| 15 | `Delivery Note Modern` | `Delivery Note` | Stock | `Jinja` | Adaptasi — layout Surat Jalan (`print_routes::render_document`; uji `m2_print_routes_pg16`; varian gaya digabung). |
+| 16 | `Delivery Note Modern with Images` | `Delivery Note` | Stock | `Jinja` | Adaptasi — layout Surat Jalan (`print_routes::render_document`; uji `m2_print_routes_pg16`; varian gaya digabung). |
+| 17 | `Detailed Tax Invoice` | `Sales Invoice` | Regional | `Jinja` | Adaptasi — preset `tax_invoice` + ekspor XML CoreTax (uji `countimo-coretax` & route CoreTax). |
+| 18 | `Drop Shipping Format` | `Purchase Order` | - | `Jinja` | Drop — skema drop-shipping tidak diaktifkan di Countimo v1.0. |
+| 19 | `Dunning Letter` | `Dunning` | Accounts | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 20 | `General Ledger Standard` | - | Accounts | `JS` | Adaptasi — ekspor `SheetData` XLSX/CSV via `countimo-print` (uji unit `countimo-print::tests`); template JS ERPNext tidak dipakai. |
+| 21 | `IRS 1099 Form` | `Supplier` | Regional | `Jinja` | Drop — formulir pajak AS di luar yurisdiksi Indonesia. |
+| 22 | `Journal Auditing Voucher` | `Journal Entry` | Accounts | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 23 | `P&L Statement Standard` | - | Accounts | `JS` | Adaptasi — ekspor `SheetData` XLSX/CSV via `countimo-print` (uji unit `countimo-print::tests`); template JS ERPNext tidak dipakai. |
+| 24 | `Payment Receipt Voucher` | `Journal Entry` | - | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 25 | `Pick List` | `Pick List` | Stock | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 26 | `POS Invoice` | `POS Invoice` | Selling | `Jinja` | Adaptasi — preset Struk POS 58/80 mm (uji `m2_pos_pg16`; varian gaya digabung). |
+| 27 | `POS Invoice Bordered` | `POS Invoice` | Accounts | `Jinja` | Adaptasi — preset Struk POS 58/80 mm (uji `m2_pos_pg16`; varian gaya digabung). |
+| 28 | `POS Invoice Classic` | `POS Invoice` | Accounts | `Jinja` | Adaptasi — preset Struk POS 58/80 mm (uji `m2_pos_pg16`; varian gaya digabung). |
+| 29 | `POS Invoice Modern` | `POS Invoice` | Accounts | `Jinja` | Adaptasi — preset Struk POS 58/80 mm (uji `m2_pos_pg16`; varian gaya digabung). |
+| 30 | `POS Invoice Modern with Images` | `POS Invoice` | Accounts | `Jinja` | Adaptasi — preset Struk POS 58/80 mm (uji `m2_pos_pg16`; varian gaya digabung). |
+| 31 | `Proforma Invoice` | `Sales Order` | Selling | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 32 | `Purchase Auditing Voucher` | `Purchase Invoice` | Accounts | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 33 | `Purchase eInvoice` | `Purchase Invoice` | Regional | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 34 | `Purchase Invoice Bordered` | `Purchase Invoice` | Accounts | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 35 | `Purchase Invoice Classic` | `Purchase Invoice` | Accounts | `Jinja` | Drop — varian gaya duplikat; satu layout ringkas per DocType. |
+| 36 | `Purchase Invoice Modern` | `Purchase Invoice` | Accounts | `Jinja` | Drop — varian gaya duplikat; satu layout ringkas per DocType. |
+| 37 | `Purchase Invoice Modern with Images` | `Purchase Invoice` | Accounts | `Jinja` | Drop — varian gaya duplikat; satu layout ringkas per DocType. |
+| 38 | `Purchase Order Bordered` | `Purchase Order` | Buying | `Jinja` | Adaptasi — loader `purchase_order` + preset Pesanan Pembelian (varian gaya digabung). |
+| 39 | `Purchase Order Classic` | `Purchase Order` | Buying | `Jinja` | Adaptasi — loader `purchase_order` + preset Pesanan Pembelian (varian gaya digabung). |
+| 40 | `Purchase Order Modern` | `Purchase Order` | Buying | `Jinja` | Adaptasi — loader `purchase_order` + preset Pesanan Pembelian (varian gaya digabung). |
+| 41 | `Purchase Order Modern with Images` | `Purchase Order` | Buying | `Jinja` | Adaptasi — loader `purchase_order` + preset Pesanan Pembelian (varian gaya digabung). |
+| 42 | `Purchase Orders Outstanding` | - | Buying | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 43 | `Purchase Receipt Serial and Batch Bundle Print` | `Purchase Receipt` | Stock | `Jinja` | Adaptasi — loader `purchase_receipt` + preset Penerimaan Barang. |
+| 44 | `Purchase Register` | - | Accounts | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 45 | `Quotation Bordered` | `Quotation` | Selling | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 46 | `Quotation Classic` | `Quotation` | Selling | `Jinja` | Drop — varian gaya duplikat; satu layout ringkas per DocType. |
+| 47 | `Quotation Modern` | `Quotation` | Selling | `Jinja` | Drop — varian gaya duplikat; satu layout ringkas per DocType. |
+| 48 | `Quotation Modern with Images` | `Quotation` | Selling | `Jinja` | Drop — varian gaya duplikat; satu layout ringkas per DocType. |
+| 49 | `Request for Quotation Bordered` | `Request for Quotation` | Buying | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 50 | `Request for Quotation Classic` | `Request for Quotation` | Buying | `Jinja` | Drop — varian gaya duplikat; satu layout ringkas per DocType. |
+| 51 | `Request for Quotation Modern` | `Request for Quotation` | Buying | `Jinja` | Drop — varian gaya duplikat; satu layout ringkas per DocType. |
+| 52 | `Request for Quotation Modern with Images` | `Request for Quotation` | Buying | `Jinja` | Drop — varian gaya duplikat; satu layout ringkas per DocType. |
+| 53 | `Return POS Invoice` | `POS Invoice` | Selling | `Jinja` | Adaptasi — preset Struk POS 58/80 mm (uji `m2_pos_pg16`; varian gaya digabung). |
+| 54 | `Sales Auditing Voucher` | `Sales Invoice` | Accounts | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 55 | `Sales Invoice Bordered` | `Sales Invoice` | Accounts | `Jinja` | Adaptasi — layout Faktur Penjualan (uji `m2_print_routes_pg16`; varian gaya digabung). |
+| 56 | `Sales Invoice Classic` | `Sales Invoice` | Accounts | `Jinja` | Adaptasi — layout Faktur Penjualan (uji `m2_print_routes_pg16`; varian gaya digabung). |
+| 57 | `Sales Invoice Modern` | `Sales Invoice` | Accounts | `Jinja` | Adaptasi — layout Faktur Penjualan (uji `m2_print_routes_pg16`; varian gaya digabung). |
+| 58 | `Sales Invoice Modern with Images` | `Sales Invoice` | Accounts | `Jinja` | Adaptasi — layout Faktur Penjualan (uji `m2_print_routes_pg16`; varian gaya digabung). |
+| 59 | `Sales Invoice Return` | `Sales Invoice` | Accounts | `Jinja` | Adaptasi — layout Faktur Penjualan (uji `m2_print_routes_pg16`; varian gaya digabung). |
+| 60 | `Sales Order Bordered` | `Sales Order` | Selling | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 61 | `Sales Order Classic` | `Sales Order` | Selling | `Jinja` | Drop — varian gaya duplikat; satu layout ringkas per DocType. |
+| 62 | `Sales Order Modern` | `Sales Order` | Selling | `Jinja` | Drop — varian gaya duplikat; satu layout ringkas per DocType. |
+| 63 | `Sales Order Modern with Images` | `Sales Order` | Selling | `Jinja` | Drop — varian gaya duplikat; satu layout ringkas per DocType. |
+| 64 | `Sales Orders Outstanding` | - | Selling | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 65 | `Sales Register` | - | Accounts | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 66 | `Simplified Tax Invoice` | `Sales Invoice` | Regional | `Jinja` | Adaptasi — preset `tax_invoice` + ekspor XML CoreTax (uji `countimo-coretax` & route CoreTax). |
+| 67 | `Statement of Account` | - | Accounts | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 68 | `Supplier Balance Confirmation` | - | Accounts | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 69 | `Supplier Bill-wise Pending` | - | Accounts | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
+| 70 | `Tax Invoice` | `Sales Invoice` | Regional | `Jinja` | Adaptasi — preset `tax_invoice` + ekspor XML CoreTax (uji `countimo-coretax` & route CoreTax). |
+| 71 | `Trial Balance Standard` | - | Accounts | `JS` | Adaptasi — ekspor `SheetData` XLSX/CSV via `countimo-print` (uji unit `countimo-print::tests`); template JS ERPNext tidak dipakai. |
+| 72 | `Warehouse Stock Summary` | - | Stock | `Jinja` | Backlog — belum ada template/loader cetak khusus; sisa Gate 3 yang tercatat jujur. |
 
 ---
 
 ## 6. Matriks Seluruh `88` Tugas Terjadwal (`erpnext-harvest/raw/lists/Scheduled Job Type.json`)
 
-| # | Method Referensi | Frekuensi | Cron | Status Countimo (Tokio Scheduler) |
+> Status audit per baris: `Terimplementasi` (method/alias exact di `automation_runner`), `Adaptasi` (handler/worker/padanan manual yang teruji), `Drop` (tidak relevan/framework internal), `Backlog` (handler scheduler belum ada). Ringkasan: Terimplementasi 2, Adaptasi 26, Drop 25, Backlog 35.
+
+| # | Method Referensi | Frekuensi | Cron | Status Countimo (Audit Gate 3) |
 |---:|---|---|---|---|
-| 1 | `erpnext.accounts.deferred_revenue.process_deferred_accounting` | `Monthly Long` | `-` | Implementasi Rust Worker |
-| 2 | `erpnext.accounts.doctype.bank_transaction_rule.bank_transaction_rule.scheduler_run_rule_evaluation` | `Hourly Maintenance` | `-` | Implementasi Rust Worker |
-| 3 | `erpnext.accounts.doctype.fiscal_year.fiscal_year.auto_create_fiscal_year` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 4 | `erpnext.accounts.doctype.gl_entry.gl_entry.rename_gle_sle_docs` | `Cron` | `30 * * * *` | Implementasi Rust Worker |
-| 5 | `erpnext.accounts.doctype.process_statement_of_accounts.process_statement_of_accounts.send_auto_email` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 6 | `erpnext.accounts.doctype.process_subscription.process_subscription.create_subscription_process` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 7 | `erpnext.accounts.utils.auto_create_exchange_rate_revaluation_daily` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 8 | `erpnext.accounts.utils.auto_create_exchange_rate_revaluation_monthly` | `Monthly Long` | `-` | Implementasi Rust Worker |
-| 9 | `erpnext.accounts.utils.auto_create_exchange_rate_revaluation_weekly` | `Weekly` | `-` | Implementasi Rust Worker |
-| 10 | `erpnext.accounts.utils.run_ledger_health_checks` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 11 | `erpnext.assets.doctype.asset.asset.make_post_gl_entry` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 12 | `erpnext.assets.doctype.asset.asset.update_maintenance_status` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 13 | `erpnext.assets.doctype.asset.depreciation.post_depreciation_entries` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 14 | `erpnext.assets.doctype.asset_maintenance_log.asset_maintenance_log.update_asset_maintenance_log_status` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 15 | `erpnext.buying.doctype.supplier_quotation.supplier_quotation.set_expired_status` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 16 | `erpnext.buying.doctype.supplier_scorecard.supplier_scorecard.refresh_scorecards` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 17 | `erpnext.controllers.accounts_controller.update_invoice_status` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 18 | `erpnext.crm.doctype.appointment.appointment.handle_expired_unverified_appointments` | `Hourly Maintenance` | `-` | Implementasi Rust Worker |
-| 19 | `erpnext.crm.doctype.contract.contract.update_status_for_contracts` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 20 | `erpnext.crm.doctype.email_campaign.email_campaign.send_email_to_leads_or_contacts` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 21 | `erpnext.crm.doctype.email_campaign.email_campaign.set_email_campaign_status` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 22 | `erpnext.crm.doctype.opportunity.opportunity.auto_close_opportunity` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 23 | `erpnext.crm.utils.open_leads_opportunities_based_on_todays_event` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 24 | `erpnext.erpnext_integrations.doctype.plaid_settings.plaid_settings.automatic_synchronization` | `Hourly Maintenance` | `-` | Implementasi Rust Worker |
-| 25 | `erpnext.manufacturing.doctype.bom_update_log.bom_update_log.resume_bom_cost_update_jobs` | `Cron` | `0/15 * * * *` | Implementasi Rust Worker |
-| 26 | `erpnext.manufacturing.doctype.bom_update_tool.bom_update_tool.auto_update_latest_price_in_all_boms` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 27 | `erpnext.projects.doctype.project.project.collect_project_status` | `Hourly Maintenance` | `-` | Implementasi Rust Worker |
-| 28 | `erpnext.projects.doctype.project.project.hourly_reminder` | `Hourly` | `-` | Implementasi Rust Worker |
-| 29 | `erpnext.projects.doctype.project.project.project_status_update_reminder` | `Hourly Maintenance` | `-` | Implementasi Rust Worker |
-| 30 | `erpnext.projects.doctype.project.project.send_project_status_email_to_users` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 31 | `erpnext.projects.doctype.project.project.update_project_sales_billing` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 32 | `erpnext.projects.doctype.task.task.set_tasks_as_overdue` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 33 | `erpnext.quality_management.doctype.quality_review.quality_review.review` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 34 | `erpnext.selling.doctype.quotation.quotation.set_expired_status` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 35 | `erpnext.setup.doctype.company.company.cache_companies_monthly_sales_history` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 36 | `erpnext.setup.doctype.email_digest.email_digest.send` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 37 | `erpnext.stock.doctype.repost_item_valuation.repost_item_valuation.repost_entries` | `Hourly Maintenance` | `-` | Implementasi Rust Worker |
-| 38 | `erpnext.stock.doctype.repost_item_valuation.repost_item_valuation.run_parallel_reposting` | `Cron` | `0/15 * * * *` | Implementasi Rust Worker |
-| 39 | `erpnext.stock.doctype.serial_no.serial_no.update_maintenance_status` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 40 | `erpnext.stock.doctype.stock_reposting_settings.stock_reposting_settings.repost_incorrect_valuation_entries` | `Weekly` | `-` | Implementasi Rust Worker |
-| 41 | `erpnext.stock.reorder_item.reorder_item` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 42 | `erpnext.support.doctype.issue.issue.auto_close_tickets` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 43 | `erpnext.support.doctype.service_level_agreement.service_level_agreement.check_agreement_status` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 44 | `erpnext.support.doctype.service_level_agreement.service_level_agreement.fail_overdue_agreements` | `Hourly` | `-` | Implementasi Rust Worker |
-| 45 | `erpnext.utilities.bulk_transaction.retry` | `Hourly Maintenance` | `-` | Implementasi Rust Worker |
-| 46 | `erpnext.utilities.doctype.video.video.update_youtube_data` | `Hourly Maintenance` | `-` | Implementasi Rust Worker |
-| 47 | `frappe.automation.doctype.auto_repeat.auto_repeat.make_auto_repeat_entry` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 48 | `frappe.automation.doctype.reminder.reminder.send_reminders` | `Cron` | `0/15 * * * *` | Implementasi Rust Worker |
-| 49 | `frappe.automation_engine.drainer.drain_due` | `Cron` | `0/5 * * * *` | Implementasi Rust Worker |
-| 50 | `frappe.automation_engine.drainer.purge_queue` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 51 | `frappe.automation_engine.scheduler.process_cron` | `Cron` | `0/5 * * * *` | Implementasi Rust Worker |
-| 52 | `frappe.automation_engine.scheduler.process_date_based` | `Hourly` | `-` | Implementasi Rust Worker |
-| 53 | `frappe.core.doctype.log_settings.log_settings.run_log_clean_up` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 54 | `frappe.core.doctype.prepared_report.prepared_report.expire_stalled_report` | `Hourly Maintenance` | `-` | Implementasi Rust Worker |
-| 55 | `frappe.core.doctype.security_settings.security_settings_alert.check_security_txt_expiry` | `Cron` | `0 6 * * *` | Implementasi Rust Worker |
-| 56 | `frappe.core.doctype.user_invitation.user_invitation.mark_expired_invitations` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 57 | `frappe.deferred_insert.save_to_db` | `Cron` | `0/15 * * * *` | Implementasi Rust Worker |
-| 58 | `frappe.desk.doctype.event.event.send_event_digest` | `Daily` | `-` | Implementasi Rust Worker |
-| 59 | `frappe.desk.form.document_follow.send_daily_updates` | `Daily` | `-` | Implementasi Rust Worker |
-| 60 | `frappe.desk.form.document_follow.send_hourly_updates` | `Hourly Maintenance` | `-` | Implementasi Rust Worker |
-| 61 | `frappe.desk.form.document_follow.send_weekly_updates` | `Weekly Long` | `-` | Implementasi Rust Worker |
-| 62 | `frappe.desk.notifications.clear_notifications` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 63 | `frappe.desk.page.backups.backups.delete_downloadable_backups` | `Hourly Maintenance` | `-` | Implementasi Rust Worker |
-| 64 | `frappe.desk.utils.delete_old_exported_report_files` | `Hourly Maintenance` | `-` | Implementasi Rust Worker |
-| 65 | `frappe.email.doctype.auto_email_report.auto_email_report.send_daily` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 66 | `frappe.email.doctype.auto_email_report.auto_email_report.send_monthly` | `Monthly` | `-` | Implementasi Rust Worker |
-| 67 | `frappe.email.doctype.email_account.email_account.notify_unreplied` | `Cron` | `0/15 * * * *` | Implementasi Rust Worker |
-| 68 | `frappe.email.doctype.email_account.email_account.pull` | `Cron` | `0/10 * * * *` | Implementasi Rust Worker |
-| 69 | `frappe.email.doctype.notification.notification.trigger_daily_alerts` | `Daily` | `-` | Implementasi Rust Worker |
-| 70 | `frappe.email.doctype.notification.notification.trigger_offset_alerts` | `Cron` | `0/5 * * * *` | Implementasi Rust Worker |
-| 71 | `frappe.email.queue.flush` | `All` | `-` | Implementasi Rust Worker |
-| 72 | `frappe.email.queue.retry_sending_emails` | `All` | `-` | Implementasi Rust Worker |
-| 73 | `frappe.flow.knowledge.ingest.sync_due_sources` | `Daily` | `-` | Implementasi Rust Worker |
-| 74 | `frappe.flow.triggers.dispatch_scheduled` | `Cron` | `0/5 * * * *` | Implementasi Rust Worker |
-| 75 | `frappe.integrations.doctype.google_calendar.google_calendar.sync` | `All` | `-` | Implementasi Rust Worker |
-| 76 | `frappe.model.utils.link_count.update_link_count` | `Cron` | `0/15 * * * *` | Implementasi Rust Worker |
-| 77 | `frappe.model.utils.user_settings.sync_user_settings` | `Hourly Maintenance` | `-` | Implementasi Rust Worker |
-| 78 | `frappe.monitor.flush` | `All` | `-` | Implementasi Rust Worker |
-| 79 | `frappe.oauth.delete_oauth2_data` | `Hourly Maintenance` | `-` | Implementasi Rust Worker |
-| 80 | `frappe.search.sqlite_search.build_index_if_not_exists` | `Cron` | `0 */3 * * *` | Implementasi Rust Worker |
-| 81 | `frappe.sessions.clear_expired_sessions` | `Daily Maintenance` | `-` | Implementasi Rust Worker |
-| 82 | `frappe.twofactor.delete_all_barcodes_for_users` | `Hourly Maintenance` | `-` | Implementasi Rust Worker |
-| 83 | `frappe.utils.change_log.check_for_update` | `Weekly Long` | `-` | Implementasi Rust Worker |
-| 84 | `frappe.utils.global_search.sync_global_search` | `Cron` | `0/15 * * * *` | Implementasi Rust Worker |
-| 85 | `frappe.utils.telemetry.pulse.client.send_queued_events` | `Cron` | `0/15 * * * *` | Implementasi Rust Worker |
-| 86 | `frappe.website.doctype.personal_data_deletion_request.personal_data_deletion_request.process_data_deletion_request` | `Hourly Maintenance` | `-` | Drop (Web/Cloud) |
-| 87 | `frappe.website.doctype.personal_data_deletion_request.personal_data_deletion_request.remove_unverified_record` | `Daily Maintenance` | `-` | Drop (Web/Cloud) |
-| 88 | `frappe.website.doctype.web_page.web_page.check_publish_status` | `Hourly Maintenance` | `-` | Drop (Web/Cloud) |
+| 1 | `frappe.email.doctype.auto_email_report.auto_email_report.send_monthly` | `Monthly` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 2 | `frappe.twofactor.delete_all_barcodes_for_users` | `Hourly Maintenance` | `-` | Drop — autentikasi sesi lokal Countimo tanpa barcode 2FA. |
+| 3 | `frappe.utils.telemetry.pulse.client.send_queued_events` | `Cron` | `0/15 * * * *` | Drop — telemetri Frappe Cloud. |
+| 4 | `frappe.email.doctype.notification.notification.trigger_offset_alerts` | `Cron` | `0/5 * * * *` | Adaptasi — `countimo.notifications.process` mengevaluasi `days_in_advance`/`minutes_offset` (uji `m3g`). |
+| 5 | `frappe.automation_engine.drainer.drain_due` | `Cron` | `0/5 * * * *` | Adaptasi — worker generik `automation_runner::drain_due_scheduled_jobs` (uji `m3d`). |
+| 6 | `frappe.automation_engine.scheduler.process_date_based` | `Hourly` | `-` | Adaptasi — worker generik `automation_runner` (uji `m3d`). |
+| 7 | `frappe.website.doctype.personal_data_deletion_request.personal_data_deletion_request.remove_unverified_record` | `Daily Maintenance` | `-` | Drop — modul Website di-drop (§2). |
+| 8 | `frappe.desk.form.document_follow.send_hourly_updates` | `Hourly Maintenance` | `-` | Adaptasi — notifikasi + antrean email SMTP (`m3g`); konfigurasi event manual. |
+| 9 | `frappe.core.doctype.user_invitation.user_invitation.mark_expired_invitations` | `Daily Maintenance` | `-` | Drop — undangan pengguna diganti alur admin lokal. |
+| 10 | `frappe.search.sqlite_search.build_index_if_not_exists` | `Cron` | `0 */3 * * *` | Drop — indeks pencarian SQLite Frappe digantikan pencarian metadata/pengetahuan Countimo. |
+| 11 | `frappe.desk.form.document_follow.send_weekly_updates` | `Weekly Long` | `-` | Adaptasi — notifikasi + antrean email SMTP (`m3g`); konfigurasi event manual. |
+| 12 | `frappe.desk.utils.delete_old_exported_report_files` | `Hourly Maintenance` | `-` | Drop — berkas ekspor dikelola desktop lokal. |
+| 13 | `frappe.core.doctype.security_settings.security_settings_alert.check_security_txt_expiry` | `Cron` | `0 6 * * *` | Drop — tidak ada situs web publik. |
+| 14 | `frappe.desk.notifications.clear_notifications` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 15 | `frappe.website.doctype.personal_data_deletion_request.personal_data_deletion_request.process_data_deletion_request` | `Hourly Maintenance` | `-` | Drop — modul Website di-drop (§2). |
+| 16 | `frappe.email.queue.retry_sending_emails` | `All` | `-` | Adaptasi — `countimo.email.flush_queue` mengirim antrean (uji `m3g`; retry gagal belum dibedakan). |
+| 17 | `frappe.website.doctype.web_page.web_page.check_publish_status` | `Hourly Maintenance` | `-` | Drop — modul Website di-drop (§2). |
+| 18 | `frappe.oauth.delete_oauth2_data` | `Hourly Maintenance` | `-` | Drop — tidak ada OAuth pihak ketiga. |
+| 19 | `frappe.automation.doctype.reminder.reminder.send_reminders` | `Cron` | `0/15 * * * *` | Adaptasi — processor notifikasi berbasis tanggal + antrean email SMTP (`m3g`); alias scheduler belum dipasang. |
+| 20 | `frappe.email.doctype.email_account.email_account.notify_unreplied` | `Cron` | `0/15 * * * *` | Drop — Countimo hanya klien SMTP keluar; kotak masuk ditangani klien email. |
+| 21 | `frappe.flow.knowledge.ingest.sync_due_sources` | `Daily` | `-` | Adaptasi — `knowledge_base_routes` ingest + flag `auto_sync` (uji `m3j_knowledge_base_pg16`); cron otomatis belum dipasang. |
+| 22 | `frappe.deferred_insert.save_to_db` | `Cron` | `0/15 * * * *` | Drop — buffer internal framework Frappe. |
+| 23 | `frappe.email.doctype.auto_email_report.auto_email_report.send_daily` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 24 | `frappe.automation_engine.drainer.purge_queue` | `Daily Maintenance` | `-` | Adaptasi — siklus drain/queue `automation_runner` (uji `m3d`). |
+| 25 | `frappe.automation_engine.scheduler.process_cron` | `Cron` | `0/5 * * * *` | Adaptasi — evaluator cron `automation_runner::cron_matches` (uji `m3d`). |
+| 26 | `frappe.desk.page.backups.backups.delete_downloadable_backups` | `Hourly Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 27 | `frappe.utils.global_search.sync_global_search` | `Cron` | `0/15 * * * *` | Drop — pencarian global Frappe digantikan pencarian lokal UI/pengetahuan. |
+| 28 | `frappe.integrations.doctype.google_calendar.google_calendar.sync` | `All` | `-` | Drop — integrasi kalender eksternal di luar lingkup desktop v1.0. |
+| 29 | `frappe.email.doctype.email_account.email_account.pull` | `Cron` | `0/10 * * * *` | Drop — Countimo hanya klien SMTP keluar; IMAP pull tidak didukung. |
+| 30 | `frappe.model.utils.user_settings.sync_user_settings` | `Hourly Maintenance` | `-` | Drop — preferensi UI disimpan di klien desktop. |
+| 31 | `frappe.desk.doctype.event.event.send_event_digest` | `Daily` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 32 | `frappe.utils.change_log.check_for_update` | `Weekly Long` | `-` | Drop — auto-update ditangani installer/rilis Fase 4, bukan scheduler ERP. |
+| 33 | `frappe.core.doctype.prepared_report.prepared_report.expire_stalled_report` | `Hourly Maintenance` | `-` | Drop — prepared report framework Frappe tidak dipakai. |
+| 34 | `frappe.monitor.flush` | `All` | `-` | Drop — monitoring internal framework Frappe. |
+| 35 | `frappe.sessions.clear_expired_sessions` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 36 | `frappe.automation.doctype.auto_repeat.auto_repeat.make_auto_repeat_entry` | `Daily Maintenance` | `-` | Adaptasi — handler `countimo.automation.process_auto_repeat` (uji drain `m3d_workflow_automation_pg16`). |
+| 37 | `frappe.core.doctype.log_settings.log_settings.run_log_clean_up` | `Daily Maintenance` | `-` | Drop — retensi log ditangani operasional/backup server. |
+| 38 | `frappe.flow.triggers.dispatch_scheduled` | `Cron` | `0/5 * * * *` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 39 | `frappe.model.utils.link_count.update_link_count` | `Cron` | `0/15 * * * *` | Drop — denormalisasi link count internal Frappe. |
+| 40 | `frappe.email.doctype.notification.notification.trigger_daily_alerts` | `Daily` | `-` | Adaptasi — `countimo.notifications.process` mengevaluasi event berbasis tanggal (uji `m3g`). |
+| 41 | `frappe.email.queue.flush` | `All` | `-` | Terimplementasi — alias method di `automation_runner::execute_job_handler` (`countimo.email.flush_queue`); fungsi flush diuji `m3g_messaging_pg16`. |
+| 42 | `frappe.desk.form.document_follow.send_daily_updates` | `Daily` | `-` | Adaptasi — notifikasi + antrean email SMTP (`m3g`); konfigurasi event manual. |
+| 43 | `erpnext.accounts.doctype.gl_entry.gl_entry.rename_gle_sle_docs` | `Cron` | `30 * * * *` | Drop — penamaan dokumen ERPNext; Countimo memakai nama dokumen tetap. |
+| 44 | `erpnext.manufacturing.doctype.bom_update_log.bom_update_log.resume_bom_cost_update_jobs` | `Cron` | `0/15 * * * *` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 45 | `erpnext.stock.doctype.repost_item_valuation.repost_item_valuation.run_parallel_reposting` | `Cron` | `0/15 * * * *` | Adaptasi — `RepostItemValuationWorker` (uji `m2_repost_worker_pg16`); alias scheduler belum dipasang. |
+| 46 | `erpnext.support.doctype.service_level_agreement.service_level_agreement.fail_overdue_agreements` | `Hourly` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 47 | `erpnext.projects.doctype.project.project.update_project_sales_billing` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 48 | `erpnext.crm.doctype.email_campaign.email_campaign.set_email_campaign_status` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 49 | `erpnext.crm.doctype.appointment.appointment.handle_expired_unverified_appointments` | `Hourly Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 50 | `erpnext.controllers.accounts_controller.update_invoice_status` | `Daily Maintenance` | `-` | Adaptasi — status voucher dikelola lifecycle/posting (`m3-0`/`m3e`). |
+| 51 | `erpnext.stock.doctype.serial_no.serial_no.update_maintenance_status` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 52 | `erpnext.setup.doctype.company.company.cache_companies_monthly_sales_history` | `Daily Maintenance` | `-` | Drop — cache internal Frappe. |
+| 53 | `erpnext.utilities.bulk_transaction.retry` | `Hourly Maintenance` | `-` | Adaptasi — endpoint bulk update + log `doc_bulk_transaction_log_detail` (uji `m3h`); retry worker belum. |
+| 54 | `erpnext.assets.doctype.asset.asset.update_maintenance_status` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 55 | `erpnext.projects.doctype.project.project.collect_project_status` | `Hourly Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 56 | `erpnext.projects.doctype.project.project.hourly_reminder` | `Hourly` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 57 | `erpnext.utilities.doctype.video.video.update_youtube_data` | `Hourly Maintenance` | `-` | Drop — integrasi YouTube di luar lingkup v1.0. |
+| 58 | `erpnext.crm.doctype.contract.contract.update_status_for_contracts` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 59 | `erpnext.accounts.utils.auto_create_exchange_rate_revaluation_daily` | `Daily Maintenance` | `-` | Adaptasi — lifecycle `exchange_rate_revaluation` (`m3e_extended_submittables_pg16`); auto-create scheduler belum dipasang. |
+| 60 | `erpnext.support.doctype.issue.issue.auto_close_tickets` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 61 | `erpnext.crm.doctype.opportunity.opportunity.auto_close_opportunity` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 62 | `erpnext.buying.doctype.supplier_quotation.supplier_quotation.set_expired_status` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 63 | `erpnext.accounts.doctype.fiscal_year.fiscal_year.auto_create_fiscal_year` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 64 | `erpnext.crm.utils.open_leads_opportunities_based_on_todays_event` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 65 | `erpnext.assets.doctype.asset_maintenance_log.asset_maintenance_log.update_asset_maintenance_log_status` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 66 | `erpnext.manufacturing.doctype.bom_update_tool.bom_update_tool.auto_update_latest_price_in_all_boms` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 67 | `erpnext.accounts.doctype.process_statement_of_accounts.process_statement_of_accounts.send_auto_email` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 68 | `erpnext.quality_management.doctype.quality_review.quality_review.review` | `Daily Maintenance` | `-` | Adaptasi — endpoint `/api/v1/quality/goals/{name}/review` (uji `m3f`); belum via scheduler. |
+| 69 | `erpnext.accounts.doctype.bank_transaction_rule.bank_transaction_rule.scheduler_run_rule_evaluation` | `Hourly Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 70 | `erpnext.accounts.utils.run_ledger_health_checks` | `Daily Maintenance` | `-` | Adaptasi — invariant ledger diuji di `countimo-ledger` + laporan saldo; endpoint health check terjadwal belum. |
+| 71 | `erpnext.projects.doctype.project.project.send_project_status_email_to_users` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 72 | `erpnext.erpnext_integrations.doctype.plaid_settings.plaid_settings.automatic_synchronization` | `Hourly Maintenance` | `-` | Drop — integrasi Plaid bank asing tidak diaktifkan. |
+| 73 | `erpnext.selling.doctype.quotation.quotation.set_expired_status` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 74 | `erpnext.assets.doctype.asset.asset.make_post_gl_entry` | `Daily Maintenance` | `-` | Adaptasi — lifecycle submit aset memposting GL (`m3a`). |
+| 75 | `erpnext.stock.doctype.repost_item_valuation.repost_item_valuation.repost_entries` | `Hourly Maintenance` | `-` | Adaptasi — `RepostItemValuationWorker` (uji `m2_repost_worker_pg16`); alias scheduler belum dipasang. |
+| 76 | `erpnext.accounts.doctype.process_subscription.process_subscription.create_subscription_process` | `Daily Maintenance` | `-` | Adaptasi — lifecycle `process_subscription` (`m2_submittable_smoke_pg16` 61/61); scheduler belum. |
+| 77 | `erpnext.accounts.utils.auto_create_exchange_rate_revaluation_weekly` | `Weekly` | `-` | Adaptasi — lifecycle `exchange_rate_revaluation` (`m3e`); auto-create scheduler belum dipasang. |
+| 78 | `erpnext.stock.reorder_item.reorder_item` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 79 | `erpnext.projects.doctype.task.task.set_tasks_as_overdue` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 80 | `erpnext.buying.doctype.supplier_scorecard.supplier_scorecard.refresh_scorecards` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 81 | `erpnext.support.doctype.service_level_agreement.service_level_agreement.check_agreement_status` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 82 | `erpnext.assets.doctype.asset.depreciation.post_depreciation_entries` | `Daily Maintenance` | `-` | Terimplementasi — `countimo.assets.post_depreciation_entries` (uji drain `m3a_assets_depreciation_pg16`). |
+| 83 | `erpnext.stock.doctype.stock_reposting_settings.stock_reposting_settings.repost_incorrect_valuation_entries` | `Weekly` | `-` | Adaptasi — `RepostItemValuationWorker` (uji `m2_repost_worker_pg16`). |
+| 84 | `erpnext.setup.doctype.email_digest.email_digest.send` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 85 | `erpnext.projects.doctype.project.project.project_status_update_reminder` | `Hourly Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 86 | `erpnext.crm.doctype.email_campaign.email_campaign.send_email_to_leads_or_contacts` | `Daily Maintenance` | `-` | Backlog — handler scheduler belum diimplementasikan; sisa Gate 3 yang tercatat jujur. |
+| 87 | `erpnext.accounts.deferred_revenue.process_deferred_accounting` | `Monthly Long` | `-` | Adaptasi — lifecycle `process_deferred_accounting` (`m2_submittable_smoke_pg16` 61/61); scheduler belum. |
+| 88 | `erpnext.accounts.utils.auto_create_exchange_rate_revaluation_monthly` | `Monthly Long` | `-` | Adaptasi — lifecycle `exchange_rate_revaluation` (`m3e`); auto-create scheduler belum dipasang. |
 
 ---
 
@@ -1360,22 +1404,27 @@ Jika draf berhasil dibuat, tes mencoba `POST /api/v1/docs/{slug}/{name}/submit` 
 - `ok` — create → submit → cancel benar-benar berhasil;
 - `needs_payload` — ditolak karena field/item wajib yang spesifik domain belum diisi;
 - `needs_seed` — draf diterima tetapi submit butuh master data/stok rujukan;
-- `unsupported` — endpoint lifecycle generik belum punya engine untuk DocType tersebut.
+- `unsupported` — endpoint lifecycle generik belum punya engine untuk DocType tersebut (kini 0).
 
-**Ringkasan eksekusi terakhir:** total 61 | `ok` 54 | `needs_payload` 0 |
-`needs_seed` 0 | `unsupported` 7.
+**Ringkasan eksekusi terakhir (live PG16):** total 61 | `ok` **61** | `needs_payload` 0 |
+`needs_seed` 0 | `unsupported` 0 | `unexpected` 0.
 
 **Cakupan engine lifecycle yang terbukti `ok`:** voucher stok inti
 (`delivery_note`, `purchase_receipt`, `stock_entry`, `stock_reconciliation`,
 `landed_cost_voucher`), voucher buku besar (`journal_entry`, `payment_entry`,
 `sales_invoice`, `purchase_invoice`, `period_closing_voucher`), POS Invoice, manufaktur
-(`work_order`, `job_card`), serta seluruh DocType non-posting yang telah disambungkan
-ke transisi status generik (termasuk `timesheet`/maintenance pada jalur operasional).
+(`work_order`, `job_card`), aset (`asset` dan turunannya), maklon
+(`subcontracting_order`, `subcontracting_receipt`), inspeksi mutu (`quality_inspection`),
+serta seluruh DocType non-posting dan 7 lifecycle lanjutan pada
+`extended_accounting_lifecycle_routes.rs`.
 
-**7 DocType `unsupported` tersisa:** `exchange_rate_revaluation`,
-`process_payment_reconciliation`, `repost_accounting_ledger`, `repost_payment_ledger`,
-`unreconcile_payment`, `repost_item_valuation`, dan `stock_reservation_entry` — semuanya
-masih memerlukan pemetaan engine khusus lanjutan dan tetap tercatat jujur sebagai backlog.
+**7 DocType yang sebelumnya `unsupported` sudah ditutup pada Tahap 3-E** (`64ea99b`) lewat
+modul `extended_accounting_lifecycle_routes.rs` dan diverifikasi oleh
+`m3e_extended_submittables_pg16`: `exchange_rate_revaluation` (posting selisih kurs),
+`process_payment_reconciliation` (matching PLE invoice/payment), `repost_accounting_ledger`
+dan `repost_payment_ledger` (status processing + queue/skip), `unreconcile_payment`
+(melalui `LedgerEngine`), `repost_item_valuation` (queue/skip), serta
+`stock_reservation_entry` (reservasi terhadap `doc_bin`). Semua kini berstatus `ok`.
 
 Reproduksi:
 `DATABASE_URL=postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev cargo test --offline -p countimo-server --test m2_submittable_smoke_pg16 -- --nocapture`
@@ -1388,7 +1437,7 @@ Reproduksi:
 | 4 | Accounts | `cashier_closing` | `ok` | create → submit → cancel |
 | 5 | Accounts | `cost_center_allocation` | `ok` | create → submit → cancel |
 | 6 | Accounts | `dunning` | `ok` | create → submit → cancel |
-| 7 | Accounts | `exchange_rate_revaluation` | `unsupported` | draft dibuat; belum ada engine submit generik |
+| 7 | Accounts | `exchange_rate_revaluation` | `ok` | create → submit (posting jurnal selisih kurs) → cancel |
 | 8 | Accounts | `invoice_discounting` | `ok` | create → submit → cancel |
 | 9 | Accounts | `journal_entry` | `ok` | create → submit → cancel |
 | 10 | Accounts | `payment_entry` | `ok` | create → submit → cancel |
@@ -1400,15 +1449,15 @@ Reproduksi:
 | 16 | Accounts | `pos_invoice_merge_log` | `ok` | create → submit → cancel |
 | 17 | Accounts | `pos_opening_entry` | `ok` | create → submit → cancel |
 | 18 | Accounts | `process_deferred_accounting` | `ok` | create → submit → cancel |
-| 19 | Accounts | `process_payment_reconciliation` | `unsupported` | draft dibuat; belum ada engine submit generik |
+| 19 | Accounts | `process_payment_reconciliation` | `ok` | create → submit (matching PLE invoice/payment) → cancel |
 | 20 | Accounts | `process_period_closing_voucher` | `ok` | create → submit → cancel |
 | 21 | Accounts | `process_subscription` | `ok` | create → submit → cancel |
 | 22 | Accounts | `purchase_invoice` | `ok` | create → submit → cancel |
-| 23 | Accounts | `repost_accounting_ledger` | `unsupported` | draft dibuat; belum ada engine submit generik |
-| 24 | Accounts | `repost_payment_ledger` | `unsupported` | draft dibuat; belum ada engine submit generik |
+| 23 | Accounts | `repost_accounting_ledger` | `ok` | create → submit (status processing) → cancel |
+| 24 | Accounts | `repost_payment_ledger` | `ok` | create → submit (status processing) → cancel |
 | 25 | Accounts | `sales_invoice` | `ok` | create → submit → cancel |
 | 26 | Accounts | `share_transfer` | `ok` | create → submit → cancel |
-| 27 | Accounts | `unreconcile_payment` | `unsupported` | draft dibuat; belum ada engine submit generik |
+| 27 | Accounts | `unreconcile_payment` | `ok` | create → submit (unreconcile via LedgerEngine) → cancel |
 | 28 | Buying | `purchase_order` | `ok` | create → submit → cancel |
 | 29 | Buying | `request_for_quotation` | `ok` | create → submit → cancel |
 | 30 | Buying | `supplier_quotation` | `ok` | create → submit → cancel |
@@ -1436,10 +1485,10 @@ Reproduksi:
 | 52 | Stock | `pick_list` | `ok` | create → submit → cancel |
 | 53 | Stock | `purchase_receipt` | `ok` | create → submit → cancel |
 | 54 | Stock | `quality_inspection` | `ok` | create → submit → cancel |
-| 55 | Stock | `repost_item_valuation` | `unsupported` | draft dibuat; belum ada engine submit generik |
+| 55 | Stock | `repost_item_valuation` | `ok` | create → submit (queue/skip) → cancel |
 | 56 | Stock | `serial_and_batch_bundle` | `ok` | create → submit → cancel |
 | 57 | Stock | `shipment` | `ok` | create → submit → cancel |
 | 58 | Stock | `stock_closing_entry` | `ok` | create → submit → cancel |
 | 59 | Stock | `stock_entry` | `ok` | create → submit → cancel |
 | 60 | Stock | `stock_reconciliation` | `ok` | create → submit → cancel |
-| 61 | Stock | `stock_reservation_entry` | `unsupported` | draft dibuat; belum ada engine submit generik |
+| 61 | Stock | `stock_reservation_entry` | `ok` | create → submit (reservasi `doc_bin`) → cancel |
