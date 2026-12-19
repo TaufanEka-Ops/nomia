@@ -28,6 +28,7 @@ pub mod network;
 pub mod operational_lifecycle_routes;
 pub mod pos_routes;
 pub mod print_routes;
+pub mod quality_management_routes;
 pub mod reports_routes;
 pub mod repost_worker;
 pub mod setup_routes;
@@ -152,6 +153,7 @@ pub fn build_app_with_state(state: AppState) -> Router {
         .merge(pos_routes::router())
         .merge(mappers_routes::router())
         .merge(print_routes::router())
+        .merge(quality_management_routes::router())
         .merge(reports_routes::router())
         .merge(coretax_routes::router())
         .merge(setup_routes::router())

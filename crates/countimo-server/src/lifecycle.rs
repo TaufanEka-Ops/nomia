@@ -768,6 +768,16 @@ pub(crate) async fn submit_generic_document_in_tx(
         )
         .await;
     }
+    if crate::quality_management_routes::is_quality_lifecycle_slug(slug) {
+        ensure_policy(state, principal, slug, PermissionAction::Submit).await?;
+        let _ =
+            verify_doc_authz_in_tx(conn, state, principal, slug, name, PermissionAction::Submit)
+                .await?;
+        return crate::quality_management_routes::submit_quality_inspection_in_tx(
+            conn, principal, name,
+        )
+        .await;
+    }
     if !is_non_posting_submittable_slug(slug) {
         let parsed =
             DoctypeSlug::parse(slug).map_err(|err| ServerError::Validation(err.to_string()))?;
@@ -903,6 +913,16 @@ pub(crate) async fn cancel_generic_document_in_tx(
                 .await?;
         return crate::extended_accounting_lifecycle_routes::cancel_extended_accounting_in_tx(
             conn, principal, slug, name,
+        )
+        .await;
+    }
+    if crate::quality_management_routes::is_quality_lifecycle_slug(slug) {
+        ensure_policy(state, principal, slug, PermissionAction::Cancel).await?;
+        let _ =
+            verify_doc_authz_in_tx(conn, state, principal, slug, name, PermissionAction::Cancel)
+                .await?;
+        return crate::quality_management_routes::cancel_quality_inspection_in_tx(
+            conn, principal, name,
         )
         .await;
     }
