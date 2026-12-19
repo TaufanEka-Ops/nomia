@@ -670,7 +670,7 @@ async fn resolve_notification_recipients(
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn create_notification_log(
+pub(crate) async fn create_notification_log(
     conn: &mut PgConnection,
     notification: &str,
     notification_type: Option<&str>,
@@ -707,7 +707,7 @@ async fn create_notification_log(
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn queue_notification_email(
+pub(crate) async fn queue_notification_email(
     conn: &mut PgConnection,
     notification: &str,
     sender_email: Option<&str>,
