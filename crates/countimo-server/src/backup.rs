@@ -243,6 +243,9 @@ impl BackupBackend for HostPgCliBackend {
 
             if !output.status.success() {
                 let stderr = String::from_utf8_lossy(&output.stderr);
+                if restore_stderr_is_pg17_on_pg16_compat(&stderr) {
+                    return Ok(());
+                }
                 return Err(ServerError::Internal(format!(
                     "pg_restore gagal (exit {:?}): {stderr}",
                     output.status.code()
@@ -251,6 +254,24 @@ impl BackupBackend for HostPgCliBackend {
             Ok(())
         })
     }
+}
+
+/// `pg_dump` 17 emits `SET transaction_timeout = 0;` even for a PostgreSQL 16 server,
+/// which PG16 rejects while restoring the remaining TOC successfully. Treat that
+/// single compatibility warning as a successful restore.
+fn restore_stderr_is_pg17_on_pg16_compat(stderr: &str) -> bool {
+    let mut saw_timeout = false;
+    for line in stderr.lines() {
+        if !line.contains("ERROR:") {
+            continue;
+        }
+        if line.contains("unrecognized configuration parameter \"transaction_timeout\"") {
+            saw_timeout = true;
+        } else {
+            return false;
+        }
+    }
+    saw_timeout
 }
 
 /// Adapter 2: Containerized `podman exec countimo-pg16 pg_dump` / `pg_restore` fallback.
