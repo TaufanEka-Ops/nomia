@@ -7,6 +7,7 @@
 
 pub mod admin_routes;
 pub mod ai_gate;
+pub mod analytics_onboarding_routes;
 pub mod assets_lifecycle_routes;
 pub mod auth_routes;
 pub mod authz;
@@ -146,6 +147,7 @@ pub fn build_app_with_state(state: AppState) -> Router {
         )
         .merge(auth_routes::router())
         .merge(admin_routes::router())
+        .merge(analytics_onboarding_routes::router())
         .merge(boot::router())
         .merge(tree::router())
         .merge(fetch_from::router())
