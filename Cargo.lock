@@ -679,6 +679,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "chrono",
+ "clap",
  "countimo-agent-core",
  "countimo-coretax",
  "countimo-ledger",

@@ -1,146 +1,440 @@
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration as StdDuration;
 
+use clap::{Parser, Subcommand};
 use countimo_metadata::MetadataRegistry;
 use countimo_rbac::{
     AuthService, AuthStore, BootstrapRequest, PgAuthStore, RequestContext, SystemClock,
 };
+use countimo_server::backup::BackupManager;
+use countimo_server::migration::{pending_migrations, run_migrations_with_prebackup};
+use countimo_server::runtime_config::{RuntimeConfig, ensure_writable_directory};
 use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::EnvFilter;
 
-fn arg_value(args: &[String], flag: &str) -> Option<String> {
-    args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
+#[derive(Debug, Parser)]
+#[command(
+    name = "countimo-server",
+    version,
+    about = "Server self-hosted Countimo ERP UMKM Indonesia"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
 }
 
-fn has_flag(args: &[String], flag: &str) -> bool {
-    args.iter().any(|a| a == flag)
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Menjalankan server HTTP (default jika tanpa subcommand).
+    Serve,
+    /// Membuat one-time setup token atau menyelesaikan bootstrap Tier 0.
+    Bootstrap {
+        #[arg(long)]
+        token_file: Option<PathBuf>,
+        #[arg(long)]
+        issue_token: bool,
+        #[arg(long)]
+        username: Option<String>,
+        #[arg(long)]
+        password: Option<String>,
+        #[arg(long)]
+        device_name: Option<String>,
+        #[arg(long)]
+        device_pubkey: Option<String>,
+        #[arg(long)]
+        totp_secret: Option<String>,
+        #[arg(long)]
+        totp_code: Option<String>,
+    },
+    /// Memeriksa konfigurasi, spesifikasi, backup, dan konektivitas PostgreSQL.
+    Doctor,
+    /// Menjalankan migrasi database dengan backup otomatis bila ada migrasi tertunda.
+    Migrate,
+    /// Membuat backup PostgreSQL bertanda tangan SHA-256.
+    Backup {
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Memulihkan backup setelah memverifikasi SHA-256 (wajib --yes).
+    Restore {
+        #[arg(long)]
+        file: PathBuf,
+        #[arg(long)]
+        sha256: String,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Menampilkan versi server.
+    Version,
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::from_default_env().add_directive("info".parse()?))
-        .init();
+fn init_tracing() {
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::from_default_env().add_directive("info".parse().unwrap()))
+        .try_init();
+}
 
-    let args: Vec<String> = std::env::args().collect();
-    let database_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
-        "postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev".to_owned()
-    });
+fn print_database_summary(config: &RuntimeConfig) {
+    println!("Database: {}", config.database_summary());
+}
 
-    if args.get(1).map(String::as_str) == Some("bootstrap") {
-        let pool = PgPoolOptions::new()
-            .max_connections(5)
-            .connect(&database_url)
-            .await?;
-        countimo_server::run_migrations(&pool).await?;
+async fn run_bootstrap(
+    config: &RuntimeConfig,
+    args: BootstrapArgs,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = PgPoolOptions::new()
+        .max_connections(5)
+        .connect(&config.database_url)
+        .await?;
+    countimo_server::run_migrations(&pool).await?;
 
-        let store = Arc::new(PgAuthStore::new(pool));
-        let auth = AuthService::new(store.clone(), Arc::new(SystemClock));
-        let token_file = arg_value(&args, "--token-file").map(PathBuf::from);
-        let setup_token = auth.issue_setup_token(token_file.as_deref()).await?;
+    let store = Arc::new(PgAuthStore::new(pool));
+    let auth = AuthService::new(store.clone(), Arc::new(SystemClock));
+    let token_file = args.token_file.or(config.setup_token_file.clone());
+    let setup_token = auth.issue_setup_token(token_file.as_deref()).await?;
 
-        if has_flag(&args, "--issue-token") || arg_value(&args, "--username").is_none() {
-            println!("COUNTIMO_SETUP_TOKEN={setup_token}");
-            if let Some(ref p) = token_file {
-                println!("Tersimpan ke berkas 0600: {}", p.display());
-            }
-            return Ok(());
-        }
-
-        let username = arg_value(&args, "--username").unwrap_or_else(|| "admin_server".to_owned());
-        let password = arg_value(&args, "--password")
-            .ok_or("argumen --password wajib diisi saat menjalankan CLI bootstrap")?;
-        let device_name =
-            arg_value(&args, "--device-name").unwrap_or_else(|| "PC Server Lokal".to_owned());
-        let device_pubkey = arg_value(&args, "--device-pubkey")
-            .ok_or("argumen --device-pubkey (Ed25519 base64) wajib diisi")?;
-        let totp_secret = arg_value(&args, "--totp-secret");
-        let totp_code = arg_value(&args, "--totp-code");
-
-        let (secret_b32, code) = match (totp_secret, totp_code) {
-            (Some(sec), Some(c)) => (sec, c),
-            _ => {
-                let enroll = auth.generate_totp_enrollment(&username)?;
-                println!("COUNTIMO_TOTP_URL={}", enroll.otpauth_url);
-                println!("COUNTIMO_TOTP_SECRET={}", enroll.secret_base32);
-                return Err("sertakan --totp-secret dan --totp-code hasil aplikasi authenticator untuk menyelesaikan bootstrap".into());
-            }
-        };
-
-        let resp = auth
-            .bootstrap_tier0(
-                BootstrapRequest {
-                    setup_token,
-                    username,
-                    password,
-                    totp_code: code,
-                    totp_secret_b32: Some(secret_b32),
-                    device_name,
-                    device_public_key_ed25519_b64: device_pubkey,
-                    device_id: None,
-                },
-                RequestContext::loopback(),
-            )
-            .await?;
-
-        println!(
-            "Bootstrap Admin Server (Tier 0) selesai. Device ID: {}",
-            resp.device_id
-        );
-        println!("Simpan 8 Recovery Code berikut (tampil satu kali):");
-        for rc in resp.recovery_codes {
-            println!("  - {rc}");
+    if args.issue_token || args.username.is_none() {
+        println!("COUNTIMO_SETUP_TOKEN={setup_token}");
+        if let Some(ref path) = token_file {
+            println!("Tersimpan ke berkas 0600: {}", path.display());
         }
         return Ok(());
     }
 
-    let specs_dir =
-        PathBuf::from(std::env::var("COUNTIMO_SPECS_DIR").unwrap_or_else(|_| "specs".to_owned()));
-    let bind_addr = std::env::var("COUNTIMO_BIND").unwrap_or_else(|_| "127.0.0.1:8443".to_owned());
+    let username = args.username.unwrap_or_else(|| "admin_server".to_owned());
+    let password = args
+        .password
+        .ok_or("argumen --password wajib diisi saat menjalankan CLI bootstrap")?;
+    let device_name = args
+        .device_name
+        .unwrap_or_else(|| "PC Server Lokal".to_owned());
+    let device_pubkey = args
+        .device_pubkey
+        .ok_or("argumen --device-pubkey (Ed25519 base64) wajib diisi")?;
 
-    let registry = Arc::new(MetadataRegistry::load_from_dir(&specs_dir)?);
-    let pool = PgPoolOptions::new()
-        .max_connections(10)
-        .connect(&database_url)
+    let (secret_b32, code) = match (args.totp_secret, args.totp_code) {
+        (Some(secret), Some(code)) => (secret, code),
+        _ => {
+            let enroll = auth.generate_totp_enrollment(&username)?;
+            println!("COUNTIMO_TOTP_URL={}", enroll.otpauth_url);
+            println!("COUNTIMO_TOTP_SECRET={}", enroll.secret_base32);
+            return Err(
+                "sertakan --totp-secret dan --totp-code hasil aplikasi authenticator untuk menyelesaikan bootstrap"
+                    .into(),
+            );
+        }
+    };
+
+    let response = auth
+        .bootstrap_tier0(
+            BootstrapRequest {
+                setup_token,
+                username,
+                password,
+                totp_code: code,
+                totp_secret_b32: Some(secret_b32),
+                device_name,
+                device_public_key_ed25519_b64: device_pubkey,
+                device_id: None,
+            },
+            RequestContext::loopback(),
+        )
         .await?;
 
-    countimo_server::run_migrations(&pool).await?;
+    println!(
+        "Bootstrap Admin Server (Tier 0) selesai. Device ID: {}",
+        response.device_id
+    );
+    println!("Simpan 8 Recovery Code berikut (tampil satu kali):");
+    for recovery_code in response.recovery_codes {
+        println!("  - {recovery_code}");
+    }
+    Ok(())
+}
 
-    let state = countimo_server::AppState::new(pool, registry.clone());
-    if !state.auth_store.get_bootstrap_state().await?.is_locked
-        && state.auth_store.count_tier0_accounts().await? == 0
-    {
-        let token_path = std::env::var("COUNTIMO_SETUP_TOKEN_FILE")
-            .ok()
-            .map(PathBuf::from);
-        if let Ok(tok) = state
-            .auth_service
-            .issue_setup_token(token_path.as_deref())
-            .await
-        {
-            tracing::warn!(
-                setup_token = %tok,
-                "Tier 0 Admin Server belum di-bootstrap. Gunakan One-Time Setup Token ini pada koneksi loopback."
+struct BootstrapArgs {
+    token_file: Option<PathBuf>,
+    issue_token: bool,
+    username: Option<String>,
+    password: Option<String>,
+    device_name: Option<String>,
+    device_pubkey: Option<String>,
+    totp_secret: Option<String>,
+    totp_code: Option<String>,
+}
+
+async fn run_doctor(config: &RuntimeConfig) -> Result<(), Box<dyn std::error::Error>> {
+    println!("Countimo Server {}", env!("CARGO_PKG_VERSION"));
+    println!("Konfigurasi: {}", config.config_file_display());
+    let mut healthy = true;
+
+    let specs_ok = config.specs_dir.is_dir();
+    let mut doctype_count = 0usize;
+    if specs_ok {
+        match MetadataRegistry::load_from_dir(&config.specs_dir) {
+            Ok(registry) => doctype_count = registry.len(),
+            Err(err) => {
+                healthy = false;
+                println!(
+                    "[GAGAL] Spesifikasi '{}': {err}",
+                    config.specs_dir.display()
+                );
+            }
+        }
+    } else {
+        healthy = false;
+        println!(
+            "[GAGAL] Direktori spesifikasi '{}' tidak ditemukan",
+            config.specs_dir.display()
+        );
+    }
+    if healthy {
+        println!(
+            "[OK] Spesifikasi: {} DocType dari {}",
+            doctype_count,
+            config.specs_dir.display()
+        );
+    }
+
+    match ensure_writable_directory(&config.backup_dir) {
+        Ok(()) => println!("[OK] Direktori backup: {}", config.backup_dir.display()),
+        Err(err) => {
+            healthy = false;
+            println!(
+                "[GAGAL] Direktori backup '{}': {err}",
+                config.backup_dir.display()
             );
         }
     }
 
+    print_database_summary(config);
+    let backup_manager = BackupManager::auto_detect();
+    println!("[INFO] Backend backup: {}", backup_manager.backend_name());
+
+    match PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&config.database_url)
+        .await
+    {
+        Ok(pool) => match pending_migrations(&pool).await {
+            Ok(pending) => {
+                println!(
+                    "[OK] PostgreSQL terhubung; {} migrasi tertunda",
+                    pending.len()
+                );
+                if !pending.is_empty() {
+                    println!("       Jalankan `countimo-server migrate` untuk backup + migrasi.");
+                }
+            }
+            Err(err) => {
+                healthy = false;
+                println!("[GAGAL] Memeriksa migrasi: {err}");
+            }
+        },
+        Err(err) => {
+            healthy = false;
+            println!("[GAGAL] Koneksi PostgreSQL: {err}");
+        }
+    }
+
+    if healthy {
+        Ok(())
+    } else {
+        Err("pemeriksaan 'doctor' menemukan masalah (lihat baris GAGAL)".into())
+    }
+}
+
+async fn run_migrate(config: &RuntimeConfig) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = PgPoolOptions::new()
+        .max_connections(5)
+        .connect(&config.database_url)
+        .await?;
+    let backup_manager = Arc::new(BackupManager::auto_detect());
+    if config.backup_before_migration {
+        let outcome = run_migrations_with_prebackup(
+            &pool,
+            &config.database_url,
+            &config.backup_dir,
+            backup_manager,
+        )
+        .await?;
+        println!(
+            "Migrasi selesai: {} tertunda, {} diterapkan",
+            outcome.pending_before, outcome.applied
+        );
+        if let Some(artifact) = outcome.backup {
+            println!(
+                "Backup pra-migrasi: {} (sha256 {})",
+                artifact.file_path, artifact.sha256_hex
+            );
+        }
+    } else {
+        println!("Peringatan: backup pra-migrasi dimatikan melalui konfigurasi.");
+        countimo_server::run_migrations(&pool).await?;
+        println!("Migrasi selesai tanpa backup.");
+    }
+    Ok(())
+}
+
+async fn run_backup(
+    config: &RuntimeConfig,
+    out: Option<PathBuf>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let out_dir = out.unwrap_or_else(|| config.backup_dir.clone());
+    let backup_manager = BackupManager::auto_detect();
+    let artifact = backup_manager
+        .create_backup(&config.database_url, &out_dir)
+        .await?;
+    println!("{}", serde_json::to_string_pretty(&artifact)?);
+    Ok(())
+}
+
+async fn run_restore(
+    config: &RuntimeConfig,
+    file: PathBuf,
+    sha256: String,
+    yes: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if !yes {
+        return Err("restore menimpa database; tambahkan flag --yes untuk melanjutkan".into());
+    }
+    let backup_manager = BackupManager::auto_detect();
+    backup_manager
+        .restore_backup(&config.database_url, &file, &sha256)
+        .await?;
+    println!("Restore selesai: {} (checksum cocok)", file.display());
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        if let Ok(mut signal) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            signal.recv().await;
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+    tracing::info!("sinyal berhenti diterima; menutup server dengan rapi");
+}
+
+async fn run_serve(config: &RuntimeConfig) -> Result<(), Box<dyn std::error::Error>> {
+    let registry = Arc::new(MetadataRegistry::load_from_dir(&config.specs_dir)?);
+    let pool = PgPoolOptions::new()
+        .max_connections(10)
+        .connect(&config.database_url)
+        .await?;
+    let backup_manager = Arc::new(BackupManager::auto_detect());
+    if config.backup_before_migration {
+        let outcome = run_migrations_with_prebackup(
+            &pool,
+            &config.database_url,
+            &config.backup_dir,
+            Arc::clone(&backup_manager),
+        )
+        .await?;
+        if outcome.applied > 0 {
+            tracing::info!(
+                applied = outcome.applied,
+                backup = outcome
+                    .backup
+                    .as_ref()
+                    .map(|artifact| artifact.file_path.as_str()),
+                "migrasi diterapkan setelah backup otomatis"
+            );
+        }
+    } else {
+        tracing::warn!("backup pra-migrasi dimatikan melalui COUNTIMO_BACKUP_BEFORE_MIGRATION");
+        countimo_server::run_migrations(&pool).await?;
+    }
+
+    let state = countimo_server::AppState::new(pool.clone(), registry.clone())
+        .with_backup_manager(Arc::clone(&backup_manager));
+    if !state.auth_store.get_bootstrap_state().await?.is_locked
+        && state.auth_store.count_tier0_accounts().await? == 0
+        && let Ok(token) = state
+            .auth_service
+            .issue_setup_token(config.setup_token_file.as_deref())
+            .await
+    {
+        tracing::warn!(
+            setup_token = %token,
+            "Tier 0 Admin Server belum di-bootstrap. Gunakan One-Time Setup Token ini pada koneksi loopback."
+        );
+    }
+
     tracing::info!(
         doctypes = registry.len(),
-        bind = %bind_addr,
+        bind = %config.bind_addr,
+        config = %config.config_file_display(),
         "Countimo Server siap melayani"
     );
-
-    let _scheduler = countimo_server::automation_runner::spawn_scheduler(
+    let scheduler = countimo_server::automation_runner::spawn_scheduler_with_interval(
         state.pool.clone(),
         state.registry.clone(),
+        StdDuration::from_secs(config.scheduler_interval_secs),
     );
     let app = countimo_server::build_app_with_state(state);
-    let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
+    let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
+    .with_graceful_shutdown(shutdown_signal())
     .await?;
+    scheduler.abort();
     Ok(())
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    init_tracing();
+    let cli = Cli::parse();
+    let config = RuntimeConfig::load()?;
+    match cli.command.unwrap_or(Command::Serve) {
+        Command::Serve => run_serve(&config).await,
+        Command::Bootstrap {
+            token_file,
+            issue_token,
+            username,
+            password,
+            device_name,
+            device_pubkey,
+            totp_secret,
+            totp_code,
+        } => {
+            run_bootstrap(
+                &config,
+                BootstrapArgs {
+                    token_file,
+                    issue_token,
+                    username,
+                    password,
+                    device_name,
+                    device_pubkey,
+                    totp_secret,
+                    totp_code,
+                },
+            )
+            .await
+        }
+        Command::Doctor => run_doctor(&config).await,
+        Command::Migrate => run_migrate(&config).await,
+        Command::Backup { out } => run_backup(&config, out).await,
+        Command::Restore { file, sha256, yes } => run_restore(&config, file, sha256, yes).await,
+        Command::Version => {
+            println!("countimo-server {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+    }
 }

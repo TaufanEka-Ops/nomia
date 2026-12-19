@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 axum = { workspace = true }
 chrono = { workspace = true }
+clap = { workspace = true }
 base64 = { workspace = true }
 countimo-agent-core = { path = "../countimo-agent-core" }
 countimo-coretax = { path = "../countimo-coretax" }
