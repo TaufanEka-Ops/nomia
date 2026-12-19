@@ -126,3 +126,212 @@ pub fn tabular_report() -> PrintLayoutSpec {
         ..base(PaperSize::A4)
     }
 }
+
+fn letter_layout(signatures: &[(&str, &str)]) -> PrintLayoutSpec {
+    PrintLayoutSpec {
+        signatures: signatures
+            .iter()
+            .map(|(title, name)| SignatureBlock {
+                title: (*title).to_owned(),
+                name: (*name).to_owned(),
+            })
+            .collect(),
+        ..base(PaperSize::A4)
+    }
+}
+
+/// Bukti Pembayaran / Payment Voucher (A4).
+pub fn payment_voucher() -> PrintLayoutSpec {
+    letter_layout(&[("Dibuat oleh", "Kasir"), ("Disetujui oleh", "Keuangan")])
+}
+
+/// Voucher Jurnal Umum (A4).
+pub fn journal_voucher() -> PrintLayoutSpec {
+    letter_layout(&[
+        ("Dibuat oleh", "Akuntan"),
+        ("Diperiksa oleh", "Kepala Akuntansi"),
+    ])
+}
+
+/// Nota Kredit / Credit Note (A4).
+pub fn credit_note() -> PrintLayoutSpec {
+    letter_layout(&[
+        ("Dibuat oleh", "Admin Penjualan"),
+        ("Diterima oleh", "Pelanggan"),
+    ])
+}
+
+/// Faktur Pembelian (A4).
+pub fn purchase_invoice() -> PrintLayoutSpec {
+    letter_layout(&[
+        ("Disetujui oleh", "Manajer Pembelian"),
+        ("Diterima oleh", "Pemasok"),
+    ])
+}
+
+/// Pesanan Penjualan (A4).
+pub fn sales_order() -> PrintLayoutSpec {
+    letter_layout(&[
+        ("Dibuat oleh", "Admin Penjualan"),
+        ("Disetujui oleh", "Pelanggan"),
+    ])
+}
+
+/// Penawaran Harga / Quotation (A4).
+pub fn quotation() -> PrintLayoutSpec {
+    letter_layout(&[
+        ("Dibuat oleh", "Admin Penjualan"),
+        ("Diterima oleh", "Pelanggan"),
+    ])
+}
+
+/// Permintaan Penawaran / Request for Quotation (A4).
+pub fn request_for_quotation() -> PrintLayoutSpec {
+    letter_layout(&[("Dibuat oleh", "Manajer Pembelian")])
+}
+
+/// Daftar Ambil Barang / Pick List (A5).
+pub fn pick_list() -> PrintLayoutSpec {
+    PrintLayoutSpec {
+        paper_size: PaperSize::A5,
+        margins_mm: MarginsMm::uniform(10.0),
+        columns: compact_columns(),
+        signatures: vec![SignatureBlock {
+            title: "Pengambil Barang".to_owned(),
+            name: "Gudang".to_owned(),
+        }],
+        ..PrintLayoutSpec::default()
+    }
+}
+
+/// Surat Tagihan / Dunning Letter (A4).
+pub fn dunning_letter() -> PrintLayoutSpec {
+    letter_layout(&[("Bagian Keuangan", "Admin Piutang")])
+}
+
+/// Konfirmasi Saldo Pelanggan/Pemasok (A4).
+pub fn balance_confirmation() -> PrintLayoutSpec {
+    letter_layout(&[
+        ("Dibuat oleh", "Keuangan"),
+        ("Dikonfirmasi oleh", "Pihak Terkait"),
+    ])
+}
+
+/// Pernyataan Akun / Statement of Account (A4 tabular).
+pub fn statement_of_account() -> PrintLayoutSpec {
+    PrintLayoutSpec {
+        columns: default_item_columns(),
+        signatures: vec![SignatureBlock {
+            title: "Bagian Keuangan".to_owned(),
+            name: "Admin Piutang".to_owned(),
+        }],
+        show_page_numbers: true,
+        ..base(PaperSize::A4)
+    }
+}
+
+/// Pesanan Maklon / Subcontracting Order (A4).
+pub fn subcontracting_order() -> PrintLayoutSpec {
+    letter_layout(&[
+        ("Disetujui oleh", "Manajer Produksi"),
+        ("Diterima oleh", "Pemasok Maklon"),
+    ])
+}
+
+/// Kartu Aset Tetap / Asset Card (A4).
+pub fn asset_card() -> PrintLayoutSpec {
+    letter_layout(&[
+        ("Petugas Aset", "Bagian Umum"),
+        ("Disetujui oleh", "Manajer Keuangan"),
+    ])
+}
+
+/// Lembar Jam Kerja / Timesheet (A4 lanskap).
+pub fn timesheet() -> PrintLayoutSpec {
+    PrintLayoutSpec {
+        orientation: Orientation::Landscape,
+        columns: default_item_columns(),
+        signatures: vec![
+            SignatureBlock {
+                title: "Karyawan".to_owned(),
+                name: "Pemohon".to_owned(),
+            },
+            SignatureBlock {
+                title: "Disetujui oleh".to_owned(),
+                name: "Atasan Proyek".to_owned(),
+            },
+        ],
+        ..base(PaperSize::A4)
+    }
+}
+
+/// Kunjungan Pemeliharaan / Maintenance Visit (A5).
+pub fn maintenance_visit() -> PrintLayoutSpec {
+    PrintLayoutSpec {
+        paper_size: PaperSize::A5,
+        margins_mm: MarginsMm::uniform(10.0),
+        columns: compact_columns(),
+        signatures: vec![
+            SignatureBlock {
+                title: "Teknisi".to_owned(),
+                name: "Layanan Pelanggan".to_owned(),
+            },
+            SignatureBlock {
+                title: "Pelanggan".to_owned(),
+                name: "Penerima".to_owned(),
+            },
+        ],
+        ..PrintLayoutSpec::default()
+    }
+}
+
+/// Kontrak / Contract (A4).
+pub fn contract() -> PrintLayoutSpec {
+    letter_layout(&[("Pihak Pertama", "Perusahaan"), ("Pihak Kedua", "Mitra")])
+}
+
+/// Resolves a Phase 3 operational document slug to its printable preset.
+pub fn phase3_layout(slug: &str) -> Option<PrintLayoutSpec> {
+    Some(match slug {
+        "payment_entry" => payment_voucher(),
+        "journal_entry" => journal_voucher(),
+        "credit_note" => credit_note(),
+        "purchase_invoice" => purchase_invoice(),
+        "sales_order" => sales_order(),
+        "quotation" => quotation(),
+        "request_for_quotation" => request_for_quotation(),
+        "pick_list" => pick_list(),
+        "dunning" => dunning_letter(),
+        "balance_confirmation" => balance_confirmation(),
+        "statement_of_account" => statement_of_account(),
+        "subcontracting_order" => subcontracting_order(),
+        "asset" => asset_card(),
+        "timesheet" => timesheet(),
+        "maintenance_visit" | "maintenance_schedule" => maintenance_visit(),
+        "contract" => contract(),
+        _ => return None,
+    })
+}
+
+/// Indonesian document title for a Phase 3 print slug.
+pub fn phase3_title(slug: &str) -> Option<&'static str> {
+    Some(match slug {
+        "payment_entry" => "Bukti Pembayaran",
+        "journal_entry" => "Voucher Jurnal Umum",
+        "credit_note" => "Nota Kredit",
+        "purchase_invoice" => "Faktur Pembelian",
+        "sales_order" => "Pesanan Penjualan",
+        "quotation" => "Penawaran Harga",
+        "request_for_quotation" => "Permintaan Penawaran",
+        "pick_list" => "Daftar Ambil Barang",
+        "dunning" => "Surat Tagihan",
+        "balance_confirmation" => "Konfirmasi Saldo",
+        "statement_of_account" => "Pernyataan Akun",
+        "subcontracting_order" => "Pesanan Maklon",
+        "asset" => "Kartu Aset Tetap",
+        "timesheet" => "Lembar Jam Kerja",
+        "maintenance_visit" | "maintenance_schedule" => "Kunjungan Pemeliharaan",
+        "contract" => "Kontrak",
+        _ => return None,
+    })
+}

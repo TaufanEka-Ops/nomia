@@ -179,6 +179,9 @@ pub async fn load_logo(
 }
 
 fn layout_for(slug: &str, paper: Option<&str>) -> PrintLayoutSpec {
+    if let Some(layout) = presets::phase3_layout(slug) {
+        return layout;
+    }
     match slug {
         "delivery_note" => presets::delivery_note(),
         "purchase_receipt" => presets::purchase_order(),
@@ -192,6 +195,9 @@ fn layout_for(slug: &str, paper: Option<&str>) -> PrintLayoutSpec {
 }
 
 fn title_for(slug: &str) -> &'static str {
+    if let Some(title) = presets::phase3_title(slug) {
+        return title;
+    }
     match slug {
         "delivery_note" => "Surat Jalan",
         "purchase_receipt" => "Penerimaan Barang",
@@ -216,12 +222,284 @@ struct PrintSource {
     grand_total: Option<Decimal>,
 }
 
+struct Phase3PrintSpec {
+    party_label: &'static str,
+    item_label: &'static str,
+    parent_sql: &'static str,
+    child_sql: Option<&'static str>,
+    single_item: bool,
+}
+
+fn phase3_print_spec(slug: &str) -> Option<Phase3PrintSpec> {
+    let spec = match slug {
+        "payment_entry" => Phase3PrintSpec {
+            party_label: "Pihak",
+            item_label: "Pembayaran",
+            parent_sql: "SELECT company, posting_date AS doc_date, party, \
+                               COALESCE(party_name, party) AS party_name, \
+                               paid_amount AS total \
+                        FROM doc_payment_entry WHERE name = $1",
+            child_sql: None,
+            single_item: true,
+        },
+        "journal_entry" => Phase3PrintSpec {
+            party_label: "Keterangan",
+            item_label: "Jurnal",
+            parent_sql: "SELECT company, posting_date AS doc_date, user_remark AS party, \
+                               COALESCE(user_remark, voucher_type, name) AS party_name, \
+                               total_debit AS total \
+                        FROM doc_journal_entry WHERE name = $1",
+            child_sql: Some(
+                "SELECT account AS item_code, 1::numeric AS qty, \
+                        CASE WHEN COALESCE(debit, 0) > 0 THEN debit \
+                             ELSE COALESCE(credit, 0) END AS rate \
+                 FROM doc_journal_entry_account \
+                 WHERE parent = $1 AND parentfield = 'accounts' ORDER BY idx, name",
+            ),
+            single_item: false,
+        },
+        "credit_note" => Phase3PrintSpec {
+            party_label: "Pelanggan",
+            item_label: "Nota Kredit",
+            parent_sql: "SELECT company, posting_date AS doc_date, customer AS party, \
+                               COALESCE(customer_name, customer) AS party_name, \
+                               grand_total AS total \
+                        FROM doc_sales_invoice WHERE name = $1",
+            child_sql: Some(
+                "SELECT item_code, qty, rate FROM doc_sales_invoice_item \
+                 WHERE parent = $1 AND parentfield = 'items' ORDER BY idx, name",
+            ),
+            single_item: false,
+        },
+        "purchase_invoice" => Phase3PrintSpec {
+            party_label: "Pemasok",
+            item_label: "Faktur",
+            parent_sql: "SELECT company, posting_date AS doc_date, supplier AS party, \
+                               COALESCE(supplier_name, supplier) AS party_name, \
+                               grand_total AS total \
+                        FROM doc_purchase_invoice WHERE name = $1",
+            child_sql: Some(
+                "SELECT item_code, qty, rate FROM doc_purchase_invoice_item \
+                 WHERE parent = $1 AND parentfield = 'items' ORDER BY idx, name",
+            ),
+            single_item: false,
+        },
+        "sales_order" => Phase3PrintSpec {
+            party_label: "Pelanggan",
+            item_label: "Pesanan",
+            parent_sql: "SELECT company, transaction_date AS doc_date, customer AS party, \
+                               COALESCE(customer_name, customer) AS party_name, \
+                               grand_total AS total \
+                        FROM doc_sales_order WHERE name = $1",
+            child_sql: Some(
+                "SELECT item_code, qty, rate FROM doc_sales_order_item \
+                 WHERE parent = $1 AND parentfield = 'items' ORDER BY idx, name",
+            ),
+            single_item: false,
+        },
+        "quotation" => Phase3PrintSpec {
+            party_label: "Pelanggan",
+            item_label: "Penawaran",
+            parent_sql: "SELECT company, transaction_date AS doc_date, party_name AS party, \
+                               COALESCE(customer_name, party_name) AS party_name, \
+                               grand_total AS total \
+                        FROM doc_quotation WHERE name = $1",
+            child_sql: Some(
+                "SELECT item_code, qty, rate FROM doc_quotation_item \
+                 WHERE parent = $1 AND parentfield = 'items' ORDER BY idx, name",
+            ),
+            single_item: false,
+        },
+        "request_for_quotation" => Phase3PrintSpec {
+            party_label: "Pemasok",
+            item_label: "Permintaan",
+            parent_sql: "SELECT company, transaction_date AS doc_date, vendor AS party, \
+                               vendor AS party_name, 0::numeric AS total \
+                        FROM doc_request_for_quotation WHERE name = $1",
+            child_sql: Some(
+                "SELECT item_code, qty, 0::numeric AS rate FROM doc_request_for_quotation_item \
+                 WHERE parent = $1 AND parentfield = 'items' ORDER BY idx, name",
+            ),
+            single_item: false,
+        },
+        "pick_list" => Phase3PrintSpec {
+            party_label: "Pelanggan",
+            item_label: "Pengambilan",
+            parent_sql: "SELECT company, creation::date AS doc_date, customer AS party, \
+                               COALESCE(customer_name, customer) AS party_name, \
+                               0::numeric AS total \
+                        FROM doc_pick_list WHERE name = $1",
+            child_sql: Some(
+                "SELECT item_code, COALESCE(qty, picked_qty, 0) AS qty, 0::numeric AS rate \
+                 FROM doc_pick_list_item \
+                 WHERE parent = $1 AND parentfield = 'locations' ORDER BY idx, name",
+            ),
+            single_item: false,
+        },
+        "dunning" => Phase3PrintSpec {
+            party_label: "Pelanggan",
+            item_label: "Tagihan",
+            parent_sql: "SELECT company, posting_date AS doc_date, customer AS party, \
+                               COALESCE(customer_name, customer) AS party_name, \
+                               grand_total AS total \
+                        FROM doc_dunning WHERE name = $1",
+            child_sql: None,
+            single_item: true,
+        },
+        "balance_confirmation" => Phase3PrintSpec {
+            party_label: "Pihak",
+            item_label: "Konfirmasi Saldo",
+            parent_sql: "SELECT company, posting_date AS doc_date, customer AS party, \
+                               COALESCE(customer_name, customer) AS party_name, \
+                               grand_total AS total \
+                        FROM doc_dunning WHERE name = $1",
+            child_sql: None,
+            single_item: true,
+        },
+        "statement_of_account" => Phase3PrintSpec {
+            party_label: "Pelanggan",
+            item_label: "Pernyataan",
+            parent_sql: "SELECT company, posting_date AS doc_date, customer AS party, \
+                               COALESCE(customer_name, customer) AS party_name, \
+                               grand_total AS total \
+                        FROM doc_sales_invoice WHERE name = $1",
+            child_sql: Some(
+                "SELECT item_code, qty, rate FROM doc_sales_invoice_item \
+                 WHERE parent = $1 AND parentfield = 'items' ORDER BY idx, name",
+            ),
+            single_item: false,
+        },
+        "subcontracting_order" => Phase3PrintSpec {
+            party_label: "Pemasok Maklon",
+            item_label: "Maklon",
+            parent_sql: "SELECT company, transaction_date AS doc_date, supplier AS party, \
+                               COALESCE(supplier_name, supplier) AS party_name, total \
+                        FROM doc_subcontracting_order WHERE name = $1",
+            child_sql: Some(
+                "SELECT item_code, qty, rate FROM doc_subcontracting_order_item \
+                 WHERE parent = $1 AND parentfield = 'items' ORDER BY idx, name",
+            ),
+            single_item: false,
+        },
+        "asset" => Phase3PrintSpec {
+            party_label: "Aset",
+            item_label: "Aset Tetap",
+            parent_sql: "SELECT company, purchase_date AS doc_date, item_code AS party, \
+                               COALESCE(asset_name, item_name, name) AS party_name, \
+                               COALESCE(total_asset_cost, net_purchase_amount, 0) AS total \
+                        FROM doc_asset WHERE name = $1",
+            child_sql: None,
+            single_item: true,
+        },
+        "timesheet" => Phase3PrintSpec {
+            party_label: "Karyawan/Proyek",
+            item_label: "Jam Kerja",
+            parent_sql: "SELECT company, start_date AS doc_date, parent_project AS party, \
+                               COALESCE(employee_name, \"user\", parent_project, name) AS party_name, \
+                               COALESCE(total_costing_amount, total_billable_amount, 0) AS total \
+                        FROM doc_timesheet WHERE name = $1",
+            child_sql: Some(
+                "SELECT COALESCE(NULLIF(description, ''), NULLIF(project, ''), \
+                                NULLIF(activity_type, ''), 'Aktivitas') AS item_code, \
+                        COALESCE(hours, 0) AS qty, \
+                        COALESCE(costing_rate, billing_rate, 0) AS rate \
+                 FROM doc_timesheet_detail \
+                 WHERE parent = $1 AND parentfield = 'time_logs' ORDER BY idx, name",
+            ),
+            single_item: false,
+        },
+        "maintenance_visit" => Phase3PrintSpec {
+            party_label: "Pelanggan",
+            item_label: "Kunjungan Pemeliharaan",
+            parent_sql: "SELECT company, mntc_date AS doc_date, customer AS party, \
+                               COALESCE(customer_name, customer) AS party_name, \
+                               0::numeric AS total \
+                        FROM doc_maintenance_visit WHERE name = $1",
+            child_sql: None,
+            single_item: true,
+        },
+        "maintenance_schedule" => Phase3PrintSpec {
+            party_label: "Pelanggan",
+            item_label: "Jadwal Pemeliharaan",
+            parent_sql: "SELECT company, transaction_date AS doc_date, customer AS party, \
+                               COALESCE(customer_name, customer) AS party_name, \
+                               0::numeric AS total \
+                        FROM doc_maintenance_schedule WHERE name = $1",
+            child_sql: None,
+            single_item: true,
+        },
+        "contract" => Phase3PrintSpec {
+            party_label: "Pihak Kedua",
+            item_label: "Kontrak",
+            parent_sql: "SELECT ''::text AS company, start_date AS doc_date, \
+                               COALESCE(party_name, party_type, '') AS party, \
+                               COALESCE(party_full_name, party_name, party_type, name) AS party_name, \
+                               0::numeric AS total \
+                        FROM doc_contract WHERE name = $1",
+            child_sql: None,
+            single_item: true,
+        },
+        _ => return None,
+    };
+    Some(spec)
+}
+
 /// Loads the printable fields for either a stock document or a POS Invoice.
 async fn load_print_source(
     conn: &mut PgConnection,
     slug: &str,
     name: &str,
 ) -> Result<PrintSource, ServerError> {
+    if let Some(spec) = phase3_print_spec(slug) {
+        let row = sqlx::query(spec.parent_sql)
+            .bind(name)
+            .fetch_optional(&mut *conn)
+            .await?
+            .ok_or_else(|| ServerError::NotFound(format!("dokumen '{name}' tidak ditemukan")))?;
+        let company: Option<String> = row.try_get("company")?;
+        let company = company.unwrap_or_default();
+        let doc_date: Option<NaiveDate> = row.try_get("doc_date")?;
+        let party: Option<String> = row.try_get("party")?;
+        let party_name: Option<String> = row.try_get("party_name")?;
+        let total: Option<Decimal> = row.try_get("total")?;
+        let party_name = party_name.or(party).unwrap_or_else(|| company.clone());
+        let mut items = Vec::new();
+        if let Some(child_sql) = spec.child_sql {
+            let child_rows = sqlx::query(child_sql)
+                .bind(name)
+                .fetch_all(&mut *conn)
+                .await?;
+            for child in child_rows {
+                let item_code: Option<String> = child.try_get("item_code")?;
+                let Some(item_code) = item_code.filter(|value| !value.trim().is_empty()) else {
+                    continue;
+                };
+                items.push(PrintSourceItem {
+                    item_code,
+                    qty: child
+                        .try_get::<Option<Decimal>, _>("qty")?
+                        .unwrap_or_default(),
+                    rate: child
+                        .try_get::<Option<Decimal>, _>("rate")?
+                        .unwrap_or_default(),
+                });
+            }
+        } else if spec.single_item {
+            items.push(PrintSourceItem {
+                item_code: spec.item_label.to_owned(),
+                qty: Decimal::ONE,
+                rate: total.unwrap_or_default(),
+            });
+        }
+        return Ok(PrintSource {
+            company,
+            posting_date: doc_date,
+            party_label: spec.party_label,
+            party_name,
+            items,
+            grand_total: total,
+        });
+    }
     if slug == "pos_invoice" || slug == "sales_invoice" {
         let (parent_table, child_table) = if slug == "pos_invoice" {
             ("doc_pos_invoice", "doc_pos_invoice_item")
@@ -358,7 +636,12 @@ pub async fn render_document_with_paper(
     action: &str,
     paper: Option<&str>,
 ) -> Result<RenderedPrint, ServerError> {
-    ensure_policy(state, principal, slug, PermissionAction::Print).await?;
+    let policy_slug = match slug {
+        "credit_note" | "statement_of_account" => "sales_invoice",
+        "balance_confirmation" => "dunning",
+        other => other,
+    };
+    ensure_policy(state, principal, policy_slug, PermissionAction::Print).await?;
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let source = load_print_source(tx.tx_mut(), slug, name).await?;
     tx.commit().await?;

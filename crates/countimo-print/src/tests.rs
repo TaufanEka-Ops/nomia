@@ -379,3 +379,46 @@ fn presets_cover_required_documents() {
     }
     let _ = MarginsMm::uniform(10.0);
 }
+
+#[test]
+fn phase3_operational_presets_validate_and_render() {
+    let slugs = [
+        "payment_entry",
+        "journal_entry",
+        "credit_note",
+        "purchase_invoice",
+        "sales_order",
+        "quotation",
+        "request_for_quotation",
+        "pick_list",
+        "dunning",
+        "balance_confirmation",
+        "statement_of_account",
+        "subcontracting_order",
+        "asset",
+        "timesheet",
+        "maintenance_visit",
+        "maintenance_schedule",
+        "contract",
+    ];
+    let engine = PrintEngine;
+    let doc = sample_doc(2);
+    for slug in slugs {
+        let layout = presets::phase3_layout(slug)
+            .unwrap_or_else(|| panic!("preset Fase 3 '{slug}' harus tersedia"));
+        assert!(
+            presets::phase3_title(slug).is_some(),
+            "judul cetak '{slug}' harus tersedia"
+        );
+        layout.validate().unwrap();
+        let pdf = engine.render_pdf(&doc, &layout).unwrap();
+        assert!(pdf.starts_with(b"%PDF"), "PDF '{slug}' harus valid");
+        let html = engine.render_html_preview(&doc, &layout).unwrap();
+        assert!(html.contains("<html"), "HTML '{slug}' harus valid");
+        assert!(
+            html.contains("Kopi Arabika Premium"),
+            "HTML '{slug}' harus memuat item"
+        );
+    }
+    assert!(presets::phase3_layout("slug_tidak_dikenal").is_none());
+}
