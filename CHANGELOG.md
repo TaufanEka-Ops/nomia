@@ -16,6 +16,7 @@ Seluruh perubahan dicatat secara kronologis sesuai gerbang validasi (*Phase Gate
 ### Diperbaiki
 - **Bootstrap Tier 0 memakai jalur migrasi aman**: `countimo-server bootstrap` kini melewati helper migrasi yang sama dengan `serve`/`migrate` sehingga backup pra-migrasi dibuat lebih dulu dan kegagalan backup membatalkan migrasi; ditambah tes integrasi CLI `cli_bootstrap_creates_premigration_backup` di [`crates/countimo-server/tests/m4a_runtime_migration_pg16.rs`](./crates/countimo-server/tests/m4a_runtime_migration_pg16.rs).
 - **Paket `.deb` menyiapkan PostgreSQL lokal**: `postinst` kini idempoten membuat role `countimo` + database `countimo_dev` dan mengisi `DATABASE_URL` dengan password acak saat `countimo.env` baru dibuat (bila PostgreSQL lokal tersedia), dengan fallback panduan manual `createuser`/`createdb`; README di dalam paket dan [`docs/13-Panduan-Instalasi-Linux-Native.md`](./docs/13-Panduan-Instalasi-Linux-Native.md) diperbarui.
+- **Bundel desktop Linux dapat dibangun offline & terverifikasi**: sumber MIT `version-compare` 0.2.1 di-vendor di [`apps/desktop/src-tauri/vendor/version-compare`](./apps/desktop/src-tauri/vendor/version-compare) dengan `[patch.crates-io]` di [`apps/desktop/src-tauri/Cargo.toml`](./apps/desktop/src-tauri/Cargo.toml); `@tauri-apps/cli` 2.13.1 ditambahkan sebagai devDependency; [`scripts/build-desktop-linux.sh`](./scripts/build-desktop-linux.sh) memakai CLI lokal, menjalankan `CARGO_NET_OFFLINE=true`, serta menyalin artefak + `.sha256` ke `dist/linux/`.
 
 ### Verifikasi Fase 4 (Linux native)
 - `cargo fmt --all -- --check`, `cargo clippy --offline --workspace --all-targets -- -D warnings`: lulus.
@@ -23,7 +24,9 @@ Seluruh perubahan dicatat secara kronologis sesuai gerbang validasi (*Phase Gate
 - `countimo-server doctor`: `[OK]` spesifikasi 826 DocType, direktori backup, PostgreSQL terhubung, 0 migrasi tertunda.
 - `scripts/package-server-deb.sh`: menghasilkan `dist/linux/countimo-server_0.1.0_amd64.deb` (~6.9 MB) + `.sha256`; isi paket diverifikasi (`/usr/bin/countimo-server`, unit systemd, specs, config contoh).
 - Desktop: `npm run typecheck`, `npm test` (54 tes), `npm run build`: lulus.
-- **Belum terverifikasi**: artefak `.deb`/`.AppImage` desktop belum dibangun karena `tauri-cli` belum tersedia dan crate `version-compare` tidak tersedia di indeks Cargo offline; perlu dijalankan di mesin/CI dengan toolchain lengkap.
+- `scripts/build-desktop-linux.sh`: menghasilkan `dist/linux/Countimo_0.1.0_amd64.deb` (~7.1 MiB) dan `dist/linux/Countimo_0.1.0_amd64.AppImage` (~93.9 MiB) beserta `.sha256`; `dpkg-deb -I` dan ekstrak isi paket diverifikasi.
+- `cargo check --offline --locked --manifest-path apps/desktop/src-tauri/Cargo.toml`: lulus (dengan `version-compare` vendored).
+- **Belum diverifikasi**: installer Windows, macOS, auto-updater bertanda tangan, dan UAT lapangan UMKM (di luar increment Linux native ini).
 
 ---
 

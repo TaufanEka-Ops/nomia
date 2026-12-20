@@ -86,9 +86,9 @@ Urutan prioritas: environment proses > `/etc/countimo/countimo.env` (atau `COUNT
 
 ---
 
-## 2. Countimo Desktop — Konfigurasi Bundel Linux
+## 2. Countimo Desktop — Bundel Linux
 
-`apps/desktop/src-tauri/tauri.conf.json` sudah diaktifkan untuk target Linux:
+`apps/desktop/src-tauri/tauri.conf.json` diaktifkan untuk target Linux:
 
 - `.deb` (dependensi WebKitGTK 4.1, GTK 3, AppIndicator)
 - `.AppImage`
@@ -101,13 +101,22 @@ scripts/build-desktop-linux.sh
 COUNTIMO_BUNDLES=deb scripts/build-desktop-linux.sh
 ```
 
-Prasyarat pada mesin build:
-- Node.js/npm + `apps/desktop/node_modules`
-- Rust toolchain
-- `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`
-- Tauri CLI (`cargo install tauri-cli --locked` atau `npm i -D @tauri-apps/cli`)
+Skrip menjalankan typecheck + tes frontend, membangun bundel dengan `CARGO_NET_OFFLINE=true`, lalu menyalin artefak ke `dist/linux/` beserta checksum `.sha256`:
 
-**Status jujur saat ini:** konfigurasi dan skrip sudah tersedia, tetapi artefak desktop belum dapat dibangun di lingkungan pengembangan offline ini karena `tauri-cli` belum terpasang dan satu crate (`version-compare`) belum tersedia di indeks Cargo offline. Build bundel desktop perlu diverifikasi di mesin/CI yang memiliki toolchain tersebut.
+- `dist/linux/Countimo_<versi>_<arch>.deb`
+- `dist/linux/Countimo_<versi>_<arch>.AppImage`
+
+Prasyarat pada mesin build:
+- Node.js/npm + `npm --prefix apps/desktop install` (menyediakan Tauri CLI lokal `@tauri-apps/cli`)
+- Rust toolchain + cache crate offline yang lengkap
+- `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`
+- `dpkg-deb` dan `pkg-config`
+
+Catatan offline:
+- Crate `version-compare` 0.2.1 disertakan di `apps/desktop/src-tauri/vendor/version-compare` dan dipasang lewat `[patch.crates-io]` agar `cargo --offline` tidak membutuhkan entri indeks crates.io.
+- Build `.AppImage` pertama kali mengunduh `AppRun`/`linuxdeploy` ke cache Tauri (`~/.cache/tauri`); setelah cache tersedia, build dapat berjalan offline.
+
+**Status jujur saat ini:** bundel desktop Linux x86_64 sudah terbangun dan diverifikasi (`Countimo_0.1.0_amd64.deb` ~7.1 MiB dan `Countimo_0.1.0_amd64.AppImage` ~93.9 MiB). Installer Windows, macOS, dan auto-updater bertanda tangan belum termasuk.
 
 ---
 
