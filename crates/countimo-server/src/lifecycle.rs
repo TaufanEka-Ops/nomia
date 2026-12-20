@@ -1445,6 +1445,93 @@ pub(crate) async fn insert_sle(
     Ok(())
 }
 
+/// Enforces item-master tracking flags before any stock posting: items flagged
+/// `has_serial_no` / `has_batch_no` must carry their trace fields (or an opaque
+/// serial/batch bundle), and stock reconciliation cannot silently adjust tracked items.
+async fn ensure_tracked_items_have_traces(
+    conn: &mut PgConnection,
+    voucher: &StockVoucherInput,
+) -> Result<(), ServerError> {
+    let movement_lines: &[StockMovementLine] = match voucher {
+        StockVoucherInput::PurchaseReceipt(voucher) => &voucher.lines,
+        StockVoucherInput::DeliveryNote(voucher) => &voucher.lines,
+        StockVoucherInput::StockEntry(voucher) => &voucher.lines,
+        StockVoucherInput::StockReconciliation(_) | StockVoucherInput::LandedCostVoucher(_) => &[],
+    };
+    let recon_lines: &[StockReconciliationLine] = match voucher {
+        StockVoucherInput::StockReconciliation(voucher) => &voucher.lines,
+        _ => &[],
+    };
+    if movement_lines.is_empty() && recon_lines.is_empty() {
+        return Ok(());
+    }
+
+    let mut item_codes: BTreeSet<String> = movement_lines
+        .iter()
+        .map(|line| line.item_code.clone())
+        .collect();
+    item_codes.extend(recon_lines.iter().map(|line| line.item_code.clone()));
+    let item_codes: Vec<String> = item_codes.into_iter().collect();
+
+    let rows =
+        sqlx::query("SELECT name, has_serial_no, has_batch_no FROM doc_item WHERE name = ANY($1)")
+            .bind(&item_codes)
+            .fetch_all(&mut *conn)
+            .await?;
+    let mut tracked: BTreeMap<String, (bool, bool)> = BTreeMap::new();
+    for row in rows {
+        let name: String = row.try_get("name")?;
+        tracked.insert(
+            name,
+            (row.try_get("has_serial_no")?, row.try_get("has_batch_no")?),
+        );
+    }
+
+    for line in movement_lines {
+        let Some((has_serial_no, has_batch_no)) = tracked.get(&line.item_code) else {
+            continue;
+        };
+        let bundle = line
+            .serial_and_batch_bundle
+            .as_deref()
+            .is_some_and(|value| !value.trim().is_empty());
+        let has_serial = bundle
+            || line.serial_no.as_deref().is_some_and(|raw| {
+                raw.split([',', '\n', '\r'])
+                    .any(|serial| !serial.trim().is_empty())
+            });
+        let has_batch = bundle
+            || line
+                .batch_no
+                .as_deref()
+                .is_some_and(|value| !value.trim().is_empty());
+        if *has_serial_no && !has_serial {
+            return Err(ServerError::Validation(format!(
+                "item '{}' wajib memiliki nomor seri (serial_no) sebelum diposting",
+                line.item_code
+            )));
+        }
+        if *has_batch_no && !has_batch {
+            return Err(ServerError::Validation(format!(
+                "item '{}' wajib memiliki nomor batch (batch_no) sebelum diposting",
+                line.item_code
+            )));
+        }
+    }
+
+    for line in recon_lines {
+        if let Some((has_serial_no, has_batch_no)) = tracked.get(&line.item_code)
+            && (*has_serial_no || *has_batch_no)
+        {
+            return Err(ServerError::Validation(format!(
+                "rekonsiliasi stok belum mendukung item ber-serial/batch '{}'",
+                line.item_code
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Validates trace availability against the net ledger, not row existence.
 ///
 /// Incoming serials must have zero net quantity in the destination warehouse, so a serial
@@ -1457,6 +1544,7 @@ pub(crate) async fn ensure_serials_available(
     company: &str,
     voucher: &StockVoucherInput,
 ) -> Result<(), ServerError> {
+    ensure_tracked_items_have_traces(&mut *conn, voucher).await?;
     let all_lines: &[StockMovementLine] = match voucher {
         StockVoucherInput::PurchaseReceipt(voucher) => &voucher.lines,
         StockVoucherInput::DeliveryNote(voucher) => &voucher.lines,

@@ -1394,3 +1394,144 @@ async fn material_transfer_rejects_fictitious_serial_and_concurrent_receipts_loc
         "penerimaan kedua harus gagal validasi 422: {dup_err:?}"
     );
 }
+
+#[tokio::test]
+async fn tracked_items_require_serial_and_batch_traces() {
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company = format!("PT Tracked {suffix}");
+    let serial_item = format!("TRACK-SERIAL-ITEM-{suffix}");
+    let batch_item = format!("TRACK-BATCH-ITEM-{suffix}");
+    let warehouse = format!("TRACK-WH-{suffix}");
+    let p = principal(&company, suffix);
+    let engine = DocumentLifecycleEngine::new(pool.clone());
+    seed_company_and_accounts(&pool, &company, &suffix.to_string()).await;
+
+    for (item, has_serial, has_batch) in [(&serial_item, true, false), (&batch_item, false, true)] {
+        sqlx::query(
+            "INSERT INTO doc_item (name, item_code, item_name, is_stock_item, has_serial_no, has_batch_no) \
+             VALUES ($1, $1, $1, TRUE, $2, $3)",
+        )
+        .bind(item)
+        .bind(has_serial)
+        .bind(has_batch)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    // 1) Serial-tracked item without serial_no must be rejected with a validation error.
+    let mut serial_line = StockMovementLine::new(&serial_item, Decimal::ONE);
+    serial_line.target_warehouse = Some(warehouse.clone());
+    serial_line.incoming_rate = Money::new(Decimal::from(100));
+    let err = engine
+        .submit_stock(
+            &p,
+            &company,
+            &StockVoucherInput::PurchaseReceipt(countimo_stock::PurchaseReceiptVoucher {
+                voucher_no: format!("PR-TRACK-S-{suffix}"),
+                posting_date: NaiveDate::from_ymd_opt(2026, 8, 1).unwrap(),
+                lines: vec![serial_line.clone()],
+            }),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, ServerError::Validation(_)),
+        "item ber-serial tanpa serial_no harus ditolak 422: {err:?}"
+    );
+    assert!(
+        err.to_string().contains("nomor seri"),
+        "unexpected error: {err}"
+    );
+
+    // 2) Same item with serial_no succeeds and stamps the serial on the ledger.
+    serial_line.serial_no = Some(format!("SN-TRACK-{suffix}"));
+    engine
+        .submit_stock(
+            &p,
+            &company,
+            &StockVoucherInput::PurchaseReceipt(countimo_stock::PurchaseReceiptVoucher {
+                voucher_no: format!("PR-TRACK-S-OK-{suffix}"),
+                posting_date: NaiveDate::from_ymd_opt(2026, 8, 1).unwrap(),
+                lines: vec![serial_line],
+            }),
+        )
+        .await
+        .unwrap();
+    let serial_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM doc_stock_ledger_entry \
+         WHERE company = $1 AND voucher_no = $2 AND serial_no = $3",
+    )
+    .bind(&company)
+    .bind(format!("PR-TRACK-S-OK-{suffix}"))
+    .bind(format!("SN-TRACK-{suffix}"))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(serial_count, 1, "serial harus tercatat pada SLE");
+
+    // 3) Batch-tracked item without batch_no must be rejected.
+    let mut batch_line = StockMovementLine::new(&batch_item, Decimal::from(2));
+    batch_line.target_warehouse = Some(warehouse.clone());
+    batch_line.incoming_rate = Money::new(Decimal::from(50));
+    let err = engine
+        .submit_stock(
+            &p,
+            &company,
+            &StockVoucherInput::PurchaseReceipt(countimo_stock::PurchaseReceiptVoucher {
+                voucher_no: format!("PR-TRACK-B-{suffix}"),
+                posting_date: NaiveDate::from_ymd_opt(2026, 8, 1).unwrap(),
+                lines: vec![batch_line.clone()],
+            }),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, ServerError::Validation(_)),
+        "item ber-batch tanpa batch_no harus ditolak 422: {err:?}"
+    );
+    assert!(err.to_string().contains("batch"), "unexpected error: {err}");
+
+    // 4) Same batch item with batch_no succeeds.
+    batch_line.batch_no = Some(format!("BATCH-TRACK-{suffix}"));
+    engine
+        .submit_stock(
+            &p,
+            &company,
+            &StockVoucherInput::PurchaseReceipt(countimo_stock::PurchaseReceiptVoucher {
+                voucher_no: format!("PR-TRACK-B-OK-{suffix}"),
+                posting_date: NaiveDate::from_ymd_opt(2026, 8, 1).unwrap(),
+                lines: vec![batch_line],
+            }),
+        )
+        .await
+        .unwrap();
+
+    // 5) Outgoing delivery of a serial-tracked item without serial_no is also rejected.
+    let mut delivery_line = StockMovementLine::new(&serial_item, Decimal::ONE);
+    delivery_line.source_warehouse = Some(warehouse);
+    let err = engine
+        .submit_stock(
+            &p,
+            &company,
+            &StockVoucherInput::DeliveryNote(countimo_stock::DeliveryNoteVoucher {
+                voucher_no: format!("DN-TRACK-S-{suffix}"),
+                posting_date: NaiveDate::from_ymd_opt(2026, 8, 2).unwrap(),
+                lines: vec![delivery_line],
+            }),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, ServerError::Validation(_)),
+        "pengeluaran item ber-serial tanpa serial_no harus ditolak 422: {err:?}"
+    );
+    assert!(
+        err.to_string().contains("nomor seri"),
+        "unexpected error: {err}"
+    );
+}
