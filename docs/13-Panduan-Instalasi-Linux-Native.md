@@ -40,8 +40,15 @@ sudo systemctl status countimo-server
 ```
 
 Catatan:
-- `apt install` memasang dependensi `postgresql-client` dan `ca-certificates`.
+- `apt install` memasang dependensi `postgresql-client` dan `ca-certificates`; `postgresql` dipasang sebagai `Recommends` (default apt).
 - `postinst` membuat user sistem `countimo`, direktori `/var/lib/countimo/{backups,logs}`, menyalin konfigurasi contoh bila `/etc/countimo/countimo.env` belum ada, lalu meng-`enable` service.
+- Bila PostgreSQL lokal tersedia dan dapat dihubungi, `postinst` otomatis membuat role `countimo`, database `countimo_dev`, dan mengisi `DATABASE_URL` di `/etc/countimo/countimo.env` dengan password acak (berkas `0640 root:countimo`). Ini hanya dilakukan saat berkas konfigurasi baru dibuat; upgrade tidak menimpa konfigurasi yang sudah ada.
+- Bila auto-provisioning tidak berjalan (mis. paket `postgresql` tidak terpasang atau layanan belum aktif), siapkan manual:
+  ```bash
+  sudo -u postgres createuser --pwprompt countimo
+  sudo -u postgres createdb -O countimo countimo_dev
+  ```
+  lalu isi `DATABASE_URL=postgres://countimo:<password>@127.0.0.1:5432/countimo_dev` di `/etc/countimo/countimo.env`.
 - Service tidak dijalankan otomatis sebelum `DATABASE_URL` diisi dan `migrate` dijalankan.
 
 ### Perintah CLI server
@@ -53,7 +60,7 @@ Catatan:
 | `migrate` | Backup otomatis bila ada migrasi tertunda, lalu migrasi |
 | `backup --out <dir>` | Backup PostgreSQL + checksum SHA-256 |
 | `restore --file <dump> --sha256 <hex> --yes` | Verifikasi checksum lalu restore |
-| `bootstrap ...` | One-time setup token / bootstrap Tier 0 |
+| `bootstrap ...` | One-time setup token / bootstrap Tier 0 (migrasi tetap didahului backup otomatis) |
 | `version` | Menampilkan versi |
 
 ### Konfigurasi

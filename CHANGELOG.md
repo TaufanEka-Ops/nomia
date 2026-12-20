@@ -15,6 +15,7 @@ Seluruh perubahan dicatat secara kronologis sesuai gerbang validasi (*Phase Gate
 
 ### Diperbaiki
 - **Bootstrap Tier 0 memakai jalur migrasi aman**: `countimo-server bootstrap` kini melewati helper migrasi yang sama dengan `serve`/`migrate` sehingga backup pra-migrasi dibuat lebih dulu dan kegagalan backup membatalkan migrasi; ditambah tes integrasi CLI `cli_bootstrap_creates_premigration_backup` di [`crates/countimo-server/tests/m4a_runtime_migration_pg16.rs`](./crates/countimo-server/tests/m4a_runtime_migration_pg16.rs).
+- **Paket `.deb` menyiapkan PostgreSQL lokal**: `postinst` kini idempoten membuat role `countimo` + database `countimo_dev` dan mengisi `DATABASE_URL` dengan password acak saat `countimo.env` baru dibuat (bila PostgreSQL lokal tersedia), dengan fallback panduan manual `createuser`/`createdb`; README di dalam paket dan [`docs/13-Panduan-Instalasi-Linux-Native.md`](./docs/13-Panduan-Instalasi-Linux-Native.md) diperbarui.
 
 ### Verifikasi Fase 4 (Linux native)
 - `cargo fmt --all -- --check`, `cargo clippy --offline --workspace --all-targets -- -D warnings`: lulus.

@@ -73,6 +73,9 @@ cat > "$STAGE/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
 
+countimo_created_env=no
+ENV_FILE=/etc/countimo/countimo.env
+
 if ! id -u countimo >/dev/null 2>&1; then
   adduser --system --group --home /var/lib/countimo --no-create-home \
     --gecos "Countimo Server" countimo
@@ -83,11 +86,69 @@ install -d -o countimo -g countimo -m 0750 /var/lib/countimo/backups
 install -d -o countimo -g countimo -m 0750 /var/lib/countimo/logs
 install -d -o root -g countimo -m 0750 /etc/countimo
 
-if [ ! -f /etc/countimo/countimo.env ]; then
-  cp /etc/countimo/countimo.env.example /etc/countimo/countimo.env
-  chown root:countimo /etc/countimo/countimo.env
-  chmod 0640 /etc/countimo/countimo.env
-  echo "Countimo: /etc/countimo/countimo.env dibuat dari contoh; sesuaikan DATABASE_URL."
+if [ ! -f "$ENV_FILE" ]; then
+  cp /etc/countimo/countimo.env.example "$ENV_FILE"
+  chown root:countimo "$ENV_FILE"
+  chmod 0640 "$ENV_FILE"
+  countimo_created_env=yes
+fi
+
+psql_as_postgres() {
+  if command -v runuser >/dev/null 2>&1; then
+    runuser -u postgres -- psql -v ON_ERROR_STOP=1 -tA -f -
+  else
+    su -s /bin/sh postgres -c "psql -v ON_ERROR_STOP=1 -tA -f -"
+  fi
+}
+
+provision_local_database() {
+  COUNTIMO_ROLE_CREATED=no
+  COUNTIMO_DB_CREATED=no
+  command -v psql >/dev/null 2>&1 || return 1
+  id -u postgres >/dev/null 2>&1 || return 1
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl start postgresql.service >/dev/null 2>&1 || true
+  fi
+  printf 'SELECT 1;\n' | psql_as_postgres >/dev/null 2>&1 || return 1
+
+  if [ "$(printf "SELECT 1 FROM pg_roles WHERE rolname = 'countimo';\n" | psql_as_postgres)" = "1" ]; then
+    COUNTIMO_ROLE_CREATED=no
+  else
+    db_password="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+    [ -n "$db_password" ] || return 1
+    printf "CREATE ROLE countimo LOGIN PASSWORD '%s';\n" "$db_password" | psql_as_postgres >/dev/null || return 1
+    COUNTIMO_ROLE_CREATED=yes
+  fi
+
+  if [ "$(printf "SELECT 1 FROM pg_database WHERE datname = 'countimo_dev';\n" | psql_as_postgres)" != "1" ]; then
+    printf "CREATE DATABASE countimo_dev OWNER countimo;\n" | psql_as_postgres >/dev/null || return 1
+    COUNTIMO_DB_CREATED=yes
+  fi
+
+  if [ "$COUNTIMO_ROLE_CREATED" = "yes" ]; then
+    sed -i "s|^DATABASE_URL=.*|DATABASE_URL=postgres://countimo:${db_password}@127.0.0.1:5432/countimo_dev|" "$ENV_FILE" || return 1
+    chown root:countimo "$ENV_FILE" || return 1
+    chmod 0640 "$ENV_FILE" || return 1
+  fi
+  return 0
+}
+
+if [ "$countimo_created_env" = "yes" ]; then
+  if provision_local_database; then
+    if [ "$COUNTIMO_ROLE_CREATED" = "yes" ]; then
+      echo "Countimo: role PostgreSQL 'countimo' dan database 'countimo_dev' disiapkan otomatis."
+      echo "          DATABASE_URL di $ENV_FILE sudah diisi (password acak, berkas 0640 root:countimo)."
+      if [ "$COUNTIMO_DB_CREATED" != "yes" ]; then
+        echo "          Catatan: database 'countimo_dev' sudah ada sebelumnya dan tidak diubah."
+      fi
+    else
+      echo "Countimo: role PostgreSQL 'countimo' sudah ada; database 'countimo_dev' dipastikan tersedia."
+      echo "          Sesuaikan password pada DATABASE_URL di $ENV_FILE secara manual."
+    fi
+  else
+    echo "Countimo: PostgreSQL lokal belum dapat disiapkan otomatis."
+    echo "          Siapkan database manual lalu isi DATABASE_URL di $ENV_FILE."
+  fi
 fi
 
 if command -v systemctl >/dev/null 2>&1; then
@@ -96,7 +157,13 @@ if command -v systemctl >/dev/null 2>&1; then
 fi
 
 echo "Countimo Server terpasang. Langkah berikutnya:"
-echo "  1. Edit /etc/countimo/countimo.env (DATABASE_URL)."
+if [ "$countimo_created_env" = "yes" ] && [ "${COUNTIMO_ROLE_CREATED:-no}" = "yes" ]; then
+  echo "  1. Periksa $ENV_FILE (DATABASE_URL sudah terisi otomatis)."
+else
+  echo "  1. Siapkan PostgreSQL dan isi DATABASE_URL di $ENV_FILE."
+  echo "     sudo -u postgres createuser --pwprompt countimo"
+  echo "     sudo -u postgres createdb -O countimo countimo_dev"
+fi
 echo "  2. Jalankan: sudo -u countimo countimo-server doctor"
 echo "  3. Jalankan migrasi aman: sudo -u countimo countimo-server migrate"
 echo "  4. Bootstrap Tier 0: sudo -u countimo countimo-server bootstrap --issue-token"
@@ -143,9 +210,16 @@ Paket ini memasang:
 
 ## Instalasi
 
-1. Siapkan PostgreSQL 16 dan buat database/user (contoh):
-   `createdb -O countimo countimo_dev`
-2. Edit `/etc/countimo/countimo.env` dan isi `DATABASE_URL`.
+1. Pasang paket:
+   `sudo apt install ./countimo-server_<versi>_<arsitektur>.deb`
+   Saat instalasi, bila PostgreSQL lokal terpasang dan dapat dihubungi,
+   `postinst` otomatis membuat role `countimo`, database `countimo_dev`,
+   dan mengisi `DATABASE_URL` di `/etc/countimo/countimo.env` dengan password acak.
+2. Bila PostgreSQL lokal belum tersedia atau belum berjalan, siapkan manual:
+   `sudo -u postgres createuser --pwprompt countimo`
+   `sudo -u postgres createdb -O countimo countimo_dev`
+   lalu isi `DATABASE_URL=postgres://countimo:<password>@127.0.0.1:5432/countimo_dev`
+   di `/etc/countimo/countimo.env`.
 3. Periksa lingkungan:
    `sudo -u countimo countimo-server doctor`
 4. Jalankan migrasi (backup otomatis sebelum migrasi):
