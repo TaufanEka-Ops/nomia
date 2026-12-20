@@ -146,3 +146,82 @@ async fn pending_migrations_are_backed_up_before_apply_and_blocked_on_backup_fai
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn cli_bootstrap_creates_premigration_backup() {
+    let db_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
+        "postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev".to_owned()
+    });
+    let admin_pool = setup_pool().await;
+    let suffix = &Uuid::new_v4().simple().to_string()[..8];
+    let scratch_db = format!("countimo_m4a_cli_{suffix}");
+    let scratch_url = replace_db_name(&db_url, &scratch_db);
+    sqlx::query(&format!(
+        "DROP DATABASE IF EXISTS \"{scratch_db}\" WITH (FORCE)"
+    ))
+    .execute(&admin_pool)
+    .await
+    .unwrap();
+    sqlx::query(&format!("CREATE DATABASE \"{scratch_db}\" OWNER countimo"))
+        .execute(&admin_pool)
+        .await
+        .unwrap();
+
+    let work_dir = std::env::temp_dir().join(format!("countimo_m4a_cli_{suffix}"));
+    tokio::fs::create_dir_all(&work_dir).await.unwrap();
+    let config_file = work_dir.join("countimo.env");
+    tokio::fs::write(&config_file, "").await.unwrap();
+    let backup_dir = work_dir.join("backups");
+
+    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_countimo-server"))
+        .arg("bootstrap")
+        .arg("--issue-token")
+        .env("COUNTIMO_CONFIG", &config_file)
+        .env("DATABASE_URL", &scratch_url)
+        .env("COUNTIMO_BACKUP_DIR", &backup_dir)
+        .env("COUNTIMO_BACKUP_BEFORE_MIGRATION", "true")
+        .output()
+        .await
+        .expect("jalankan countimo-server bootstrap");
+    assert!(
+        output.status.success(),
+        "bootstrap gagal: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let mut backup_files = Vec::new();
+    let mut entries = tokio::fs::read_dir(&backup_dir).await.unwrap();
+    while let Some(entry) = entries.next_entry().await.unwrap() {
+        backup_files.push(entry.file_name().to_string_lossy().into_owned());
+    }
+    assert!(
+        backup_files.iter().any(|name| name.ends_with(".dump")),
+        "bootstrap harus membuat backup pra-migrasi, isi direktori: {backup_files:?}"
+    );
+    assert!(
+        backup_files
+            .iter()
+            .any(|name| name.ends_with(".dump.sha256")),
+        "backup pra-migrasi harus memiliki sidecar sha256, isi direktori: {backup_files:?}"
+    );
+
+    let scratch_pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect(&scratch_url)
+        .await
+        .unwrap();
+    assert!(
+        pending_migrations(&scratch_pool).await.unwrap().is_empty(),
+        "migrasi harus diterapkan setelah backup pra-migrasi"
+    );
+    scratch_pool.close().await;
+
+    sqlx::query(&format!(
+        "DROP DATABASE IF EXISTS \"{scratch_db}\" WITH (FORCE)"
+    ))
+    .execute(&admin_pool)
+    .await
+    .unwrap();
+    let _ = tokio::fs::remove_dir_all(&work_dir).await;
+}

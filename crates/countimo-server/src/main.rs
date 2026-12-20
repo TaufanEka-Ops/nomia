@@ -8,7 +8,9 @@ use countimo_rbac::{
     AuthService, AuthStore, BootstrapRequest, PgAuthStore, RequestContext, SystemClock,
 };
 use countimo_server::backup::BackupManager;
-use countimo_server::migration::{pending_migrations, run_migrations_with_prebackup};
+use countimo_server::migration::{
+    MigrationOutcome, pending_migrations, run_migrations_with_prebackup,
+};
 use countimo_server::runtime_config::{RuntimeConfig, ensure_writable_directory};
 use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::EnvFilter;
@@ -79,6 +81,30 @@ fn print_database_summary(config: &RuntimeConfig) {
     println!("Database: {}", config.database_summary());
 }
 
+async fn run_configured_migrations(
+    config: &RuntimeConfig,
+    pool: &sqlx::PgPool,
+    backup_manager: &Arc<BackupManager>,
+) -> Result<MigrationOutcome, Box<dyn std::error::Error>> {
+    if config.backup_before_migration {
+        Ok(run_migrations_with_prebackup(
+            pool,
+            &config.database_url,
+            &config.backup_dir,
+            Arc::clone(backup_manager),
+        )
+        .await?)
+    } else {
+        eprintln!("Peringatan: backup pra-migrasi dimatikan melalui konfigurasi.");
+        countimo_server::run_migrations(pool).await?;
+        Ok(MigrationOutcome {
+            pending_before: 0,
+            applied: 0,
+            backup: None,
+        })
+    }
+}
+
 async fn run_bootstrap(
     config: &RuntimeConfig,
     args: BootstrapArgs,
@@ -87,7 +113,14 @@ async fn run_bootstrap(
         .max_connections(5)
         .connect(&config.database_url)
         .await?;
-    countimo_server::run_migrations(&pool).await?;
+    let backup_manager = Arc::new(BackupManager::auto_detect());
+    let outcome = run_configured_migrations(config, &pool, &backup_manager).await?;
+    if let Some(artifact) = outcome.backup {
+        println!(
+            "Backup pra-migrasi: {} (sha256 {})",
+            artifact.file_path, artifact.sha256_hex
+        );
+    }
 
     let store = Arc::new(PgAuthStore::new(pool));
     let auth = AuthService::new(store.clone(), Arc::new(SystemClock));
@@ -251,28 +284,16 @@ async fn run_migrate(config: &RuntimeConfig) -> Result<(), Box<dyn std::error::E
         .connect(&config.database_url)
         .await?;
     let backup_manager = Arc::new(BackupManager::auto_detect());
-    if config.backup_before_migration {
-        let outcome = run_migrations_with_prebackup(
-            &pool,
-            &config.database_url,
-            &config.backup_dir,
-            backup_manager,
-        )
-        .await?;
+    let outcome = run_configured_migrations(config, &pool, &backup_manager).await?;
+    println!(
+        "Migrasi selesai: {} tertunda, {} diterapkan",
+        outcome.pending_before, outcome.applied
+    );
+    if let Some(artifact) = outcome.backup {
         println!(
-            "Migrasi selesai: {} tertunda, {} diterapkan",
-            outcome.pending_before, outcome.applied
+            "Backup pra-migrasi: {} (sha256 {})",
+            artifact.file_path, artifact.sha256_hex
         );
-        if let Some(artifact) = outcome.backup {
-            println!(
-                "Backup pra-migrasi: {} (sha256 {})",
-                artifact.file_path, artifact.sha256_hex
-            );
-        }
-    } else {
-        println!("Peringatan: backup pra-migrasi dimatikan melalui konfigurasi.");
-        countimo_server::run_migrations(&pool).await?;
-        println!("Migrasi selesai tanpa backup.");
     }
     Ok(())
 }
@@ -335,27 +356,16 @@ async fn run_serve(config: &RuntimeConfig) -> Result<(), Box<dyn std::error::Err
         .connect(&config.database_url)
         .await?;
     let backup_manager = Arc::new(BackupManager::auto_detect());
-    if config.backup_before_migration {
-        let outcome = run_migrations_with_prebackup(
-            &pool,
-            &config.database_url,
-            &config.backup_dir,
-            Arc::clone(&backup_manager),
-        )
-        .await?;
-        if outcome.applied > 0 {
-            tracing::info!(
-                applied = outcome.applied,
-                backup = outcome
-                    .backup
-                    .as_ref()
-                    .map(|artifact| artifact.file_path.as_str()),
-                "migrasi diterapkan setelah backup otomatis"
-            );
-        }
-    } else {
-        tracing::warn!("backup pra-migrasi dimatikan melalui COUNTIMO_BACKUP_BEFORE_MIGRATION");
-        countimo_server::run_migrations(&pool).await?;
+    let outcome = run_configured_migrations(config, &pool, &backup_manager).await?;
+    if outcome.applied > 0 {
+        tracing::info!(
+            applied = outcome.applied,
+            backup = outcome
+                .backup
+                .as_ref()
+                .map(|artifact| artifact.file_path.as_str()),
+            "migrasi diterapkan setelah backup otomatis"
+        );
     }
 
     let state = countimo_server::AppState::new(pool.clone(), registry.clone())

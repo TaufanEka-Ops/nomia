@@ -13,6 +13,9 @@ Seluruh perubahan dicatat secara kronologis sesuai gerbang validasi (*Phase Gate
 - **Paket server Linux native**: [`scripts/package-server-deb.sh`](./scripts/package-server-deb.sh), unit systemd [`packaging/linux/countimo-server.service`](./packaging/linux/countimo-server.service), konfigurasi contoh [`packaging/linux/countimo.env.example`](./packaging/linux/countimo.env.example), panduan [`docs/13-Panduan-Instalasi-Linux-Native.md`](./docs/13-Panduan-Instalasi-Linux-Native.md).
 - **Konfigurasi bundel desktop Linux**: target `deb` + `appimage` di [`apps/desktop/src-tauri/tauri.conf.json`](./apps/desktop/src-tauri/tauri.conf.json) dan skrip [`scripts/build-desktop-linux.sh`](./scripts/build-desktop-linux.sh).
 
+### Diperbaiki
+- **Bootstrap Tier 0 memakai jalur migrasi aman**: `countimo-server bootstrap` kini melewati helper migrasi yang sama dengan `serve`/`migrate` sehingga backup pra-migrasi dibuat lebih dulu dan kegagalan backup membatalkan migrasi; ditambah tes integrasi CLI `cli_bootstrap_creates_premigration_backup` di [`crates/countimo-server/tests/m4a_runtime_migration_pg16.rs`](./crates/countimo-server/tests/m4a_runtime_migration_pg16.rs).
+
 ### Verifikasi Fase 4 (Linux native)
 - `cargo fmt --all -- --check`, `cargo clippy --offline --workspace --all-targets -- -D warnings`: lulus.
 - `cargo test --offline --workspace`: seluruh tes lulus, termasuk `m4a_runtime_migration_pg16` (backup pra-migrasi + blokir migrasi saat backup gagal).
