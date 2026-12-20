@@ -12,6 +12,7 @@ import { PrintPreview } from "./components/PrintPreview";
 import { BankReconcileView } from "./components/BankReconcileView";
 import { ManufacturingProgressView } from "./components/ManufacturingProgressView";
 import { PosView } from "./components/PosView";
+import { UpdaterPanel } from "./components/UpdaterPanel";
 import { Phase3AssetsView } from "./components/phase3/Phase3AssetsView";
 import { Phase3SubcontractingView } from "./components/phase3/Phase3SubcontractingView";
 import { Phase3OperationsView } from "./components/phase3/Phase3OperationsView";
@@ -237,6 +238,8 @@ function ExperienceSettingsView() {
           />
         </label>
       </div>
+
+      <UpdaterPanel />
     </div>
   );
 }

@@ -21,11 +21,13 @@ export function PageHeader({
   subtitle,
   onReload,
   loading = false,
+  reloadDisabled = false,
 }: {
   title: string;
   subtitle: string;
   onReload?: () => void;
   loading?: boolean;
+  reloadDisabled?: boolean;
 }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
@@ -44,7 +46,7 @@ export function PageHeader({
         <button
           type="button"
           onClick={onReload}
-          disabled={loading}
+          disabled={loading || reloadDisabled}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] cursor-pointer disabled:opacity-60"
           style={{
             backgroundColor: "var(--bg-surface)",

@@ -492,6 +492,37 @@ fn serial_count_must_match_quantity() {
 }
 
 #[test]
+fn serial_additional_cost_preserves_total_with_remainder() {
+    let ctx = test_ctx(ValuationMethod::Fifo);
+    let mut line = StockMovementLine::new("BARANG-A", Decimal::from(3));
+    line.target_warehouse = Some("GUDANG-UTAMA".to_owned());
+    line.additional_cost = Money::new(Decimal::from(10));
+    line.serial_no = Some("SN-A,SN-B,SN-C".to_owned());
+    let voucher = StockVoucherInput::PurchaseReceipt(PurchaseReceiptVoucher {
+        voucher_no: "PR-REMAINDER".to_owned(),
+        posting_date: posting_date(),
+        lines: vec![line],
+    });
+    let plan = StockEngine
+        .plan_submit(&voucher, &ctx, &empty_state())
+        .unwrap();
+    assert_eq!(plan.stock_ledger_entries.len(), 3);
+    let allocated: Decimal = plan
+        .stock_ledger_entries
+        .iter()
+        .map(|entry| entry.stock_value_difference.as_decimal())
+        .sum();
+    assert_eq!(allocated, Decimal::from(10));
+    assert_eq!(
+        bin(&plan.resulting_state, "BARANG-A", "GUDANG-UTAMA")
+            .stock_value
+            .as_decimal(),
+        Decimal::from(10)
+    );
+    assert_balanced(&ctx, &plan);
+}
+
+#[test]
 fn batch_no_is_stamped_on_sle_and_carried_by_transfer() {
     let ctx = test_ctx(ValuationMethod::Fifo);
     let mut seed_line = StockMovementLine::new("BARANG-A", Decimal::from(5));

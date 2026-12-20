@@ -9,6 +9,7 @@ import {
   formatNumber,
   labelForKey,
 } from "./domainViewUtils";
+import { ErrorBanner, PageHeader, inputStyle } from "./phase3/Phase3Shared";
 
 const SUMMARY_SKIP = new Set(["report", "company", "items", "total"]);
 
@@ -125,14 +126,10 @@ export function ReportViewer() {
 
   return (
     <div className="space-y-4 overflow-y-auto h-full pr-1" data-countimo-view="report">
-      <div>
-        <h1 className="m-0 font-semibold" style={{ fontSize: "var(--fs-h1)" }}>
-          Laporan Keuangan
-        </h1>
-        <p className="m-0 mt-0.5" style={{ fontSize: "var(--fs-hint)", color: "var(--text-secondary)" }}>
-          Jalankan laporan dari katalog server, saring per perusahaan dan rentang tanggal.
-        </p>
-      </div>
+      <PageHeader
+        title="Laporan Keuangan"
+        subtitle="Jalankan laporan dari katalog server, saring per perusahaan dan rentang tanggal."
+      />
 
       <section className="countimo-card p-4 space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
@@ -142,11 +139,7 @@ export function ReportViewer() {
               value={reportId}
               onChange={(e) => setReportId(e.target.value)}
               className="px-2.5 py-1.5 rounded-[10px]"
-              style={{
-                backgroundColor: "var(--bg-subtle)",
-                border: "1px solid var(--border-default)",
-                color: "var(--text-primary)",
-              }}
+              style={inputStyle}
             >
               {catalog.length === 0 && <option value="">Katalog laporan kosong</option>}
               {catalog.map((item) => (
@@ -166,11 +159,7 @@ export function ReportViewer() {
               onChange={(e) => setCompany(e.target.value)}
               placeholder="Nama perusahaan"
               className="px-2.5 py-1.5 rounded-[10px]"
-              style={{
-                backgroundColor: "var(--bg-subtle)",
-                border: "1px solid var(--border-default)",
-                color: "var(--text-primary)",
-              }}
+              style={inputStyle}
             />
             <datalist id="report-company-options">
               {companies.map((name) => (
@@ -186,11 +175,7 @@ export function ReportViewer() {
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
               className="px-2.5 py-1.5 rounded-[10px]"
-              style={{
-                backgroundColor: "var(--bg-subtle)",
-                border: "1px solid var(--border-default)",
-                color: "var(--text-primary)",
-              }}
+              style={inputStyle}
             />
           </label>
 
@@ -201,11 +186,7 @@ export function ReportViewer() {
               value={toDate}
               onChange={(e) => setToDate(e.target.value)}
               className="px-2.5 py-1.5 rounded-[10px]"
-              style={{
-                backgroundColor: "var(--bg-subtle)",
-                border: "1px solid var(--border-default)",
-                color: "var(--text-primary)",
-              }}
+              style={inputStyle}
             />
           </label>
         </div>
@@ -229,15 +210,7 @@ export function ReportViewer() {
         </div>
       </section>
 
-      {error && (
-        <div
-          role="alert"
-          className="countimo-card p-3 text-[12.5px]"
-          style={{ color: "var(--status-danger)", borderColor: "var(--status-danger)" }}
-        >
-          {error}
-        </div>
-      )}
+      <ErrorBanner message={error} />
 
       {!error && !result && (
         <div className="countimo-card p-6 text-center text-[12.5px]" style={{ color: "var(--text-muted)" }}>

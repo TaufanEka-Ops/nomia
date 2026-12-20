@@ -75,12 +75,13 @@ export function addDecimal(values: string[], scale = 2): string {
   return formatScaled(total, scale);
 }
 
-/** Compares two decimal strings: -1, 0, or 1. */
-export function compareDecimal(a: string, b: string, scale = 2): number {
-  const left = parseDecimal(a);
-  const right = parseDecimal(b);
-  const leftUnits = left ? rescale(left.units, left.scale, scale) : 0n;
-  const rightUnits = right ? rescale(right.units, right.scale, scale) : 0n;
+/** Compares two decimal strings exactly: -1, 0, or 1 (no rounding). */
+export function compareDecimal(a: string, b: string): number {
+  const left = parseDecimal(a) ?? { units: 0n, scale: 0 };
+  const right = parseDecimal(b) ?? { units: 0n, scale: 0 };
+  const commonScale = Math.max(left.scale, right.scale);
+  const leftUnits = left.units * 10n ** BigInt(commonScale - left.scale);
+  const rightUnits = right.units * 10n ** BigInt(commonScale - right.scale);
   if (leftUnits < rightUnits) return -1;
   if (leftUnits > rightUnits) return 1;
   return 0;
@@ -95,7 +96,7 @@ export function subtractDecimal(a: string, b: string, scale = 2): string {
   return formatScaled(leftUnits - rightUnits, scale);
 }
 
-export function formatNumber(value: unknown, maxFractionDigits = 2): string {
+export function formatNumber(value: unknown, maxFractionDigits = 4): string {
   return formatExact(value, maxFractionDigits, true);
 }
 

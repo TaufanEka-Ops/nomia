@@ -15,12 +15,7 @@ import {
   subtractDecimal,
   type DocOption,
 } from "./domainViewUtils";
-
-const inputStyle = {
-  backgroundColor: "var(--bg-subtle)",
-  border: "1px solid var(--border-default)",
-  color: "var(--text-primary)",
-} as const;
+import { ErrorBanner, PageHeader, inputStyle } from "./phase3/Phase3Shared";
 
 interface ItemRow {
   key: number;
@@ -370,14 +365,10 @@ export function PosView() {
 
   return (
     <div className="space-y-4 overflow-y-auto h-full pr-1" data-countimo-view="pos">
-      <div>
-        <h1 className="m-0 font-semibold" style={{ fontSize: "var(--fs-h1)" }}>
-          Kasir (POS)
-        </h1>
-        <p className="m-0 mt-0.5" style={{ fontSize: "var(--fs-hint)", color: "var(--text-secondary)" }}>
-          Buat POS Invoice, terima pembayaran, lalu cetak struk 58/80 mm.
-        </p>
-      </div>
+      <PageHeader
+        title="Kasir (POS)"
+        subtitle="Buat POS Invoice, terima pembayaran, lalu cetak struk 58/80 mm."
+      />
 
       {masterError && (
         <div className="countimo-card p-2.5 text-[12px]" style={{ color: "var(--status-warn)" }}>
@@ -514,12 +505,13 @@ export function PosView() {
         </div>
 
         <div className="space-y-2">
-          {rows.map((row) => (
+          {rows.map((row, rowIndex) => (
             <div key={row.key} className="grid grid-cols-[minmax(0,2fr)_70px_110px_32px] gap-2 items-end">
               <label className="flex flex-col gap-1 text-[11px]">
                 <span style={{ color: "var(--text-muted)" }}>Barang</span>
                 <select
                   value={row.item_code}
+                  aria-label={`Barang baris ${rowIndex + 1}`}
                   onChange={(e) => updateRow(row.key, { item_code: e.target.value })}
                   className="px-2 py-1.5 rounded-[8px]"
                   style={inputStyle}
@@ -539,6 +531,7 @@ export function PosView() {
                   min="0"
                   step="0.01"
                   value={row.qty}
+                  aria-label={`Qty baris ${rowIndex + 1}`}
                   onChange={(e) => updateRow(row.key, { qty: e.target.value })}
                   className="px-2 py-1.5 rounded-[8px] tabular-nums"
                   style={inputStyle}
@@ -551,6 +544,7 @@ export function PosView() {
                   min="0"
                   step="0.01"
                   value={row.rate}
+                  aria-label={`Harga baris ${rowIndex + 1}`}
                   onChange={(e) => updateRow(row.key, { rate: e.target.value })}
                   className="px-2 py-1.5 rounded-[8px] tabular-nums"
                   style={inputStyle}
@@ -560,7 +554,7 @@ export function PosView() {
                 type="button"
                 onClick={() => removeRow(row.key)}
                 disabled={rows.length === 1}
-                aria-label="Hapus baris"
+                aria-label={`Hapus baris ${rowIndex + 1}`}
                 className="h-[30px] rounded-[8px] cursor-pointer disabled:opacity-40"
                 style={{
                   backgroundColor: "var(--bg-subtle)",
@@ -608,7 +602,7 @@ export function PosView() {
           </div>
         ) : (
           <div className="space-y-2">
-            {taxes.map((tax) => {
+            {taxes.map((tax, taxIndex) => {
               const rate = tax.rate.trim() || "0";
               return (
                 <div
@@ -619,6 +613,7 @@ export function PosView() {
                     <span style={{ color: "var(--text-muted)" }}>Akun Pajak</span>
                     <select
                       value={tax.account_head}
+                      aria-label={`Akun pajak baris ${taxIndex + 1}`}
                       onChange={(e) => updateTax(tax.key, { account_head: e.target.value })}
                       className="px-2 py-1.5 rounded-[8px]"
                       style={inputStyle}
@@ -638,6 +633,7 @@ export function PosView() {
                       min="0"
                       step="0.01"
                       value={tax.rate}
+                      aria-label={`Tarif pajak baris ${taxIndex + 1}`}
                       onChange={(e) => updateTax(tax.key, { rate: e.target.value })}
                       className="px-2 py-1.5 rounded-[8px] tabular-nums"
                       style={inputStyle}
@@ -655,7 +651,7 @@ export function PosView() {
                   <button
                     type="button"
                     onClick={() => removeTax(tax.key)}
-                    aria-label="Hapus pajak"
+                    aria-label={`Hapus pajak baris ${taxIndex + 1}`}
                     className="h-[30px] rounded-[8px] cursor-pointer"
                     style={{
                       backgroundColor: "var(--bg-subtle)",
@@ -689,7 +685,7 @@ export function PosView() {
           </button>
         </div>
         <div className="space-y-2">
-          {payments.map((payment) => (
+          {payments.map((payment, paymentIndex) => (
             <div
               key={payment.key}
               className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_32px] gap-3 items-end"
@@ -698,6 +694,7 @@ export function PosView() {
                 <span style={{ color: "var(--text-secondary)" }}>Metode Bayar</span>
                 <select
                   value={payment.mode_of_payment}
+                  aria-label={`Metode bayar ${paymentIndex + 1}`}
                   onChange={(e) => updatePayment(payment.key, { mode_of_payment: e.target.value })}
                   className="px-2.5 py-1.5 rounded-[10px]"
                   style={inputStyle}
@@ -714,6 +711,7 @@ export function PosView() {
                 <span style={{ color: "var(--text-secondary)" }}>Akun Pembayaran</span>
                 <select
                   value={payment.account}
+                  aria-label={`Akun pembayaran ${paymentIndex + 1}`}
                   onChange={(e) => updatePayment(payment.key, { account: e.target.value })}
                   className="px-2.5 py-1.5 rounded-[10px]"
                   style={inputStyle}
@@ -733,6 +731,7 @@ export function PosView() {
                   min="0"
                   step="0.01"
                   value={payment.amount}
+                  aria-label={`Nominal dibayar ${paymentIndex + 1}`}
                   onChange={(e) => updatePayment(payment.key, { amount: e.target.value })}
                   className="px-2.5 py-1.5 rounded-[10px] tabular-nums"
                   style={inputStyle}
@@ -742,7 +741,7 @@ export function PosView() {
                 type="button"
                 onClick={() => removePayment(payment.key)}
                 disabled={payments.length === 1}
-                aria-label="Hapus pembayaran"
+                aria-label={`Hapus pembayaran ${paymentIndex + 1}`}
                 className="h-[32px] rounded-[8px] cursor-pointer disabled:opacity-40"
                 style={{
                   backgroundColor: "var(--bg-subtle)",
@@ -797,11 +796,7 @@ export function PosView() {
           </div>
         </div>
 
-        {error && (
-          <div role="alert" className="text-[12.5px]" style={{ color: "var(--status-danger)" }}>
-            {error}
-          </div>
-        )}
+        {error && <ErrorBanner message={error} />}
       </section>
 
       {outcome && (

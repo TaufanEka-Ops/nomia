@@ -74,12 +74,7 @@ impl IntoResponse for ServerError {
             Self::NotFound(_) => (StatusCode::NOT_FOUND, "NOT_FOUND"),
             Self::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "VALIDATION_FAILED"),
             Self::Conflict(_) => (StatusCode::CONFLICT, "CONFLICT"),
-            Self::Database(sqlx::Error::Database(db_err))
-                if db_err.code().as_deref() == Some("23505") =>
-            {
-                (StatusCode::CONFLICT, "DUPLICATE_KEY")
-            }
-            Self::Database(_) => (StatusCode::INTERNAL_SERVER_ERROR, "DATABASE_ERROR"),
+            Self::Database(err) => classify_database_error(err),
             Self::NotImplemented(_) => (StatusCode::NOT_IMPLEMENTED, "NOT_IMPLEMENTED"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"),
         };
@@ -88,5 +83,53 @@ impl IntoResponse for ServerError {
             "error": self.to_string(),
         }));
         (status, body).into_response()
+    }
+}
+
+fn classify_database_error(err: &sqlx::Error) -> (StatusCode, &'static str) {
+    match err {
+        sqlx::Error::Database(db_err) => classify_database_code(db_err.code().as_deref()),
+        _ => (StatusCode::INTERNAL_SERVER_ERROR, "DATABASE_ERROR"),
+    }
+}
+
+fn classify_database_code(code: Option<&str>) -> (StatusCode, &'static str) {
+    match code {
+        Some("23505") => (StatusCode::CONFLICT, "DUPLICATE_KEY"),
+        Some("23502" | "23503" | "23514" | "22P02" | "22001" | "22003") => {
+            (StatusCode::UNPROCESSABLE_ENTITY, "VALIDATION_FAILED")
+        }
+        Some("40001" | "40P01") => (StatusCode::CONFLICT, "CONFLICT"),
+        _ => (StatusCode::INTERNAL_SERVER_ERROR, "DATABASE_ERROR"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::classify_database_code;
+    use axum::http::StatusCode;
+
+    #[test]
+    fn database_error_codes_classify_to_4xx() {
+        assert_eq!(
+            classify_database_code(Some("23505")),
+            (StatusCode::CONFLICT, "DUPLICATE_KEY")
+        );
+        for code in ["23502", "23503", "23514", "22P02", "22001", "22003"] {
+            assert_eq!(
+                classify_database_code(Some(code)),
+                (StatusCode::UNPROCESSABLE_ENTITY, "VALIDATION_FAILED")
+            );
+        }
+        for code in ["40001", "40P01"] {
+            assert_eq!(
+                classify_database_code(Some(code)),
+                (StatusCode::CONFLICT, "CONFLICT")
+            );
+        }
+        assert_eq!(
+            classify_database_code(Some("XX000")),
+            (StatusCode::INTERNAL_SERVER_ERROR, "DATABASE_ERROR")
+        );
     }
 }

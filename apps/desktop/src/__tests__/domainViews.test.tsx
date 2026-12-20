@@ -66,11 +66,15 @@ describe("Domain desktop views (P4)", () => {
     expect(subtractDecimal("100000", "99999.99")).toBe("0.01");
     expect(compareDecimal("99999.99", "100000")).toBe(-1);
     expect(compareDecimal("100000.00", "100000")).toBe(0);
+    expect(compareDecimal("1.001", "1.002")).toBe(-1);
+    expect(compareDecimal("0.0001", "0")).toBe(1);
+    expect(compareDecimal("-1.005", "-1.0050")).toBe(0);
   });
 
   it("formats money without a float round-trip", () => {
     expect(formatNumber("9007199254740993")).toBe("9.007.199.254.740.993");
     expect(formatNumber("0.10")).toBe("0,1");
+    expect(formatNumber("0.001")).toBe("0,001");
     expect(formatCurrency("0.30")).toBe("Rp 0,30");
     expect(percentageDecimal("20000", "11")).toBe("2200.00");
     expect(percentageDecimal("0.1", "50")).toBe("0.05");

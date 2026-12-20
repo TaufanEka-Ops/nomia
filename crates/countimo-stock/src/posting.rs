@@ -77,9 +77,6 @@ fn detail_or_index(detail: Option<&String>, idx: usize) -> Option<String> {
         .or_else(|| Some(idx.to_string()))
 }
 
-/// Keeps SLE names unique when one voucher line expands into many serial rows.
-const SEQ_STRIDE: u64 = 1_000_000;
-
 /// One physical movement derived from a voucher line. A line with serials
 /// expands into one slice per serial so each tracked unit gets its own SLE.
 #[derive(Debug, Clone, Copy)]
@@ -153,22 +150,38 @@ fn split_line<'a>(
 }
 
 fn line_seq(idx: usize, slice: &MovementSlice<'_>) -> u64 {
-    idx as u64 * SEQ_STRIDE + slice.offset
+    // High 32 bits identify the voucher line, low 32 bits the slice (offset is
+    // even so the paired movement can safely use `seq + 1`).
+    ((idx as u64) << 32) | slice.offset
 }
 
 fn pro_rata_additional_cost(
     line: &StockMovementLine,
     slice: &MovementSlice<'_>,
+    total_slices: usize,
 ) -> Result<Decimal, StockError> {
     let total = line.additional_cost.as_decimal();
     let line_qty = line.qty.as_decimal();
     if total.is_zero() || line_qty.is_zero() {
         return Ok(Decimal::ZERO);
     }
-    total
+    if total_slices <= 1 {
+        return Ok(total);
+    }
+    let overflow = || StockError::DecimalOverflow("alokasi biaya tambahan per serial".to_owned());
+    let share = total
         .checked_mul(slice.qty)
         .and_then(|value| value.checked_div(line_qty))
-        .ok_or_else(|| StockError::DecimalOverflow("alokasi biaya tambahan per serial".to_owned()))
+        .ok_or_else(overflow)?;
+    let slice_index = (slice.offset / 2) as usize;
+    if slice_index + 1 < total_slices {
+        return Ok(share);
+    }
+    // The last slice absorbs the division remainder so all slices sum to `total`.
+    let prior = share
+        .checked_mul(Decimal::from(slice_index as u64))
+        .ok_or_else(overflow)?;
+    total.checked_sub(prior).ok_or_else(overflow)
 }
 
 fn validate_line(line: &StockMovementLine, idx: usize) -> Result<(), StockError> {
@@ -386,7 +399,8 @@ pub fn plan_submit_impl(
             for (idx, line) in voucher.lines.iter().enumerate() {
                 validate_line(line, idx)?;
                 let warehouse = require_warehouse(line, false, voucher_type)?;
-                for slice in split_line(line, idx)? {
+                let slices = split_line(line, idx)?;
+                for slice in &slices {
                     let entry = movement(
                         &mut state,
                         ctx,
@@ -394,15 +408,15 @@ pub fn plan_submit_impl(
                         warehouse,
                         slice.qty,
                         line.incoming_rate.as_decimal(),
-                        pro_rata_additional_cost(line, &slice)?,
+                        pro_rata_additional_cost(line, slice, slices.len())?,
                         voucher_type,
                         &voucher.voucher_no,
                         detail_or_index(line.detail_no.as_ref(), idx),
                         None,
                         posting_date,
-                        line_seq(idx, &slice),
+                        line_seq(idx, slice),
                     )?;
-                    entries.push(with_trace(entry, line, &slice));
+                    entries.push(with_trace(entry, line, slice));
                 }
             }
         }
@@ -507,7 +521,7 @@ fn plan_stock_entry(
                         target,
                         slice.qty,
                         line.incoming_rate.as_decimal(),
-                        pro_rata_additional_cost(line, slice)?,
+                        pro_rata_additional_cost(line, slice, slices.len())?,
                         voucher_type,
                         &voucher.voucher_no,
                         detail.clone(),
@@ -569,7 +583,7 @@ fn plan_stock_entry(
                             target,
                             slice.qty,
                             line.incoming_rate.as_decimal(),
-                            pro_rata_additional_cost(line, slice)?,
+                            pro_rata_additional_cost(line, slice, slices.len())?,
                             voucher_type,
                             &voucher.voucher_no,
                             detail.clone(),
@@ -671,7 +685,7 @@ fn plan_stock_entry(
                                 target,
                                 slice.qty,
                                 line.incoming_rate.as_decimal(),
-                                pro_rata_additional_cost(line, slice)?,
+                                pro_rata_additional_cost(line, slice, slices.len())?,
                                 voucher_type,
                                 &voucher.voucher_no,
                                 detail.clone(),

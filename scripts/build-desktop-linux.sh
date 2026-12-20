@@ -28,6 +28,19 @@ echo "==> Typecheck & tes frontend"
 npm --prefix apps/desktop run typecheck
 npm --prefix apps/desktop run test
 
+# Auto-updater bertanda tangan: pakai env atau kunci lokal yang di-gitignore.
+if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+  if [ -f "$ROOT_DIR/.secrets/countimo-updater.key" ]; then
+    export TAURI_SIGNING_PRIVATE_KEY="$ROOT_DIR/.secrets/countimo-updater.key"
+  else
+    echo "Kunci privat updater tidak ditemukan. Set TAURI_SIGNING_PRIVATE_KEY atau sediakan .secrets/countimo-updater.key." >&2
+    exit 1
+  fi
+fi
+if [ -z "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ] && [ -f "$ROOT_DIR/.secrets/countimo-updater.key.password" ]; then
+  export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat "$ROOT_DIR/.secrets/countimo-updater.key.password")"
+fi
+
 echo "==> Build bundle desktop Linux: ${BUNDLES}"
 (
   cd apps/desktop
@@ -39,8 +52,8 @@ shopt -s nullglob
 FOUND=0
 for bundle in ${BUNDLES//,/ }; do
   case "$bundle" in
-    deb) PATTERN=("$BUNDLE_DIR/deb/"*.deb) ;;
-    appimage) PATTERN=("$BUNDLE_DIR/appimage/"*.AppImage) ;;
+    deb) PATTERN=("$BUNDLE_DIR/deb/"*.deb "$BUNDLE_DIR/deb/"*.sig) ;;
+    appimage) PATTERN=("$BUNDLE_DIR/appimage/"*.AppImage "$BUNDLE_DIR/appimage/"*.tar.gz "$BUNDLE_DIR/appimage/"*.sig) ;;
     *) continue ;;
   esac
   for artifact in "${PATTERN[@]}"; do

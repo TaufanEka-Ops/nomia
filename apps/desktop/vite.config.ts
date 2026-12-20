@@ -13,4 +13,28 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/__tests__/setup.ts"],
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("/src/components/phase3/")) return "phase3";
+          if (id.includes("/src/components/domainViewUtils.ts")) return "phase3";
+          if (id.includes("/src/components/")) return "views";
+          if (id.includes("/src/shell/")) return "shell";
+          if (!id.includes("node_modules")) return undefined;
+          if (
+            id.includes("framer-motion") ||
+            id.includes("motion-dom") ||
+            id.includes("motion-utils")
+          ) {
+            return "motion";
+          }
+          if (id.includes("@tanstack")) return "table";
+          if (id.includes("lucide-react")) return "icons";
+          if (id.includes("react") || id.includes("scheduler")) return "react";
+          return "vendor";
+        },
+      },
+    },
+  },
 });

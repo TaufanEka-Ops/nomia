@@ -4,6 +4,65 @@ Seluruh perubahan dicatat secara kronologis sesuai gerbang validasi (*Phase Gate
 
 ---
 
+## `[v0.4.4-phase-4-uat-readiness]` — 2026-12-20 (Fase 4: Kesiapan UAT & Rilis v1.0)
+
+### Ditambahkan
+- **Panduan UAT Lapangan UMKM**: [`docs/17-Panduan-UAT-Lapangan-UMKM.md`](./docs/17-Panduan-UAT-Lapangan-UMKM.md) berisi skenario dagang (A), manufaktur (B), uji wajib (C), uji PC RAM 4 GB, lembar temuan, kriteria lulus, dan lembar pengesahan.
+- **Checklist Rilis v1.0**: [`docs/18-Checklist-Rilis-v1.0.md`](./docs/18-Checklist-Rilis-v1.0.md) dengan gerbang otomatis (A1–A7), paket & tanda tangan (B1–B7), UAT (C1–C10), serta langkah rilis v1.0.0. Versi tetap `0.1.0` sampai seluruh gerbang lulus.
+- **Skrip cek kesiapan rilis**: [`scripts/release-readiness.sh`](./scripts/release-readiness.sh) memeriksa clean-room, codegen, format, clippy, build desktop, typecheck, tes, dan tes workspace (bila `DATABASE_URL` tersedia).
+- **Tombol data contoh**: tombol **“Siapkan Data Contoh (COA PSAK, Pajak, Cetak)”** di Admin Server Console (`AdminServerConsole.tsx`) memanggil `POST /api/v1/setup/seed-indonesia-company` lewat `apiClient.admin.seedIndonesiaCompany`, dengan tes di [`authAdmin.test.tsx`](./apps/desktop/src/__tests__/authAdmin.test.tsx).
+
+### Catatan verifikasi
+- Gerbang otomatis dijalankan pada host pengembangan Linux dengan PostgreSQL 17 sementara: `scripts/release-readiness.sh` => **0 gagal, 0 skip** (A1–A7 lulus, termasuk 56 tes desktop dan pembuatan build).
+- UAT lapangan, build Windows/macOS asli, code-signing/notarization, hosting `latest.json`, uji update antar-versi, install bersih lintas OS, uji LAN/Tunnel, dan benchmark PC RAM 4 GB masih harus dijalankan manual di luar host ini.
+- NFR-002 (installer desktop <35 MB) belum terpenuhi untuk AppImage (~94 MB); keputusan dicatat di `docs/18`.
+
+---
+
+## `[v0.4.3-phase-4-auto-updater]` — 2026-12-20 (Fase 4: Auto-Updater Desktop Bertanda Tangan)
+
+### Ditambahkan
+- **Plugin updater resmi**: `tauri-plugin-updater` 2.14.1 di [`Cargo.toml`](./apps/desktop/src-tauri/Cargo.toml) + registrasi di [`lib.rs`](./apps/desktop/src-tauri/src/lib.rs); konfigurasi `plugins.updater` (`pubkey` minisign + endpoint manifest) dan `bundle.createUpdaterArtifacts = true` di [`tauri.conf.json`](./apps/desktop/src-tauri/tauri.conf.json).
+- **Perintah Tauri updater**: [`commands/updater.rs`](./apps/desktop/src-tauri/src/commands/updater.rs) menyediakan `check_desktop_update`, `install_desktop_update` (unduh + verifikasi tanda tangan + pasang, emit progress), dan `restart_desktop_app`.
+- **Panel UI**: [`UpdaterPanel.tsx`](./apps/desktop/src/components/UpdaterPanel.tsx) di menu Pengaturan → Pengalaman, dengan tes [`updater.test.tsx`](./apps/desktop/src/__tests__/updater.test.tsx).
+- **Penandatanganan build**: skrip build Linux/Windows/macOS memakai `TAURI_SIGNING_PRIVATE_KEY` atau `.secrets/countimo-updater.key` (tidak masuk git) dan menyalin artefak updater + `.sig`.
+- **Manifest rilis**: [`generate-update-manifest.mjs`](./scripts/generate-update-manifest.mjs) mengumpulkan artefak bertanda tangan + membuat `dist/updates/latest.json`.
+- **Panduan**: [`docs/16-Sistem-Auto-Updater.md`](./docs/16-Sistem-Auto-Updater.md); README/docs/13/14/15 diperbarui.
+
+### Catatan verifikasi
+- Build desktop Linux berhasil menghasilkan `Countimo_0.1.0_amd64.deb.sig` dan `Countimo_0.1.0_amd64.AppImage.sig`; `generate-update-manifest.mjs` berhasil membuat `latest.json` bertanda tangan nyata. `cargo check --offline --locked` untuk desktop + `npm typecheck/test/build` (56 tes) lulus.
+- Endpoint `https://updates.countimo.id/latest.json` masih perlu hosting statis; alur pembaruan lintas-versi belum diuji end-to-end karena membutuhkan dua rilis bertanda tangan + hosting manifest.
+- Kunci privat updater lokal dibuat di `.secrets/countimo-updater.key` (gitignored); publiknya tertanam di `tauri.conf.json`.
+
+---
+
+## `[v0.4.2-phase-4-macos-universal]` — 2026-12-20 (Fase 4: Bundel macOS Universal)
+
+### Ditambahkan
+- **Konfigurasi bundel desktop macOS**: [`tauri.macos.conf.json`](./apps/desktop/src-tauri/tauri.macos.conf.json) menetapkan target `app` + `dmg` dan `minimumSystemVersion` 10.15.
+- **Skrip build macOS**: [`build-desktop-macos.sh`](./scripts/build-desktop-macos.sh) memeriksa macOS + target Rust `aarch64-apple-darwin`/`x86_64-apple-darwin`, menjalankan typecheck/tes, build Tauri `universal-apple-darwin` dengan `CARGO_NET_OFFLINE=true`, menyalin DMG + checksum `.sha256` ke `dist/macos/`, serta mendeteksi variabel code-signing/notarization Apple (`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`).
+- **Panduan macOS**: [`docs/15-Panduan-Instalasi-macOS.md`](./docs/15-Panduan-Instalasi-macOS.md); README dan [`docs/13-Panduan-Instalasi-Linux-Native.md`](./docs/13-Panduan-Instalasi-Linux-Native.md) diperbarui.
+
+### Catatan verifikasi
+- Host pengembangan Linux tidak dapat membangun/menandatangani DMG macOS (membutuhkan Xcode tools, `lipo`, dan sertifikat Apple); artefak belum dibangun/di-uji di sini. Validasi yang dijalankan: parsing JSON konfigurasi Tauri, `cargo fmt/clippy`, unit test Rust, serta typecheck/tes/build desktop Linux.
+- Auto-updater bertanda tangan dan UAT UMKM belum termasuk.
+
+---
+
+## `[v0.4.1-phase-4-windows-native]` — 2026-12-20 (Fase 4: Paket Windows Native)
+
+### Ditambahkan
+- **Konteks runtime Windows**: [`runtime_config.rs`](./crates/countimo-server/src/runtime_config.rs) membaca konfigurasi default dari `%ProgramData%\Countimo\countimo.env` pada Windows (Linux tetap `/etc/countimo/countimo.env`).
+- **Bundel desktop Windows**: [`tauri.windows.conf.json`](./apps/desktop/src-tauri/tauri.windows.conf.json) menetapkan target `msi` + `nsis`, `upgradeCode` MSI tetap, NSIS `perMachine` dwibahasa (English + Indonesian), digest SHA-256, dan timestamp URL; [`build-desktop-windows.ps1`](./scripts/build-desktop-windows.ps1) menjalankan typecheck/tes, build offline, menyalin artefak + `.sha256` ke `dist/windows`, dan mendukung code-signing lewat `COUNTIMO_WINDOWS_CERT_THUMBPRINT`.
+- **Installer server Windows**: [`countimo-server.nsi`](./packaging/windows/countimo-server.nsi) (installer NSIS + uninstaller, mempertahankan `ProgramData`), [`package-server-windows.ps1`](./scripts/package-server-windows.ps1), [`setup-wizard.ps1`](./packaging/windows/setup-wizard.ps1) (provisioning PostgreSQL lokal otomatis, pilihan mode Lokal/LAN/cloudflared/Tailscale, registrasi Windows Service, `doctor`/`migrate`/`bootstrap --issue-token`), [`CountimoService.cs`](./packaging/windows/CountimoService.cs) (wrapper Windows Service), dan [`countimo.env.example`](./packaging/windows/countimo.env.example).
+- **Panduan Windows**: [`docs/14-Panduan-Instalasi-Windows-Native.md`](./docs/14-Panduan-Instalasi-Windows-Native.md); README dan [`docs/13-Panduan-Instalasi-Linux-Native.md`](./docs/13-Panduan-Instalasi-Linux-Native.md) diperbarui.
+
+### Catatan verifikasi
+- Host pengembangan Linux tidak memiliki target Rust Windows, NSIS, .NET Framework `csc.exe`, maupun sertifikat code-signing; artefak `.msi`/`.exe` Windows belum dibangun/di-uji di sini. Validasi yang dijalankan: parsing JSON konfigurasi Tauri, `cargo fmt/check/clippy`, tes Rust, serta typecheck/tes/build desktop Linux.
+- Autoupdater bertanda tangan, bundel macOS, dan UAT UMKM belum termasuk.
+
+---
+
 ## `[v0.4.0-phase-4-linux-native]` — 2026-12-20 (Fase 4: Hardening Runtime & Paket Linux Native)
 
 ### Ditambahkan
@@ -15,6 +74,12 @@ Seluruh perubahan dicatat secara kronologis sesuai gerbang validasi (*Phase Gate
 
 ### Diperbaiki
 - **Validasi item ber-serial/batch**: [`lifecycle.rs`](./crates/countimo-server/src/lifecycle.rs) kini menolak posting item yang ber-flag `has_serial_no`/`has_batch_no` tanpa `serial_no`/`batch_no` (atau `serial_and_batch_bundle`), serta menolak rekonsiliasi stok untuk item ber-trace; tes regresi `tracked_items_require_serial_and_batch_traces` di [`m2_stock_subflows_pg16.rs`](./crates/countimo-server/tests/m2_stock_subflows_pg16.rs).
+- **Sisa pembulatan biaya tambahan & `SEQ_STRIDE`**: [`posting.rs`](./crates/countimo-stock/src/posting.rs) mengalokasikan sisa pembagian biaya tambahan ke slice serial terakhir sehingga total alokasi persis sama dengan biaya baris, dan `line_seq` memakai bit-packing `(idx << 32) | offset` tanpa konstanta stride; tes `serial_additional_cost_preserves_total_with_remainder` di [`tests.rs`](./crates/countimo-stock/src/tests.rs).
+- **Classifier error basis data 4xx**: [`error.rs`](./crates/countimo-server/src/error.rs) memetakan pelanggaran integritas (`23502`/`23503`/`23514`/`22P02`/`22001`/`22003`) ke `422` dan serialization/deadlock (`40001`/`40P01`) ke `409`; unit test `database_error_codes_classify_to_4xx`.
+- **Total laporan memakai Decimal checked**: [`reports_routes.rs`](./crates/countimo-server/src/reports_routes.rs) mengganti seluruh penjumlahan/pengurangan/perkalian/pembagian Decimal pada laporan dengan operasi checked yang mengembalikan error alih-alih overflow.
+- **Format cetak kustom**: [`print_routes.rs`](./crates/countimo-server/src/print_routes.rs) memuat override layout JSON dari `doc_print_format.format_data` (dinormalisasi per DocType) dengan fallback preset bawaan; diuji di [`m2_print_routes_pg16.rs`](./crates/countimo-server/tests/m2_print_routes_pg16.rs).
+- **Desktop (presisi, aksesibilitas, scaffolding, bundle)**: `compareDecimal` di [`domainViewUtils.ts`](./apps/desktop/src/components/domainViewUtils.ts) sekarang eksak tanpa pembulatan 2 desimal dan `formatNumber` menampilkan hingga 4 desimal; `aria-label` POS diberi nomor baris; `ReportViewer`/`PrintPreview`/`BankReconcileView`/`ManufacturingProgressView`/`PosView` memakai komponen bersama `Phase3Shared`; [`vite.config.ts`](./apps/desktop/vite.config.ts) menambahkan `manualChunks` sehingga seluruh chunk <500 kB.
+- **Tes smoke P5 membersihkan data**: [`m2_submittable_smoke_pg16.rs`](./crates/countimo-server/tests/m2_submittable_smoke_pg16.rs) berjalan pada database scratch yang langsung dihapus setelah selesai.
 - **Bootstrap Tier 0 memakai jalur migrasi aman**: `countimo-server bootstrap` kini melewati helper migrasi yang sama dengan `serve`/`migrate` sehingga backup pra-migrasi dibuat lebih dulu dan kegagalan backup membatalkan migrasi; ditambah tes integrasi CLI `cli_bootstrap_creates_premigration_backup` di [`crates/countimo-server/tests/m4a_runtime_migration_pg16.rs`](./crates/countimo-server/tests/m4a_runtime_migration_pg16.rs).
 - **Paket `.deb` menyiapkan PostgreSQL lokal**: `postinst` kini idempoten membuat role `countimo` + database `countimo_dev` dan mengisi `DATABASE_URL` dengan password acak saat `countimo.env` baru dibuat (bila PostgreSQL lokal tersedia), dengan fallback panduan manual `createuser`/`createdb`; README di dalam paket dan [`docs/13-Panduan-Instalasi-Linux-Native.md`](./docs/13-Panduan-Instalasi-Linux-Native.md) diperbarui.
 - **Bundel desktop Linux dapat dibangun offline & terverifikasi**: sumber MIT `version-compare` 0.2.1 di-vendor di [`apps/desktop/src-tauri/vendor/version-compare`](./apps/desktop/src-tauri/vendor/version-compare) dengan `[patch.crates-io]` di [`apps/desktop/src-tauri/Cargo.toml`](./apps/desktop/src-tauri/Cargo.toml); `@tauri-apps/cli` 2.13.1 ditambahkan sebagai devDependency; [`scripts/build-desktop-linux.sh`](./scripts/build-desktop-linux.sh) memakai CLI lokal, menjalankan `CARGO_NET_OFFLINE=true`, serta menyalin artefak + `.sha256` ke `dist/linux/`.

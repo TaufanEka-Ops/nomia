@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod device_key;
+pub mod updater;
 
 use countimo_types::DocStatus;
 use serde::Serialize;

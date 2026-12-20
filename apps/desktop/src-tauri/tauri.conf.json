@@ -27,6 +27,7 @@
   "bundle": {
     "active": true,
     "targets": ["deb", "appimage"],
+    "createUpdaterArtifacts": true,
     "category": "Business",
     "shortDescription": "ERP Desktop UMKM Indonesia",
     "longDescription": "Countimo adalah ERP desktop UMKM Indonesia untuk akuntansi, persediaan, manufaktur, penjualan/pembelian, CoreTax, aset, proyek, dan otomasi dengan antarmuka Bahasa Indonesia.",
@@ -42,6 +43,12 @@
       "deb": {
         "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0", "libayatana-appindicator3-1"]
       }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE0Q0U5QjM1MjM3NjEyRDMKUldUVEVuWWpOWnZPRkUwbXI5SmxiTTlkUVpwbEFCTVVnR2VjeVM5Njh1Z2I5NmpFbUVyZDNXYkcK",
+      "endpoints": ["https://updates.countimo.id/latest.json"]
     }
   }
 }

@@ -25,6 +25,17 @@ Folder ini memuat paket lengkap **12 dokumen standar pengembangan perangkat luna
 | **11** | [11-Roadmap-Implementasi-dan-Rilis-Desktop.md](./11-Roadmap-Implementasi-dan-Rilis-Desktop.md) | Roadmap bertahap Fase 0–4 (Manufaktur + CoreTax di Fase 2), packaging installer Windows/Linux/macOS, wizard server UMKM, backup/DR, & manajemen risiko | Tech Lead, Release/DevOps, Founder | `erpnext-harvest/LEDGER.md`, `erpnext-harvest/index/MODULE_MAP.md` |
 | **12** | [12-Sistem-Desain-Visual-Warna-dan-Animasi.md](./12-Sistem-Desain-Visual-Warna-dan-Animasi.md) | Sistem Desain Visual dari `Countimo.figcraft`: Color Theory *Botanical Sage* (Light & Dark), tipografi `Montserrat`, Floating Left Icon Rail + Top Pill `segtrack`, Hybrid Form Modal/Tab, & Motion System (`2.855` interaksi) | UI/UX Designer, Frontend React/Tauri Engineer | `Countimo.figcraft` + `erpnext-harvest/index/modules_summary.json`, `erpnext-harvest/index/menu_tree.json` |
 
+### Dokumen Operasional & Rilis Tambahan
+
+| No | Dokumen | Fokus Utama |
+|---:|---|---|
+| **13** | [13-Panduan-Instalasi-Linux-Native.md](./13-Panduan-Instalasi-Linux-Native.md) | Instalasi server & desktop Linux native (`.deb`, systemd, `.AppImage`) |
+| **14** | [14-Panduan-Instalasi-Windows-Native.md](./14-Panduan-Instalasi-Windows-Native.md) | Instalasi server & desktop Windows native (NSIS, MSI, Windows Service) |
+| **15** | [15-Panduan-Instalasi-macOS.md](./15-Panduan-Instalasi-macOS.md) | Bundel macOS universal (`.app`, `.dmg`) |
+| **16** | [16-Sistem-Auto-Updater.md](./16-Sistem-Auto-Updater.md) | Auto-updater bertanda tangan & manifest `latest.json` |
+| **17** | [17-Panduan-UAT-Lapangan-UMKM.md](./17-Panduan-UAT-Lapangan-UMKM.md) | Panduan UAT lapangan UMKM (skenario dagang, manufaktur, uji wajib) |
+| **18** | [18-Checklist-Rilis-v1.0.md](./18-Checklist-Rilis-v1.0.md) | Checklist gerbang rilis v1.0.0 |
+
 ---
 
 ## Ringkasan Rekonsiliasi Baseline (`erpnext-harvest/LEDGER.md`)

@@ -19,3 +19,6 @@ apps/desktop/src-tauri/target/
 
 # Generated knowledge graph artifacts
 /graphify-out/
+
+# Kunci privat signing lokal (jangan pernah di-commit)
+/.secrets/

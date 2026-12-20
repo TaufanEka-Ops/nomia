@@ -6,6 +6,7 @@ import {
   type PrintFormatItem,
 } from "../engine/apiClient";
 import { errorMessage } from "./domainViewUtils";
+import { ErrorBanner, PageHeader, inputStyle } from "./phase3/Phase3Shared";
 
 const DOC_SLUGS = [
   { value: "pos_invoice", label: "Struk Kasir (POS Invoice)" },
@@ -84,14 +85,10 @@ export function PrintPreview({ initialSlug = "pos_invoice", initialName = "" }: 
 
   return (
     <div className="space-y-4 overflow-y-auto h-full pr-1" data-countimo-view="print">
-      <div>
-        <h1 className="m-0 font-semibold" style={{ fontSize: "var(--fs-h1)" }}>
-          Cetak Dokumen
-        </h1>
-        <p className="m-0 mt-0.5" style={{ fontSize: "var(--fs-hint)", color: "var(--text-secondary)" }}>
-          Pilih jenis dokumen, nomor dokumen, dan ukuran kertas untuk pratinjau PDF.
-        </p>
-      </div>
+      <PageHeader
+        title="Cetak Dokumen"
+        subtitle="Pilih jenis dokumen, nomor dokumen, dan ukuran kertas untuk pratinjau PDF."
+      />
 
       <section className="countimo-card p-4 space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
@@ -101,11 +98,7 @@ export function PrintPreview({ initialSlug = "pos_invoice", initialName = "" }: 
               value={slug}
               onChange={(e) => setSlug(e.target.value)}
               className="px-2.5 py-1.5 rounded-[10px]"
-              style={{
-                backgroundColor: "var(--bg-subtle)",
-                border: "1px solid var(--border-default)",
-                color: "var(--text-primary)",
-              }}
+              style={inputStyle}
             >
               {DOC_SLUGS.map((doc) => (
                 <option key={doc.value} value={doc.value}>
@@ -122,11 +115,7 @@ export function PrintPreview({ initialSlug = "pos_invoice", initialName = "" }: 
               onChange={(e) => setName(e.target.value)}
               placeholder="mis. POS-INV-0001"
               className="px-2.5 py-1.5 rounded-[10px]"
-              style={{
-                backgroundColor: "var(--bg-subtle)",
-                border: "1px solid var(--border-default)",
-                color: "var(--text-primary)",
-              }}
+              style={inputStyle}
             />
           </label>
 
@@ -137,11 +126,7 @@ export function PrintPreview({ initialSlug = "pos_invoice", initialName = "" }: 
                 value={paper}
                 onChange={(e) => setPaper(e.target.value)}
                 className="px-2.5 py-1.5 rounded-[10px]"
-                style={{
-                  backgroundColor: "var(--bg-subtle)",
-                  border: "1px solid var(--border-default)",
-                  color: "var(--text-primary)",
-                }}
+                style={inputStyle}
               >
                 <option value="58">58 mm</option>
                 <option value="80">80 mm</option>
@@ -164,15 +149,7 @@ export function PrintPreview({ initialSlug = "pos_invoice", initialName = "" }: 
         </div>
       </section>
 
-      {error && (
-        <div
-          role="alert"
-          className="countimo-card p-3 text-[12.5px]"
-          style={{ color: "var(--status-danger)", borderColor: "var(--status-danger)" }}
-        >
-          {error}
-        </div>
-      )}
+      <ErrorBanner message={error} />
 
       <section className="countimo-card p-4 space-y-2">
         <div className="flex items-center gap-2 font-semibold text-[13px]">

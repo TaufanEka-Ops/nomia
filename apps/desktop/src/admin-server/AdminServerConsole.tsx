@@ -149,6 +149,24 @@ export function AdminServerConsole() {
     }
   };
 
+  const handleSeedCompany = async () => {
+    setError(null);
+    setNotice(null);
+    const target = newCompany.trim();
+    if (!target) {
+      setError("Isi nama perusahaan terlebih dahulu.");
+      return;
+    }
+    try {
+      const res = await apiClient.admin.seedIndonesiaCompany(target);
+      setNotice(
+        `Data contoh perusahaan '${target}' disiapkan (${String(res.accounts ?? "-")} akun COA, ${String(res.print_formats ?? "-")} format cetak).`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal menyiapkan data contoh perusahaan");
+    }
+  };
+
   const handleRevokeAccount = async (id: string, username: string) => {
     setError(null);
     setNotice(null);
@@ -400,6 +418,18 @@ export function AdminServerConsole() {
               style={{ backgroundColor: "var(--accent-emerald)", color: "#FFFFFF", border: "none" }}
             >
               Tambah Akun
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSeedCompany()}
+              className="w-full py-2 rounded-full text-[12px] cursor-pointer"
+              style={{
+                backgroundColor: "var(--bg-subtle)",
+                border: "1px solid var(--border-default)",
+                color: "var(--text-primary)",
+              }}
+            >
+              Siapkan Data Contoh (COA PSAK, Pajak, Cetak)
             </button>
           </form>
 

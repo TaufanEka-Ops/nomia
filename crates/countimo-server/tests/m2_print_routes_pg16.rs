@@ -8,7 +8,7 @@ use countimo_metadata::MetadataRegistry;
 use countimo_server::print_routes::{
     LogoUploadRequest, RenderedPrint, load_logo, render_document, upload_logo,
 };
-use countimo_types::{AiAccountPolicy, AuthPrincipal, UserTier};
+use countimo_types::{AiAccountPolicy, AuthPrincipal, PaperSize, UserTier};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
@@ -177,4 +177,35 @@ async fn print_preview_pdf_and_logo_asset_work() {
     assert_eq!(rec["status"], "Reconciled");
     assert_eq!(rec["allocated_amount"], "250000.000000000");
     assert_eq!(rec["unallocated_amount"], "0");
+
+    // Custom print format override stored in doc_print_format.format_data.
+    let format_name = format!("Custom Surat Jalan {suffix}");
+    let mut custom_layout = countimo_print::presets::delivery_note();
+    custom_layout.paper_size = PaperSize::A5;
+    let format_data = serde_json::to_string(&custom_layout).unwrap();
+    sqlx::query(
+        "INSERT INTO doc_print_format \
+            (name, doc_type, print_format_for, paper_size, standard, disabled, format_data) \
+         VALUES ($1, 'Delivery Note', 'DocType', 'A5', 'No', FALSE, $2)",
+    )
+    .bind(&format_name)
+    .bind(&format_data)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let preview = render_document(&state, &principal, "delivery_note", &doc_name, "preview")
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM doc_print_format WHERE name = $1")
+        .bind(&format_name)
+        .execute(&pool)
+        .await
+        .unwrap();
+    match preview {
+        RenderedPrint::Preview(html) => assert!(
+            html.contains("@page { size: 148mm 210mm"),
+            "format_data kustom harus menentukan ukuran A5: {html}"
+        ),
+        _ => panic!("harus menghasilkan HTML"),
+    }
 }

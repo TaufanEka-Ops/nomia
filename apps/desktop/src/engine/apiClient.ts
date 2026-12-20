@@ -889,6 +889,13 @@ export const apiClient = {
   },
 
   admin: {
+    seedIndonesiaCompany(company: string): Promise<Record<string, unknown>> {
+      return requestJson("/api/v1/setup/seed-indonesia-company", {
+        method: "POST",
+        body: JSON.stringify({ company }),
+      });
+    },
+
     listAccounts(): Promise<SafeAccountView[]> {
       return requestJson("/api/v1/admin/accounts");
     },

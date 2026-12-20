@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, RefreshCw, Scale, Undo2 } from "lucide-react";
+import { CheckCircle2, Scale, Undo2 } from "lucide-react";
 import { apiClient } from "../engine/apiClient";
 import {
   addDecimal,
@@ -10,6 +10,7 @@ import {
   subtractDecimal,
   toNumber,
 } from "./domainViewUtils";
+import { ErrorBanner, PageHeader, inputStyle } from "./phase3/Phase3Shared";
 
 const STATUS_OPTIONS = ["Pending", "Settled", "Unreconciled", "Reconciled", "Cancelled"];
 
@@ -118,30 +119,12 @@ export function BankReconcileView() {
 
   return (
     <div className="space-y-4 overflow-y-auto h-full pr-1" data-countimo-view="bank_reconcile">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="m-0 font-semibold" style={{ fontSize: "var(--fs-h1)" }}>
-            Rekonsiliasi Bank
-          </h1>
-          <p className="m-0 mt-0.5" style={{ fontSize: "var(--fs-hint)", color: "var(--text-secondary)" }}>
-            Cocokkan transaksi bank dengan mutasi kas, lalu pantau selisih setoran dan penarikan.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void load()}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] cursor-pointer disabled:opacity-60"
-          style={{
-            backgroundColor: "var(--bg-surface)",
-            border: "1px solid var(--border-default)",
-            color: "var(--text-primary)",
-          }}
-        >
-          <RefreshCw size={13} className={loading ? "animate-spin" : undefined} />
-          Muat Ulang
-        </button>
-      </div>
+      <PageHeader
+        title="Rekonsiliasi Bank"
+        subtitle="Cocokkan transaksi bank dengan mutasi kas, lalu pantau selisih setoran dan penarikan."
+        onReload={() => void load()}
+        loading={loading}
+      />
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="countimo-card p-3.5">
@@ -185,11 +168,7 @@ export function BankReconcileView() {
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className="px-2 py-1 rounded-[8px]"
-              style={{
-                backgroundColor: "var(--bg-subtle)",
-                border: "1px solid var(--border-default)",
-                color: "var(--text-primary)",
-              }}
+              style={inputStyle}
             >
               <option value="Semua">Semua</option>
               {STATUS_OPTIONS.map((status) => (
@@ -201,11 +180,7 @@ export function BankReconcileView() {
           </label>
         </div>
 
-        {error && (
-          <div role="alert" className="text-[12.5px]" style={{ color: "var(--status-danger)" }}>
-            {error}
-          </div>
-        )}
+        <ErrorBanner message={error} />
 
         {loading ? (
           <div className="py-6 text-center text-[12.5px]" style={{ color: "var(--text-muted)" }}>

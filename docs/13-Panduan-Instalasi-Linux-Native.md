@@ -1,6 +1,6 @@
 # 13 — Panduan Instalasi Linux Native (Fase 4)
 
-Dokumen ini mencakup paket native Linux untuk **Countimo Server** dan konfigurasi bundel **Countimo Desktop**. Fokus Fase 4 saat ini: Linux native terlebih dahulu (Windows menyusul).
+Dokumen ini mencakup paket native Linux untuk **Countimo Server** dan konfigurasi bundel **Countimo Desktop**. Fokus Fase 4 saat ini: Linux native terlebih dahulu (Windows tersedia di [14-Panduan-Instalasi-Windows-Native.md](./14-Panduan-Instalasi-Windows-Native.md), macOS di [15-Panduan-Instalasi-macOS.md](./15-Panduan-Instalasi-macOS.md), auto-updater di [16-Sistem-Auto-Updater.md](./16-Sistem-Auto-Updater.md)).
 
 ---
 
@@ -106,6 +106,8 @@ Skrip menjalankan typecheck + tes frontend, membangun bundel dengan `CARGO_NET_O
 - `dist/linux/Countimo_<versi>_<arch>.deb`
 - `dist/linux/Countimo_<versi>_<arch>.AppImage`
 
+Sejak auto-updater ditambahkan, skrip juga menandatangani artefak updater (`.sig`) memakai `.secrets/countimo-updater.key` atau `TAURI_SIGNING_PRIVATE_KEY` (lihat [16-Sistem-Auto-Updater.md](./16-Sistem-Auto-Updater.md)).
+
 Prasyarat pada mesin build:
 - Node.js/npm + `npm --prefix apps/desktop install` (menyediakan Tauri CLI lokal `@tauri-apps/cli`)
 - Rust toolchain + cache crate offline yang lengkap
@@ -116,13 +118,14 @@ Catatan offline:
 - Crate `version-compare` 0.2.1 disertakan di `apps/desktop/src-tauri/vendor/version-compare` dan dipasang lewat `[patch.crates-io]` agar `cargo --offline` tidak membutuhkan entri indeks crates.io.
 - Build `.AppImage` pertama kali mengunduh `AppRun`/`linuxdeploy` ke cache Tauri (`~/.cache/tauri`); setelah cache tersedia, build dapat berjalan offline.
 
-**Status jujur saat ini:** bundel desktop Linux x86_64 sudah terbangun dan diverifikasi (`Countimo_0.1.0_amd64.deb` ~7.1 MiB dan `Countimo_0.1.0_amd64.AppImage` ~93.9 MiB). Installer Windows, macOS, dan auto-updater bertanda tangan belum termasuk.
+**Status jujur saat ini:** bundel desktop Linux x86_64 sudah terbangun dan diverifikasi (`Countimo_0.1.0_amd64.deb` ~7.1 MiB dan `Countimo_0.1.0_amd64.AppImage` ~93.9 MiB). Konfigurasi & skrip paket Windows tersedia di [14-Panduan-Instalasi-Windows-Native.md](./14-Panduan-Instalasi-Windows-Native.md), bundel macOS di [15-Panduan-Instalasi-macOS.md](./15-Panduan-Instalasi-macOS.md), dan auto-updater bertanda tangan di [16-Sistem-Auto-Updater.md](./16-Sistem-Auto-Updater.md).
 
 ---
 
 ## 3. Belum Termasuk pada Increment Ini
 
-- Installer Windows (NSIS/MSI) dan Windows Service.
-- Auto-updater desktop bertanda tangan.
+- Build artefak installer Windows (konfigurasi & skrip ada di docs/14; perlu build/signing di Windows).
+- Build artefak DMG macOS (konfigurasi & skrip ada di docs/15; perlu build/signing/notarization di Mac).
+- Hosting manifest updater `latest.json` dan uji alur update lintas-versi (lihat docs/16).
 - Paket RPM/Fedora.
 - UAT lapangan UMKM dan rilis penuh v1.0.

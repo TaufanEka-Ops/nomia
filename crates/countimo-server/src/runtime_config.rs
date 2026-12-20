@@ -15,6 +15,22 @@ pub const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8443";
 pub const DEFAULT_CONFIG_PATH: &str = "/etc/countimo/countimo.env";
 pub const DEFAULT_SCHEDULER_INTERVAL_SECS: u64 = 60;
 
+fn default_config_path() -> PathBuf {
+    #[cfg(windows)]
+    {
+        let base = std::env::var("ProgramData")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
+        return base.join("Countimo").join("countimo.env");
+    }
+    #[cfg(not(windows))]
+    {
+        PathBuf::from(DEFAULT_CONFIG_PATH)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimeConfig {
     pub config_file: Option<PathBuf>,
@@ -130,7 +146,7 @@ impl RuntimeConfig {
             .filter(|value| !value.is_empty());
         let path = explicit
             .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(DEFAULT_CONFIG_PATH));
+            .unwrap_or_else(default_config_path);
         let (config_file, content) = if path.exists() {
             let content = std::fs::read_to_string(&path).map_err(|err| {
                 ServerError::Validation(format!(

@@ -242,6 +242,12 @@ describe("Sub-Milestone 1A Auth, Device Key, & Admin Server Console (S1A-4)", ()
           status: 200,
         });
       }
+      if (url.endsWith("/api/v1/setup/seed-indonesia-company") && init?.method === "POST") {
+        return new Response(
+          JSON.stringify({ company: "PT Demo", accounts: 120, print_formats: 5 }),
+          { status: 200 },
+        );
+      }
       if (url.endsWith("/api/v1/admin/kill-switch") && (!init?.method || init.method === "GET")) {
         return new Response(
           JSON.stringify({ global_disabled: false, disabled_accounts: [], reason: null }),
@@ -300,6 +306,16 @@ describe("Sub-Milestone 1A Auth, Device Key, & Admin Server Console (S1A-4)", ()
     fireEvent.click(screen.getByRole("button", { name: /Putuskan Sesi/i }));
     await waitFor(() =>
       expect(screen.getByText(/diputuskan secara instan/i)).toBeInTheDocument(),
+    );
+
+    fireEvent.change(screen.getByLabelText(/Perusahaan Diizinkan/i), {
+      target: { value: "PT Demo" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /Siapkan Data Contoh/i }),
+    );
+    await waitFor(() =>
+      expect(screen.getByText(/Data contoh perusahaan 'PT Demo' disiapkan/i)).toBeInTheDocument(),
     );
 
     fireEvent.click(screen.getByRole("tab", { name: /Kebijakan AI & Kill-Switch/i }));

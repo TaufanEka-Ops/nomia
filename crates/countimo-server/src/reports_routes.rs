@@ -16,6 +16,26 @@ use crate::ServerError;
 use crate::auth_routes::ApiV1Principal;
 use crate::lifecycle::ensure_policy;
 
+fn dec_add(left: Decimal, right: Decimal, context: &str) -> Result<Decimal, ServerError> {
+    left.checked_add(right)
+        .ok_or_else(|| ServerError::Internal(format!("overflow {context}")))
+}
+
+fn dec_sub(left: Decimal, right: Decimal, context: &str) -> Result<Decimal, ServerError> {
+    left.checked_sub(right)
+        .ok_or_else(|| ServerError::Internal(format!("overflow {context}")))
+}
+
+fn dec_mul(left: Decimal, right: Decimal, context: &str) -> Result<Decimal, ServerError> {
+    left.checked_mul(right)
+        .ok_or_else(|| ServerError::Internal(format!("overflow {context}")))
+}
+
+fn dec_div(left: Decimal, right: Decimal, context: &str) -> Result<Decimal, ServerError> {
+    left.checked_div(right)
+        .ok_or_else(|| ServerError::Internal(format!("overflow {context}")))
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct RunReportRequest {
     pub company: String,
@@ -155,13 +175,13 @@ pub async fn trial_balance(
     for row in rows {
         let debit: Decimal = row.try_get("debit")?;
         let credit: Decimal = row.try_get("credit")?;
-        total_debit += debit;
-        total_credit += credit;
+        total_debit = dec_add(total_debit, debit, "total_debit")?;
+        total_credit = dec_add(total_credit, credit, "total_credit")?;
         items.push(json!({
             "account": row.try_get::<Option<String>, _>("account")?,
             "debit": debit,
             "credit": credit,
-            "balance": debit - credit,
+            "balance": dec_sub(debit, credit, "balance")?,
         }));
     }
     Ok(json!({
@@ -223,22 +243,21 @@ pub async fn profit_and_loss(
     body: &RunReportRequest,
 ) -> Result<Value, ServerError> {
     let totals = root_totals(state, principal, body).await?;
-    let income = totals
-        .iter()
-        .filter(|(root, _, _)| root == "Income")
-        .map(|(_, debit, credit)| *credit - *debit)
-        .sum::<Decimal>();
-    let expense = totals
-        .iter()
-        .filter(|(root, _, _)| root == "Expense")
-        .map(|(_, debit, credit)| *debit - *credit)
-        .sum::<Decimal>();
+    let mut income = Decimal::ZERO;
+    let mut expense = Decimal::ZERO;
+    for (root, debit, credit) in totals {
+        match root.as_str() {
+            "Income" => income = dec_add(income, dec_sub(credit, debit, "income")?, "income")?,
+            "Expense" => expense = dec_add(expense, dec_sub(debit, credit, "expense")?, "expense")?,
+            _ => {}
+        }
+    }
     Ok(json!({
         "report": "profit_and_loss",
         "company": body.company,
         "income": income,
         "expense": expense,
-        "net_profit": income - expense,
+        "net_profit": dec_sub(income, expense, "net_profit")?,
     }))
 }
 
@@ -255,16 +274,31 @@ pub async fn balance_sheet(
     let mut expense = Decimal::ZERO;
     for (root, debit, credit) in totals {
         match root.as_str() {
-            "Asset" => assets += debit - credit,
-            "Liability" => liabilities += credit - debit,
-            "Equity" => equity += credit - debit,
-            "Income" => income += credit - debit,
-            "Expense" => expense += debit - credit,
+            "Asset" => {
+                assets = dec_add(assets, dec_sub(debit, credit, "assets")?, "assets")?;
+            }
+            "Liability" => {
+                liabilities = dec_add(
+                    liabilities,
+                    dec_sub(credit, debit, "liabilities")?,
+                    "liabilities",
+                )?;
+            }
+            "Equity" => {
+                equity = dec_add(equity, dec_sub(credit, debit, "equity")?, "equity")?;
+            }
+            "Income" => {
+                income = dec_add(income, dec_sub(credit, debit, "income")?, "income")?;
+            }
+            "Expense" => {
+                expense = dec_add(expense, dec_sub(debit, credit, "expense")?, "expense")?;
+            }
             _ => {}
         }
     }
-    let net_profit = income - expense;
-    let equity_with_profit = equity + net_profit;
+    let net_profit = dec_sub(income, expense, "net_profit")?;
+    let equity_with_profit = dec_add(equity, net_profit, "equity_with_profit")?;
+    let liabilities_and_equity = dec_add(liabilities, equity_with_profit, "liabilities+equity")?;
     Ok(json!({
         "report": "balance_sheet",
         "company": body.company,
@@ -272,7 +306,7 @@ pub async fn balance_sheet(
         "liabilities": liabilities,
         "equity": equity,
         "provisional_profit_or_loss": net_profit,
-        "balanced": assets == liabilities + equity_with_profit,
+        "balanced": assets == liabilities_and_equity,
     }))
 }
 
@@ -426,12 +460,21 @@ pub async fn manufacturing_cost(
         let operation: Decimal = row.try_get("operation_cost")?;
         let additional: Decimal = row.try_get("additional_cost")?;
         let corrective: Decimal = row.try_get("corrective_cost")?;
-        let cost = material + operation + additional + corrective;
-        total_material += material;
-        total_operation += operation;
-        total_additional += additional;
-        total_corrective += corrective;
-        total_cost += cost;
+        let cost = dec_add(
+            dec_add(dec_add(material, operation, "cost")?, additional, "cost")?,
+            corrective,
+            "cost",
+        )?;
+        total_material = dec_add(total_material, material, "total_material")?;
+        total_operation = dec_add(total_operation, operation, "total_operation")?;
+        total_additional = dec_add(total_additional, additional, "total_additional")?;
+        total_corrective = dec_add(total_corrective, corrective, "total_corrective")?;
+        total_cost = dec_add(total_cost, cost, "total_cost")?;
+        let hpp_per_unit = if qty.is_zero() {
+            Decimal::ZERO
+        } else {
+            dec_div(cost, qty, "hpp_per_unit")?
+        };
         items.push(json!({
             "work_order": row.try_get::<String, _>("name")?,
             "production_item": row.try_get::<Option<String>, _>("production_item")?,
@@ -442,7 +485,7 @@ pub async fn manufacturing_cost(
             "additional_cost": additional,
             "corrective_cost": corrective,
             "total_cost": cost,
-            "hpp_per_unit": if qty.is_zero() { Decimal::ZERO } else { cost / qty },
+            "hpp_per_unit": hpp_per_unit,
         }));
     }
     Ok(json!({
@@ -523,6 +566,15 @@ pub async fn work_order_progress(
     for row in rows {
         let planned: Decimal = row.try_get("qty")?;
         let passed: Decimal = row.try_get("passed_qty")?;
+        let progress_percent = if planned.is_zero() {
+            Decimal::ZERO
+        } else {
+            dec_mul(
+                dec_div(passed, planned, "progress_percent")?,
+                Decimal::from(100),
+                "progress_percent",
+            )?
+        };
         items.push(json!({
             "work_order": row.try_get::<String, _>("name")?,
             "production_item": row.try_get::<Option<String>, _>("production_item")?,
@@ -531,14 +583,10 @@ pub async fn work_order_progress(
             "produced_qty": row.try_get::<Decimal, _>("produced_qty")?,
             "passed_qty": passed,
             "rejected_qty": row.try_get::<Decimal, _>("rejected_qty")?,
-            "pending_qty": planned - passed,
+            "pending_qty": dec_sub(planned, passed, "pending_qty")?,
             "total_time_in_mins": row.try_get::<Decimal, _>("total_time_in_mins")?,
             "operation_cost": row.try_get::<Decimal, _>("operation_cost")?,
-            "progress_percent": if planned.is_zero() {
-                Decimal::ZERO
-            } else {
-                passed / planned * Decimal::from(100)
-            },
+            "progress_percent": progress_percent,
         }));
     }
     Ok(json!({
@@ -588,10 +636,11 @@ pub async fn project_cost_summary(
         let billable_hours: Decimal = row.try_get("billable_hours")?;
         let costing: Decimal = row.try_get("costing_amount")?;
         let billing: Decimal = row.try_get("billing_amount")?;
-        total_hours += hours;
-        total_billable_hours += billable_hours;
-        total_costing += costing;
-        total_billing += billing;
+        total_hours = dec_add(total_hours, hours, "total_hours")?;
+        total_billable_hours =
+            dec_add(total_billable_hours, billable_hours, "total_billable_hours")?;
+        total_costing = dec_add(total_costing, costing, "total_costing")?;
+        total_billing = dec_add(total_billing, billing, "total_billing")?;
         items.push(json!({
             "project": row.try_get::<Option<String>, _>("project")?,
             "task": row.try_get::<Option<String>, _>("task")?,
@@ -599,7 +648,7 @@ pub async fn project_cost_summary(
             "billable_hours": billable_hours,
             "costing_amount": costing,
             "billing_amount": billing,
-            "gross_margin": billing - costing,
+            "gross_margin": dec_sub(billing, costing, "gross_margin")?,
         }));
     }
     Ok(json!({
@@ -610,7 +659,7 @@ pub async fn project_cost_summary(
         "total_billable_hours": total_billable_hours,
         "total_costing_amount": total_costing,
         "total_billing_amount": total_billing,
-        "gross_margin": total_billing - total_costing,
+        "gross_margin": dec_sub(total_billing, total_costing, "gross_margin")?,
     }))
 }
 

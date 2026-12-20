@@ -104,19 +104,38 @@ struct Outcome {
     detail: String,
 }
 
-async fn setup_pool() -> PgPool {
+fn replace_db_name(url: &str, new_db: &str) -> String {
+    let (base, _) = url.rsplit_once('/').expect("url has database path");
+    format!("{base}/{new_db}")
+}
+
+async fn setup_scratch_pool() -> (PgPool, PgPool, String) {
     let db_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
         "postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev".to_owned()
     });
-    let pool = PgPoolOptions::new()
-        .max_connections(16)
+    let admin_pool = PgPoolOptions::new()
+        .max_connections(2)
         .connect(&db_url)
         .await
-        .expect("connect ke PostgreSQL 16 (pastikan countimo-pg16 menyala)");
+        .expect("connect ke database admin PostgreSQL 16");
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let scratch_db = format!("countimo_smoke_{suffix}");
+    sqlx::query(&format!("CREATE DATABASE \"{scratch_db}\""))
+        .execute(&admin_pool)
+        .await
+        .expect("create scratch database");
+    let pool = PgPoolOptions::new()
+        .max_connections(16)
+        .connect(&replace_db_name(&db_url, &scratch_db))
+        .await
+        .expect("connect ke scratch database PostgreSQL 16");
     countimo_server::run_migrations(&pool)
         .await
         .expect("sqlx migrate");
-    pool
+    (pool, admin_pool, scratch_db)
 }
 
 fn tier0_principal(company: &str) -> AuthPrincipal {
@@ -573,7 +592,7 @@ async fn run_one(
 
 #[tokio::test]
 async fn m2_phase2_submittables_smoke_create_submit_cancel() {
-    let pool = setup_pool().await;
+    let (pool, admin_pool, scratch_db) = setup_scratch_pool().await;
     let specs_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs");
     let registry = Arc::new(MetadataRegistry::load_from_dir(&specs_dir).expect("load specs"));
     let state = AppState::new(pool.clone(), Arc::clone(&registry));
@@ -827,6 +846,18 @@ async fn m2_phase2_submittables_smoke_create_submit_cancel() {
             outcome.detail
         );
     }
+
+    // Scratch database holds every seeded document; drop it so the shared DB stays clean.
+    drop(engine);
+    drop(app);
+    drop(state);
+    pool.close().await;
+    sqlx::query(&format!(
+        "DROP DATABASE IF EXISTS \"{scratch_db}\" WITH (FORCE)"
+    ))
+    .execute(&admin_pool)
+    .await
+    .expect("drop scratch database");
 }
 
 #[cfg(test)]

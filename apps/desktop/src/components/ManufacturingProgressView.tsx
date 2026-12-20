@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Factory, RefreshCw } from "lucide-react";
+import { Factory } from "lucide-react";
 import { apiClient } from "../engine/apiClient";
 import {
   addDecimal,
@@ -10,6 +10,7 @@ import {
   percentDecimal,
   toNumber,
 } from "./domainViewUtils";
+import { ErrorBanner, PageHeader, inputStyle } from "./phase3/Phase3Shared";
 
 export function ManufacturingProgressView() {
   const [companies, setCompanies] = useState<string[]>([]);
@@ -91,30 +92,13 @@ export function ManufacturingProgressView() {
 
   return (
     <div className="space-y-4 overflow-y-auto h-full pr-1" data-countimo-view="manufacturing">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="m-0 font-semibold" style={{ fontSize: "var(--fs-h1)" }}>
-            Progres Produksi
-          </h1>
-          <p className="m-0 mt-0.5" style={{ fontSize: "var(--fs-hint)", color: "var(--text-secondary)" }}>
-            Qty selesai, sisa, dan biaya operasi per Perintah Kerja.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void run()}
-          disabled={loading || !company}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] cursor-pointer disabled:opacity-60"
-          style={{
-            backgroundColor: "var(--bg-surface)",
-            border: "1px solid var(--border-default)",
-            color: "var(--text-primary)",
-          }}
-        >
-          <RefreshCw size={13} className={loading ? "animate-spin" : undefined} />
-          Muat Ulang
-        </button>
-      </div>
+      <PageHeader
+        title="Progres Produksi"
+        subtitle="Qty selesai, sisa, dan biaya operasi per Perintah Kerja."
+        onReload={() => void run()}
+        loading={loading}
+        reloadDisabled={!company}
+      />
 
       <section className="countimo-card p-4 space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -126,11 +110,7 @@ export function ManufacturingProgressView() {
               onChange={(e) => setCompany(e.target.value)}
               placeholder="Nama perusahaan"
               className="px-2.5 py-1.5 rounded-[10px]"
-              style={{
-                backgroundColor: "var(--bg-subtle)",
-                border: "1px solid var(--border-default)",
-                color: "var(--text-primary)",
-              }}
+              style={inputStyle}
             />
             <datalist id="manufacturing-company-options">
               {companies.map((name) => (
@@ -145,11 +125,7 @@ export function ManufacturingProgressView() {
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
               className="px-2.5 py-1.5 rounded-[10px]"
-              style={{
-                backgroundColor: "var(--bg-subtle)",
-                border: "1px solid var(--border-default)",
-                color: "var(--text-primary)",
-              }}
+              style={inputStyle}
             />
           </label>
           <label className="flex flex-col gap-1 text-[12px]">
@@ -159,25 +135,13 @@ export function ManufacturingProgressView() {
               value={toDate}
               onChange={(e) => setToDate(e.target.value)}
               className="px-2.5 py-1.5 rounded-[10px]"
-              style={{
-                backgroundColor: "var(--bg-subtle)",
-                border: "1px solid var(--border-default)",
-                color: "var(--text-primary)",
-              }}
+              style={inputStyle}
             />
           </label>
         </div>
       </section>
 
-      {error && (
-        <div
-          role="alert"
-          className="countimo-card p-3 text-[12.5px]"
-          style={{ color: "var(--status-danger)", borderColor: "var(--status-danger)" }}
-        >
-          {error}
-        </div>
-      )}
+      <ErrorBanner message={error} />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[

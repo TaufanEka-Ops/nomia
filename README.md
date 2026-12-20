@@ -36,6 +36,62 @@ Untuk peta lengkap arsitektur, roadmap Fase 0–4, dan sistem desain visual, lih
 
 ---
 
+## UAT & Kesiapan Rilis (Fase 4)
+
+- Panduan uji lapangan UMKM: [docs/17-Panduan-UAT-Lapangan-UMKM.md](./docs/17-Panduan-UAT-Lapangan-UMKM.md)
+- Checklist rilis v1.0: [docs/18-Checklist-Rilis-v1.0.md](./docs/18-Checklist-Rilis-v1.0.md)
+- Cek gerbang otomatis kesiapan rilis:
+  ```bash
+  DATABASE_URL=postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev scripts/release-readiness.sh
+  ```
+
+---
+
+## Auto-Updater Desktop (Fase 4)
+
+Panduan lengkap ada di [docs/16-Sistem-Auto-Updater.md](./docs/16-Sistem-Auto-Updater.md).
+
+- Panel **Pengaturan → Pengalaman → Pembaruan Aplikasi** memeriksa, mengunduh, dan memasang pembaruan bertanda tangan (`tauri-plugin-updater`).
+- Skrip build Linux/Windows/macOS otomatis menandatangani artefak updater memakai `.secrets/countimo-updater.key` (atau `TAURI_SIGNING_PRIVATE_KEY`).
+- Buat manifest rilis:
+  ```bash
+  node scripts/generate-update-manifest.mjs --base-url https://updates.countimo.id --notes "Catatan rilis"
+  ```
+
+
+---
+
+## macOS (Fase 4)
+
+Panduan lengkap ada di [docs/15-Panduan-Instalasi-macOS.md](./docs/15-Panduan-Instalasi-macOS.md).
+
+```bash
+# Bangun DMG universal (Apple Silicon + Intel) di macOS
+scripts/build-desktop-macos.sh
+```
+
+
+---
+
+## Windows Native (Fase 4)
+
+Panduan lengkap ada di [docs/14-Panduan-Instalasi-Windows-Native.md](./docs/14-Panduan-Instalasi-Windows-Native.md).
+
+```powershell
+# Bangun installer server Windows (butuh Rust MSVC + NSIS)
+scripts\package-server-windows.ps1
+
+# Bangun bundle desktop Windows (MSI + NSIS)
+scripts\build-desktop-windows.ps1
+
+# Code-signing opsional
+$env:COUNTIMO_WINDOWS_CERT_THUMBPRINT = "<SHA1 thumbprint sertifikat>"
+scripts\build-desktop-windows.ps1
+```
+
+
+---
+
 ## Linux Native (Fase 4)
 
 Panduan lengkap ada di [docs/13-Panduan-Instalasi-Linux-Native.md](./docs/13-Panduan-Instalasi-Linux-Native.md).

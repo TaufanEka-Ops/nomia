@@ -14,7 +14,7 @@ use countimo_print::{
     LineItem, PrintDocument, PrintEngine, PrintError, PrintLayoutSpec, SheetData,
 };
 use countimo_rbac::AuthorizedTx;
-use countimo_types::{AuthPrincipal, Money, PermissionAction, Quantity};
+use countimo_types::{AuthPrincipal, Money, PaperSize, PermissionAction, Quantity};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -192,6 +192,39 @@ fn layout_for(slug: &str, paper: Option<&str>) -> PrintLayoutSpec {
         },
         _ => presets::sales_invoice(),
     }
+}
+
+/// Loads an optional custom layout override stored as JSON in
+/// `doc_print_format.format_data`, normalized against the document slug.
+async fn load_custom_layout(
+    conn: &mut PgConnection,
+    slug: &str,
+) -> Result<Option<PrintLayoutSpec>, ServerError> {
+    let row = sqlx::query(
+        "SELECT name, format_data FROM doc_print_format \
+         WHERE disabled = FALSE \
+           AND doc_type IS NOT NULL AND btrim(doc_type) <> '' \
+           AND lower(replace(doc_type, ' ', '_')) = $1 \
+           AND format_data IS NOT NULL AND btrim(format_data) <> '' \
+         ORDER BY custom_format DESC, name LIMIT 1",
+    )
+    .bind(slug)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let name: String = row.try_get("name")?;
+    let data: String = row.try_get("format_data")?;
+    let layout: PrintLayoutSpec = serde_json::from_str(&data).map_err(|err| {
+        ServerError::Validation(format!(
+            "format_data pada Print Format '{name}' bukan JSON layout yang valid: {err}"
+        ))
+    })?;
+    layout.validate().map_err(|err| {
+        ServerError::Validation(format!("Print Format '{name}' tidak valid: {err}"))
+    })?;
+    Ok(Some(layout))
 }
 
 fn title_for(slug: &str) -> &'static str {
@@ -644,9 +677,19 @@ pub async fn render_document_with_paper(
     ensure_policy(state, principal, policy_slug, PermissionAction::Print).await?;
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let source = load_print_source(tx.tx_mut(), slug, name).await?;
+    let custom_layout = load_custom_layout(tx.tx_mut(), slug).await?;
     tx.commit().await?;
 
-    let mut layout = layout_for(slug, paper);
+    let mut layout = custom_layout.unwrap_or_else(|| layout_for(slug, paper));
+    if slug == "pos_invoice"
+        && let Some(requested) = paper.map(str::trim)
+    {
+        layout.paper_size = match requested {
+            "58" | "58mm" | "Receipt 58 mm" => PaperSize::Thermal58,
+            "80" | "80mm" | "Receipt 80 mm" => PaperSize::Thermal80,
+            _ => layout.paper_size,
+        };
+    }
     if let Some(encoded) = load_logo(state, principal, &source.company)
         .await?
         .as_ref()
