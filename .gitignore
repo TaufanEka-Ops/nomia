@@ -16,3 +16,6 @@ apps/desktop/src-tauri/target/
 *.tmp
 .DS_Store
 .directory
+
+# Generated knowledge graph artifacts
+/graphify-out/

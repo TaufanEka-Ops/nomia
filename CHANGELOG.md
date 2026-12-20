@@ -14,6 +14,7 @@ Seluruh perubahan dicatat secara kronologis sesuai gerbang validasi (*Phase Gate
 - **Konfigurasi bundel desktop Linux**: target `deb` + `appimage` di [`apps/desktop/src-tauri/tauri.conf.json`](./apps/desktop/src-tauri/tauri.conf.json) dan skrip [`scripts/build-desktop-linux.sh`](./scripts/build-desktop-linux.sh).
 
 ### Diperbaiki
+- **Validasi item ber-serial/batch**: [`lifecycle.rs`](./crates/countimo-server/src/lifecycle.rs) kini menolak posting item yang ber-flag `has_serial_no`/`has_batch_no` tanpa `serial_no`/`batch_no` (atau `serial_and_batch_bundle`), serta menolak rekonsiliasi stok untuk item ber-trace; tes regresi `tracked_items_require_serial_and_batch_traces` di [`m2_stock_subflows_pg16.rs`](./crates/countimo-server/tests/m2_stock_subflows_pg16.rs).
 - **Bootstrap Tier 0 memakai jalur migrasi aman**: `countimo-server bootstrap` kini melewati helper migrasi yang sama dengan `serve`/`migrate` sehingga backup pra-migrasi dibuat lebih dulu dan kegagalan backup membatalkan migrasi; ditambah tes integrasi CLI `cli_bootstrap_creates_premigration_backup` di [`crates/countimo-server/tests/m4a_runtime_migration_pg16.rs`](./crates/countimo-server/tests/m4a_runtime_migration_pg16.rs).
 - **Paket `.deb` menyiapkan PostgreSQL lokal**: `postinst` kini idempoten membuat role `countimo` + database `countimo_dev` dan mengisi `DATABASE_URL` dengan password acak saat `countimo.env` baru dibuat (bila PostgreSQL lokal tersedia), dengan fallback panduan manual `createuser`/`createdb`; README di dalam paket dan [`docs/13-Panduan-Instalasi-Linux-Native.md`](./docs/13-Panduan-Instalasi-Linux-Native.md) diperbarui.
 - **Bundel desktop Linux dapat dibangun offline & terverifikasi**: sumber MIT `version-compare` 0.2.1 di-vendor di [`apps/desktop/src-tauri/vendor/version-compare`](./apps/desktop/src-tauri/vendor/version-compare) dengan `[patch.crates-io]` di [`apps/desktop/src-tauri/Cargo.toml`](./apps/desktop/src-tauri/Cargo.toml); `@tauri-apps/cli` 2.13.1 ditambahkan sebagai devDependency; [`scripts/build-desktop-linux.sh`](./scripts/build-desktop-linux.sh) memakai CLI lokal, menjalankan `CARGO_NET_OFFLINE=true`, serta menyalin artefak + `.sha256` ke `dist/linux/`.
@@ -27,6 +28,32 @@ Seluruh perubahan dicatat secara kronologis sesuai gerbang validasi (*Phase Gate
 - `scripts/build-desktop-linux.sh`: menghasilkan `dist/linux/Countimo_0.1.0_amd64.deb` (~7.1 MiB) dan `dist/linux/Countimo_0.1.0_amd64.AppImage` (~93.9 MiB) beserta `.sha256`; `dpkg-deb -I` dan ekstrak isi paket diverifikasi.
 - `cargo check --offline --locked --manifest-path apps/desktop/src-tauri/Cargo.toml`: lulus (dengan `version-compare` vendored).
 - **Belum diverifikasi**: installer Windows, macOS, auto-updater bertanda tangan, dan UAT lapangan UMKM (di luar increment Linux native ini).
+
+---
+
+## `[v0.3.2-phase-3]` — 2026-12-20 (Fase 3: Ekspansi Operasional Lengkap)
+
+### Ditambahkan
+- **Penutupan lifecycle posting (3-0)**: [`ledger_lifecycle_routes.rs`](./crates/countimo-server/src/ledger_lifecycle_routes.rs) dan [`manufacturing_lifecycle_routes.rs`](./crates/countimo-server/src/manufacturing_lifecycle_routes.rs) menyambungkan `journal_entry`, `payment_entry`, `sales_invoice`, `purchase_invoice`, `period_closing_voucher`, `work_order`, dan `job_card` ke `POST /api/v1/docs/{slug}/{name}/submit` dan `/cancel`; tes [`m3_0_posting_lifecycle_pg16.rs`](./crates/countimo-server/tests/m3_0_posting_lifecycle_pg16.rs).
+- **Workflow & otomasi terjadwal (3-D)**: [`workflow_transition_routes.rs`](./crates/countimo-server/src/workflow_transition_routes.rs) (transisi state, role, `SafeExpr`) dan [`automation_runner.rs`](./crates/countimo-server/src/automation_runner.rs) (drain job `FOR UPDATE SKIP LOCKED`, log eksekusi, loop scheduler); tes [`m3d_workflow_automation_pg16.rs`](./crates/countimo-server/tests/m3d_workflow_automation_pg16.rs).
+- **Aset tetap & penyusutan (3-A)**: [`assets_lifecycle_routes.rs`](./crates/countimo-server/src/assets_lifecycle_routes.rs) dengan jadwal penyusutan Straight Line/Double Declining Balance, lifecycle `asset`/`asset_movement`/`asset_value_adjustment`/`asset_capitalization`/`asset_repair`, dan posting GL; tes [`m3a_assets_depreciation_pg16.rs`](./crates/countimo-server/tests/m3a_assets_depreciation_pg16.rs).
+- **Subkontrak/maklon (3-B)**: [`subcontracting_lifecycle_routes.rs`](./crates/countimo-server/src/subcontracting_lifecycle_routes.rs) untuk order maklon, transfer bahan, dan penerimaan barang jadi tervaluasi; tes [`m3b_subcontracting_pg16.rs`](./crates/countimo-server/tests/m3b_subcontracting_pg16.rs).
+- **CRM, proyek, pemeliharaan, kualitas**: [`operational_lifecycle_routes.rs`](./crates/countimo-server/src/operational_lifecycle_routes.rs), [`quality_management_routes.rs`](./crates/countimo-server/src/quality_management_routes.rs), serta perluasan `MapperSpec`; tes [`m3c_operational_modules_pg16.rs`](./crates/countimo-server/tests/m3c_operational_modules_pg16.rs) dan [`m3f_quality_management_pg16.rs`](./crates/countimo-server/tests/m3f_quality_management_pg16.rs).
+- **Submittable lanjutan (3-E)**: [`extended_accounting_lifecycle_routes.rs`](./crates/countimo-server/src/extended_accounting_lifecycle_routes.rs) menutup Submittable Fase 2 yang tersisa (smoke `61/61 ok`); tes [`m3e_extended_submittables_pg16.rs`](./crates/countimo-server/tests/m3e_extended_submittables_pg16.rs).
+- **Messaging, kontak, regional, bulk, EDI**: [`messaging_routes.rs`](./crates/countimo-server/src/messaging_routes.rs) (antrean SMTP, notifikasi, webhook) dan [`operational_extra_routes.rs`](./crates/countimo-server/src/operational_extra_routes.rs); tes [`m3g_messaging_pg16.rs`](./crates/countimo-server/tests/m3g_messaging_pg16.rs) dan [`m3h_contacts_regional_bulk_edi_pg16.rs`](./crates/countimo-server/tests/m3h_contacts_regional_bulk_edi_pg16.rs).
+- **Dashboard, onboarding, Knowledge Base**: [`analytics_onboarding_routes.rs`](./crates/countimo-server/src/analytics_onboarding_routes.rs) dan [`knowledge_base_routes.rs`](./crates/countimo-server/src/knowledge_base_routes.rs); tes [`m3i_analytics_onboarding_pg16.rs`](./crates/countimo-server/tests/m3i_analytics_onboarding_pg16.rs) dan [`m3j_knowledge_base_pg16.rs`](./crates/countimo-server/tests/m3j_knowledge_base_pg16.rs).
+- **Handler job terjadwal nyata (3-K)**: [`automation_runner.rs`](./crates/countimo-server/src/automation_runner.rs); tes [`m3k_scheduled_jobs_pg16.rs`](./crates/countimo-server/tests/m3k_scheduled_jobs_pg16.rs).
+- **Cetak operasional & laporan terkelompok (3-L/3-M)**: preset cetak Fase 3 di [`presets.rs`](./crates/countimo-print/src/presets.rs), rute cetak, dan [`report_engine.rs`](./crates/countimo-server/src/report_engine.rs); tes [`m3l_phase3_print_pg16.rs`](./crates/countimo-server/tests/m3l_phase3_print_pg16.rs) dan [`m3m_reports_engine_pg16.rs`](./crates/countimo-server/tests/m3m_reports_engine_pg16.rs).
+- **Desktop Fase 3 (3-N)**: view [`apps/desktop/src/components/phase3/`](./apps/desktop/src/components/phase3/) tersambung ke API nyata lewat [`apiClient.ts`](./apps/desktop/src/engine/apiClient.ts), dengan 54 tes Vitest [`phase3Views.test.tsx`](./apps/desktop/src/__tests__/phase3Views.test.tsx).
+
+### Diperbaiki
+- **Backup PG16**: [`backup.rs`](./crates/countimo-server/src/backup.rs) menoleransi `transaction_timeout` dari `pg_dump` 17 saat restore ke PostgreSQL 16.
+- **Subkontrak**: fallback akun beban perusahaan untuk biaya jasa subkontrak.
+
+### Verifikasi Gate 3
+- Audit paritas [`docs/09-Matriks-Paritas-dan-Ketertelusuran.md`](./docs/09-Matriks-Paritas-dan-Ketertelusuran.md) ditutup dengan **0 Backlog** pada laporan (205), format cetak (72), dan job terjadwal (88).
+- Ringkasan audit: Submittable Fase 2 `61/61 ok`; laporan `87` terimplementasi + `87` adaptasi + `31` drop; format cetak `12` terimplementasi + `45` adaptasi + `15` drop; job terjadwal `36` terimplementasi + `26` adaptasi + `26` drop.
+- Desktop Fase 3: 54 tes Vitest lulus.
 
 ---
 
