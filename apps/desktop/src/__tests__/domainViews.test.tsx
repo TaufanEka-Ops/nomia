@@ -211,6 +211,10 @@ describe("Domain desktop views (P4)", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /^Masuk$/i }));
 
+    await waitFor(() =>
+      expect(document.querySelector('[data-countimo-route="penjualan"]')).toBeInTheDocument(),
+    );
+    fireEvent.click(document.querySelector('[data-countimo-route="penjualan"]') as HTMLElement);
     await waitFor(() => expect(screen.getByRole("button", { name: "Kasir (POS)" })).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "Kasir (POS)" }));
     expect(await screen.findByRole("heading", { name: "Kasir (POS)" })).toBeInTheDocument();

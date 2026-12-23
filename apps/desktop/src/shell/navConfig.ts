@@ -27,9 +27,13 @@ export interface NavSubTab {
   dropdown?: { label: string; slug: string }[];
 }
 
+export type NavGroupId = "UTAMA" | "OPERASIONAL" | "KEUANGAN & PAJAK" | "SISTEM";
+
 export interface NavAreaConfig {
   id: AreaNavId;
   label: string;
+  group: NavGroupId;
+  badge?: string;
   icon:
     | "home"
     | "cart"
@@ -45,10 +49,18 @@ export interface NavAreaConfig {
   tabs: NavSubTab[];
 }
 
+export const NAV_GROUPS: NavGroupId[] = [
+  "UTAMA",
+  "OPERASIONAL",
+  "KEUANGAN & PAJAK",
+  "SISTEM",
+];
+
 export const NAV_AREAS: NavAreaConfig[] = [
   {
     id: "beranda",
     label: "Beranda",
+    group: "UTAMA",
     icon: "home",
     tabs: [
       { id: "dasbor", label: "Dasbor", targetType: "overview" },
@@ -58,6 +70,7 @@ export const NAV_AREAS: NavAreaConfig[] = [
   {
     id: "penjualan",
     label: "Penjualan",
+    group: "OPERASIONAL",
     icon: "cart",
     tabs: [
       { id: "pesanan", label: "Pesanan", targetType: "doctype", slug: "sales_order" },
@@ -82,6 +95,7 @@ export const NAV_AREAS: NavAreaConfig[] = [
   {
     id: "pembelian",
     label: "Pembelian",
+    group: "OPERASIONAL",
     icon: "bag",
     tabs: [
       { id: "po", label: "Pesanan Beli", targetType: "doctype", slug: "purchase_order" },
@@ -100,6 +114,7 @@ export const NAV_AREAS: NavAreaConfig[] = [
   {
     id: "persediaan",
     label: "Persediaan",
+    group: "OPERASIONAL",
     icon: "boxes",
     tabs: [
       { id: "barang", label: "Barang", targetType: "doctype", slug: "item" },
@@ -124,6 +139,7 @@ export const NAV_AREAS: NavAreaConfig[] = [
   {
     id: "manufaktur",
     label: "Manufaktur",
+    group: "OPERASIONAL",
     icon: "factory",
     tabs: [
       { id: "bom", label: "BOM", targetType: "doctype", slug: "bom" },
@@ -149,6 +165,7 @@ export const NAV_AREAS: NavAreaConfig[] = [
   {
     id: "kas_bank",
     label: "Kas & Bank",
+    group: "KEUANGAN & PAJAK",
     icon: "wallet",
     tabs: [
       { id: "pembayaran", label: "Bukti Pembayaran", targetType: "doctype", slug: "payment_entry" },
@@ -158,6 +175,7 @@ export const NAV_AREAS: NavAreaConfig[] = [
   {
     id: "buku_besar",
     label: "Buku Besar",
+    group: "KEUANGAN & PAJAK",
     icon: "book",
     tabs: [
       { id: "jurnal", label: "Jurnal Umum", targetType: "doctype", slug: "journal_entry" },
@@ -180,6 +198,7 @@ export const NAV_AREAS: NavAreaConfig[] = [
   {
     id: "aset_tetap",
     label: "Aset Tetap",
+    group: "KEUANGAN & PAJAK",
     icon: "building",
     tabs: [
       { id: "aset_info", label: "Ringkasan Aset", targetType: "overview" },
@@ -189,6 +208,8 @@ export const NAV_AREAS: NavAreaConfig[] = [
   {
     id: "laporan_pajak",
     label: "Pajak & CoreTax",
+    group: "KEUANGAN & PAJAK",
+    badge: "ID",
     icon: "chart",
     tabs: [
       { id: "ekspor_coretax", label: "CoreTax XML", targetType: "doctype", slug: "coretax_xml_exporter" },
@@ -205,6 +226,7 @@ export const NAV_AREAS: NavAreaConfig[] = [
   {
     id: "modul_lain",
     label: "Modul Lain",
+    group: "SISTEM",
     icon: "grid",
     tabs: [
       { id: "modul_fase3", label: "Ekspansi Fase 3", targetType: "overview" },
@@ -219,6 +241,7 @@ export const NAV_AREAS: NavAreaConfig[] = [
   {
     id: "setelan",
     label: "Setelan",
+    group: "SISTEM",
     icon: "settings",
     tabs: [
       { id: "experience", label: "Experience", targetType: "experience" },

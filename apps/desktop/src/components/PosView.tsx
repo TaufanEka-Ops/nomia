@@ -487,7 +487,7 @@ export function PosView() {
       <section className="countimo-card p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-semibold text-[13px]">
-            <ShoppingCart size={14} style={{ color: "var(--accent-emerald)" }} />
+            <ShoppingCart size={14} className="text-brand-500 dark:text-brand-400" />
             <span>Keranjang</span>
           </div>
           <button
@@ -579,7 +579,7 @@ export function PosView() {
       <section className="countimo-card p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-semibold text-[13px]">
-            <Receipt size={14} style={{ color: "var(--accent-emerald)" }} />
+            <Receipt size={14} className="text-brand-500 dark:text-brand-400" />
             <span>Pajak</span>
           </div>
           <button
@@ -787,8 +787,7 @@ export function PosView() {
               type="button"
               onClick={() => void submit()}
               disabled={saving || pendingInvoice !== null || underpaid}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer disabled:opacity-60"
-              style={{ backgroundColor: "var(--accent-emerald)", color: "#FFFFFF", border: "none" }}
+              className="countimo-btn-primary inline-flex items-center gap-1.5 px-4 h-9 cursor-pointer disabled:opacity-60"
             >
               <Receipt size={13} />
               {saving ? "Memproses..." : "Buat & Bayar"}

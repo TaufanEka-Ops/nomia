@@ -122,6 +122,8 @@ pub fn build_app_with_state(state: AppState) -> Router {
         HeaderValue::from_static("http://localhost:1420"),
         HeaderValue::from_static("http://127.0.0.1:1420"),
         HeaderValue::from_static("tauri://localhost"),
+        HeaderValue::from_static("http://tauri.localhost"),
+        HeaderValue::from_static("https://tauri.localhost"),
     ]);
 
     let cors = CorsLayer::new()
@@ -255,5 +257,60 @@ mod tests {
             let resp = app.clone().oneshot(req).await.unwrap();
             assert_eq!(resp.status(), StatusCode::FORBIDDEN);
         }
+    }
+
+    #[tokio::test]
+    async fn cors_allows_windows_and_unix_tauri_origins_and_blocks_foreign_websites() {
+        let app = lazy_app();
+
+        for origin in [
+            "tauri://localhost",
+            "http://tauri.localhost",
+            "https://tauri.localhost",
+            "http://localhost:1420",
+        ] {
+            let resp = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(Method::OPTIONS)
+                        .uri("/api/v1/auth/login")
+                        .header("Origin", origin)
+                        .header("Access-Control-Request-Method", "POST")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let allow_origin = resp
+                .headers()
+                .get("access-control-allow-origin")
+                .and_then(|v| v.to_str().ok());
+            assert_eq!(
+                allow_origin,
+                Some(origin),
+                "origin resmi Tauri {origin} wajib diizinkan CORS"
+            );
+        }
+
+        let blocked = app
+            .oneshot(
+                Request::builder()
+                    .method(Method::OPTIONS)
+                    .uri("/api/v1/auth/login")
+                    .header("Origin", "https://evil.example.com")
+                    .header("Access-Control-Request-Method", "POST")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(
+            blocked
+                .headers()
+                .get("access-control-allow-origin")
+                .is_none(),
+            "origin situs asing tidak boleh diizinkan CORS"
+        );
     }
 }

@@ -1,12 +1,99 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { ArrowLeft, Maximize2, Save, Send, X } from "lucide-react";
+import { ArrowLeft, Ban, Maximize2, RotateCcw, Save, Send, X } from "lucide-react";
 import { useOptionalAuth } from "../auth";
+import {
+  addDecimal,
+  multiplyDecimal,
+  parseDecimal,
+  percentageDecimal,
+  subtractDecimal,
+} from "../components/domainViewUtils";
 import { apiClient } from "./apiClient";
 import { evaluateSafeExpr, type EvalContext } from "./safeExpr";
 import { EditableChildGrid } from "./EditableChildGrid";
 import { TermHint } from "./TermHint";
 import type { UiDoctypeSchema, UiFieldSchema } from "./types";
+
+function recomputeDocumentTotals(
+  knownFieldNames: Set<string>,
+  doc: Record<string, unknown>,
+): Record<string, unknown> {
+  if (Number(doc.docstatus ?? 0) !== 0) return doc;
+  if (!knownFieldNames.has("items") || !Array.isArray(doc.items)) return doc;
+
+  const itemRows = doc.items as Record<string, unknown>[];
+  const itemAmounts: string[] = [];
+  for (const row of itemRows) {
+    const rawAmt = String(row.amount ?? "").trim();
+    if (parseDecimal(rawAmt)) {
+      itemAmounts.push(rawAmt);
+    } else {
+      const q = String(row.qty ?? "").trim();
+      const r = String(row.rate ?? "").trim();
+      if (parseDecimal(q) && parseDecimal(r)) {
+        itemAmounts.push(multiplyDecimal(q, r, 2));
+      }
+    }
+  }
+
+  const itemsTotal = addDecimal(itemAmounts, 2);
+  const discAmtStr = String(doc.discount_amount ?? "").trim();
+  const discPctStr = String(doc.additional_discount_percentage ?? "").trim();
+  let discount = "0.00";
+  if (parseDecimal(discAmtStr) && discAmtStr !== "0" && discAmtStr !== "0.00") {
+    discount = discAmtStr;
+  } else if (parseDecimal(discPctStr) && discPctStr !== "0") {
+    discount = percentageDecimal(itemsTotal, discPctStr, 2);
+  }
+  const netTotal = subtractDecimal(itemsTotal, discount, 2);
+
+  let taxTotal = "0.00";
+  let nextTaxes: Record<string, unknown>[] | undefined;
+  if (knownFieldNames.has("taxes") && Array.isArray(doc.taxes)) {
+    let runningTotal = netTotal;
+    nextTaxes = (doc.taxes as Record<string, unknown>[]).map((taxRow) => {
+      const chargeType = String(taxRow.charge_type ?? "On Net Total").trim() || "On Net Total";
+      const rateStr = String(taxRow.rate ?? "").trim();
+      const rawTaxAmt = String(taxRow.tax_amount ?? "").trim();
+      let rowTax = "0.00";
+      if (chargeType === "Actual" && parseDecimal(rawTaxAmt)) {
+        rowTax = addDecimal([rawTaxAmt], 2);
+      } else if (parseDecimal(rateStr)) {
+        const base = chargeType === "On Previous Row Total" ? runningTotal : netTotal;
+        rowTax = percentageDecimal(base, rateStr, 2);
+      } else if (parseDecimal(rawTaxAmt)) {
+        rowTax = addDecimal([rawTaxAmt], 2);
+      }
+      const deduct = String(taxRow.add_deduct_tax ?? "Add").trim() === "Deduct";
+      taxTotal = deduct
+        ? subtractDecimal(taxTotal, rowTax, 2)
+        : addDecimal([taxTotal, rowTax], 2);
+      runningTotal = deduct
+        ? subtractDecimal(runningTotal, rowTax, 2)
+        : addDecimal([runningTotal, rowTax], 2);
+      return {
+        ...taxRow,
+        net_amount: netTotal,
+        tax_amount: rowTax,
+        total: runningTotal,
+      };
+    });
+  }
+
+  const grandTotal = addDecimal([netTotal, taxTotal], 2);
+  const next: Record<string, unknown> = { ...doc };
+  if (nextTaxes) next.taxes = nextTaxes;
+  if (knownFieldNames.has("total")) next.total = itemsTotal;
+  if (knownFieldNames.has("base_total")) next.base_total = itemsTotal;
+  if (knownFieldNames.has("net_total")) next.net_total = netTotal;
+  if (knownFieldNames.has("base_net_total")) next.base_net_total = netTotal;
+  if (knownFieldNames.has("total_taxes_and_charges")) next.total_taxes_and_charges = taxTotal;
+  if (knownFieldNames.has("base_total_taxes_and_charges")) next.base_total_taxes_and_charges = taxTotal;
+  if (knownFieldNames.has("grand_total")) next.grand_total = grandTotal;
+  if (knownFieldNames.has("base_grand_total")) next.base_grand_total = grandTotal;
+  return next;
+}
 
 interface MetadataFormViewProps {
   schema: UiDoctypeSchema;
@@ -20,6 +107,8 @@ interface MetadataFormViewProps {
   onClose: () => void;
   onExpandFullscreen?: () => void;
   onSave: (doc: Record<string, unknown>, submit: boolean) => Promise<void>;
+  onCancelDoc?: () => Promise<void>;
+  onAmendDoc?: () => Promise<void>;
   onAskAi: (topic: string) => void;
   onResolveFetch?: (
     doctype: string,
@@ -39,6 +128,8 @@ export function MetadataFormView({
   onClose,
   onExpandFullscreen,
   onSave,
+  onCancelDoc,
+  onAmendDoc,
   onAskAi,
   onResolveFetch,
 }: MetadataFormViewProps) {
@@ -48,6 +139,37 @@ export function MetadataFormView({
     schema.tabs[0]?.id ?? "tab_utama",
   );
   const resolveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const schemaFieldMap = useMemo(() => {
+    const map = new Map<string, UiFieldSchema>();
+    for (const tab of schema.tabs) {
+      for (const sec of tab.sections) {
+        for (const col of sec.columns) {
+          for (const f of col.fields) {
+            map.set(f.fieldname, f);
+          }
+        }
+      }
+    }
+    return map;
+  }, [schema]);
+
+  const knownFieldNames = useMemo(() => {
+    const names = new Set<string>(schemaFieldMap.keys());
+    for (const col of schema.list_columns) {
+      names.add(col.fieldname);
+    }
+    return names;
+  }, [schemaFieldMap, schema.list_columns]);
+
+  const hasAllowOnSubmitField = useMemo(() => {
+    for (const f of schemaFieldMap.values()) {
+      if (f.allow_on_submit && !f.read_only && !f.hidden && !f.is_virtual) {
+        return true;
+      }
+    }
+    return false;
+  }, [schemaFieldMap]);
 
   const fetchSourceFields = useMemo(() => {
     const sources = new Set<string>();
@@ -114,7 +236,16 @@ export function MetadataFormView({
 
   const updateField = (fieldname: string, val: unknown) => {
     setFormDoc((prev) => {
-      const next = { ...prev, [fieldname]: val };
+      let next: Record<string, unknown> = { ...prev, [fieldname]: val };
+      if (
+        docstatus === 0 &&
+        (fieldname === "items" ||
+          fieldname === "taxes" ||
+          fieldname === "discount_amount" ||
+          fieldname === "additional_discount_percentage")
+      ) {
+        next = recomputeDocumentTotals(knownFieldNames, next);
+      }
       if (fetchSourceFields.has(fieldname) && docstatus === 0) {
         if (resolveTimerRef.current) {
           clearTimeout(resolveTimerRef.current);
@@ -134,6 +265,72 @@ export function MetadataFormView({
               // Ignore preview error when offline; server enforces authoritatively on save
             });
         }, 120);
+      }
+      if (
+        fieldname === "taxes_and_charges" &&
+        docstatus === 0 &&
+        typeof val === "string" &&
+        val.trim() !== "" &&
+        schemaFieldMap.has("taxes")
+      ) {
+        const target = schemaFieldMap.get("taxes_and_charges")?.options.link_target;
+        const tplSlug =
+          target === "Purchase Taxes and Charges Template"
+            ? "purchase_taxes_and_charges_template"
+            : "sales_taxes_and_charges_template";
+        void apiClient
+          .getDoc(tplSlug, val.trim())
+          .then((tpl) => {
+            if (!Array.isArray(tpl.taxes)) return;
+            const copied = (tpl.taxes as Record<string, unknown>[]).map((t) => ({
+              charge_type: t.charge_type ?? "On Net Total",
+              account_head: t.account_head ?? "",
+              description: t.description ?? t.account_head ?? "",
+              rate: t.rate ?? "0",
+              add_deduct_tax: t.add_deduct_tax ?? "Add",
+              cost_center: t.cost_center ?? null,
+            }));
+            setFormDoc((latest) =>
+              recomputeDocumentTotals(knownFieldNames, { ...latest, taxes: copied }),
+            );
+          })
+          .catch(() => {
+            // Template tidak ditemukan atau sedang mode uji offline
+          });
+      }
+      if (
+        fieldname === "company" &&
+        docstatus === 0 &&
+        typeof val === "string" &&
+        val.trim() !== "" &&
+        (schemaFieldMap.has("debit_to") ||
+          schemaFieldMap.has("credit_to") ||
+          schemaFieldMap.has("set_warehouse") ||
+          schemaFieldMap.has("cost_center"))
+      ) {
+        void apiClient
+          .getDoc("company", val.trim())
+          .then((comp) => {
+            setFormDoc((latest) => {
+              const patched = { ...latest };
+              if (schemaFieldMap.has("debit_to") && !patched.debit_to && comp.default_receivable_account) {
+                patched.debit_to = comp.default_receivable_account;
+              }
+              if (schemaFieldMap.has("credit_to") && !patched.credit_to && comp.default_payable_account) {
+                patched.credit_to = comp.default_payable_account;
+              }
+              if (schemaFieldMap.has("set_warehouse") && !patched.set_warehouse && comp.default_warehouse) {
+                patched.set_warehouse = comp.default_warehouse;
+              }
+              if (schemaFieldMap.has("cost_center") && !patched.cost_center && comp.cost_center) {
+                patched.cost_center = comp.cost_center;
+              }
+              return patched;
+            });
+          })
+          .catch(() => {
+            // Perusahaan belum ada atau mode uji offline
+          });
       }
       return next;
     });
@@ -269,12 +466,7 @@ export function MetadataFormView({
             disabled={isReadOnly}
             data-countimo-field={field.fieldname}
             onChange={(e) => updateField(field.fieldname, e.target.value)}
-            className="px-3 py-2 rounded-[10px] text-[13px] outline-none"
-            style={{
-              backgroundColor: "var(--bg-subtle)",
-              border: "1px solid var(--border-default)",
-              color: "var(--text-primary)",
-            }}
+            className="countimo-input px-3 py-2 text-[13.5px]"
           >
             <option value="">-- Pilih --</option>
             {field.options.select_options?.map((opt) => (
@@ -290,12 +482,7 @@ export function MetadataFormView({
             disabled={isReadOnly}
             data-countimo-field={field.fieldname}
             onChange={(e) => updateField(field.fieldname, e.target.value)}
-            className="px-3 py-2 rounded-[10px] text-[13px] outline-none resize-y"
-            style={{
-              backgroundColor: "var(--bg-subtle)",
-              border: "1px solid var(--border-default)",
-              color: "var(--text-primary)",
-            }}
+            className="countimo-input px-3 py-2 text-[13.5px] resize-y"
           />
         ) : (
           <input
@@ -317,14 +504,9 @@ export function MetadataFormView({
             }
             data-countimo-field={field.fieldname}
             onChange={(e) => updateField(field.fieldname, e.target.value)}
-            className={`px-3 py-2 rounded-[10px] text-[13px] outline-none ${
+            className={`countimo-input px-3 py-2 text-[13.5px] disabled:opacity-60 ${
               isNumeric ? "tabular-nums text-right" : ""
             }`}
-            style={{
-              backgroundColor: isReadOnly ? "var(--bg-muted)" : "var(--bg-subtle)",
-              border: "1px solid var(--border-default)",
-              color: "var(--text-primary)",
-            }}
           />
         )}
 
@@ -440,11 +622,11 @@ export function MetadataFormView({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTabId(tab.id)}
-                className="px-3 py-1 rounded-full border-0 cursor-pointer text-[11.5px] font-medium whitespace-nowrap"
-                style={{
-                  backgroundColor: active ? "var(--cta-primary-bg)" : "transparent",
-                  color: active ? "#FFFFFF" : "var(--text-secondary)",
-                }}
+                className={`px-3.5 py-1.5 rounded-lg border-0 cursor-pointer text-[12.5px] font-medium whitespace-nowrap transition-colors ${
+                  active
+                    ? "bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-400"
+                    : "bg-transparent text-gray-600 dark:text-gray-400 hover:bg-gray-200/60 dark:hover:bg-white/5"
+                }`}
               >
                 {tab.label_id}
               </button>
@@ -521,17 +703,12 @@ export function MetadataFormView({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-1.5 rounded-full text-[12px] font-medium cursor-pointer"
-            style={{
-              backgroundColor: "var(--bg-surface)",
-              border: "1px solid var(--border-default)",
-              color: "var(--text-primary)",
-            }}
+            className="countimo-btn-secondary h-9 px-4 cursor-pointer"
           >
             Batal
           </button>
 
-          {docstatus < 2 && (
+          {(docstatus === 0 || (docstatus === 1 && hasAllowOnSubmitField)) && (
             <button
               type="button"
               disabled={saving}
@@ -545,7 +722,9 @@ export function MetadataFormView({
                   ? "Menyimpan..."
                   : schema.kind === "single"
                     ? "Simpan Pengaturan"
-                    : "Simpan Draf"}
+                    : docstatus === 1
+                      ? "Simpan Perubahan"
+                      : "Simpan Draf"}
               </span>
             </button>
           )}
@@ -564,6 +743,40 @@ export function MetadataFormView({
             >
               <Send size={14} />
               <span>Simpan &amp; Submit</span>
+            </button>
+          )}
+
+          {schema.kind === "submittable" && docstatus === 1 && !isNew && onCancelDoc && (
+            <button
+              type="button"
+              disabled={saving}
+              data-countimo-action={`cancel_${schema.slug}`}
+              onClick={() => void onCancelDoc()}
+              className="flex items-center gap-1.5 px-4 py-1.5 rounded-full border-0 cursor-pointer text-[12px] font-semibold"
+              style={{
+                backgroundColor: "var(--status-danger)",
+                color: "#FFFFFF",
+              }}
+            >
+              <Ban size={14} />
+              <span>{saving ? "Membatalkan..." : "Batalkan Dokumen"}</span>
+            </button>
+          )}
+
+          {schema.kind === "submittable" && docstatus === 2 && !isNew && onAmendDoc && (
+            <button
+              type="button"
+              disabled={saving}
+              data-countimo-action={`amend_${schema.slug}`}
+              onClick={() => void onAmendDoc()}
+              className="flex items-center gap-1.5 px-4 py-1.5 rounded-full border-0 cursor-pointer text-[12px] font-semibold"
+              style={{
+                backgroundColor: "var(--accent-emerald)",
+                color: "#FFFFFF",
+              }}
+            >
+              <RotateCcw size={14} />
+              <span>{saving ? "Membuat Revisi..." : "Buat Revisi (Amend)"}</span>
             </button>
           )}
         </div>

@@ -82,7 +82,7 @@ impl RepostItemValuationWorker {
 
     /// Processes up to `limit` queued rows across companies; returns the number completed.
     ///
-    /// Exposed for deterministic tests (`TC-STK-01`). Production uses [`Self::spawn`].
+    /// Exposed for deterministic tests (`TC-STK-01`). Production uses [`Self::spawn_with_interval`].
     pub async fn drain_once(&self, limit: i64) -> Result<u64, ServerError> {
         if limit <= 0 {
             return Ok(0);
@@ -152,12 +152,34 @@ impl RepostItemValuationWorker {
                         .execute(&mut **tx.tx_mut())
                         .await?;
                         tx.commit().await?;
-                        return Err(err);
+                        tracing::warn!(
+                            queue = %name,
+                            company = %company,
+                            error = %err,
+                            "repost item valuation ditandai Failed; melanjutkan antrean berikutnya"
+                        );
                     }
                 }
             }
         }
         Ok(processed)
+    }
+
+    /// Spawns the background `Repost Item Valuation` loop with a bounded polling interval.
+    pub fn spawn_with_interval(self, interval: std::time::Duration) -> tokio::task::JoinHandle<()> {
+        tokio::spawn(async move {
+            if interval.is_zero() {
+                return;
+            }
+            let mut ticker = tokio::time::interval(interval);
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                ticker.tick().await;
+                if let Err(err) = self.drain_once(64).await {
+                    tracing::error!(error = %err, "siklus worker repost item valuation gagal");
+                }
+            }
+        })
     }
 }
 

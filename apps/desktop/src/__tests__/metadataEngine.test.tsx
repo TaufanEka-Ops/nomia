@@ -322,4 +322,115 @@ describe("Metadata UI Engine & Lazy LRU Loader (S1B-3)", () => {
     );
     expect(screen.queryByTestId("right-insight-card")).not.toBeInTheDocument();
   });
+
+  it("auto-computes item amount + PPN 11% grand_total and switches footer actions across Draft -> Submitted -> Cancelled", async () => {
+    registerSchemaFixture(siSchema);
+    registerSchemaFixture({
+      ...siItemSchema,
+      list_columns: [
+        ...siItemSchema.list_columns,
+        { fieldname: "amount", label_id: "Nominal", fieldtype: "Currency", glossary_key: null },
+      ],
+    });
+    const taxesStub: UiDoctypeSchema = {
+      ...siItemSchema,
+      slug: "sales_taxes_and_charges",
+      name: "Sales Taxes and Charges",
+      label_id: "Pajak Penjualan",
+      list_columns: [
+        { fieldname: "charge_type", label_id: "Tipe", fieldtype: "Data", glossary_key: null },
+        { fieldname: "account_head", label_id: "Akun", fieldtype: "Link", glossary_key: null },
+        { fieldname: "rate", label_id: "Tarif", fieldtype: "Percent", glossary_key: null },
+        { fieldname: "tax_amount", label_id: "Nominal", fieldtype: "Currency", glossary_key: null },
+      ],
+    };
+    registerSchemaFixture(taxesStub);
+
+    const onSave = vi.fn(async () => {});
+    const onCancelDoc = vi.fn(async () => {});
+    const onAmendDoc = vi.fn(async () => {});
+
+    const { container, rerender } = render(
+      <ThemeProvider>
+        <MetadataFormView
+          schema={siSchema}
+          initialDoc={{
+            docstatus: 0,
+            items: [{ item_code: "Kopi Bubuk 250g", qty: "3", rate: "0" }],
+            taxes: [{ charge_type: "On Net Total", account_head: "PPN Keluaran", rate: "11" }],
+          }}
+          isNew={true}
+          mode="fullscreen"
+          saving={false}
+          error={null}
+          onClose={vi.fn()}
+          onSave={onSave}
+          onCancelDoc={onCancelDoc}
+          onAmendDoc={onAmendDoc}
+          onAskAi={vi.fn()}
+        />
+      </ThemeProvider>,
+    );
+
+    const rateInput = container.querySelector(
+      '[data-countimo-field="items.0.rate"]',
+    ) as HTMLInputElement;
+    fireEvent.change(rateInput, { target: { value: "35000" } });
+
+    const amountInput = container.querySelector(
+      '[data-countimo-field="items.0.amount"]',
+    ) as HTMLInputElement;
+    expect(amountInput.value).toBe("105000.00");
+
+    fireEvent.click(screen.getByRole("button", { name: /Simpan & Submit/i }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    const savedDoc = (onSave.mock.calls[0] as unknown as [Record<string, unknown>, boolean])[0];
+    expect(savedDoc.grand_total).toBe("116550.00");
+
+    // Submitted (docstatus = 1): Simpan Draf hidden, Batalkan Dokumen shown
+    rerender(
+      <ThemeProvider>
+        <MetadataFormView
+          schema={siSchema}
+          initialDoc={{ name: "SINV-0001", docstatus: 1, items: [] }}
+          isNew={false}
+          mode="fullscreen"
+          saving={false}
+          error={null}
+          onClose={vi.fn()}
+          onSave={onSave}
+          onCancelDoc={onCancelDoc}
+          onAmendDoc={onAmendDoc}
+          onAskAi={vi.fn()}
+        />
+      </ThemeProvider>,
+    );
+    expect(screen.queryByRole("button", { name: /Simpan Draf/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Simpan & Submit/i })).not.toBeInTheDocument();
+    const cancelBtn = screen.getByRole("button", { name: /Batalkan Dokumen/i });
+    fireEvent.click(cancelBtn);
+    await waitFor(() => expect(onCancelDoc).toHaveBeenCalledTimes(1));
+
+    // Cancelled (docstatus = 2): Buat Revisi (Amend) shown
+    rerender(
+      <ThemeProvider>
+        <MetadataFormView
+          schema={siSchema}
+          initialDoc={{ name: "SINV-0001", docstatus: 2, items: [] }}
+          isNew={false}
+          mode="fullscreen"
+          saving={false}
+          error={null}
+          onClose={vi.fn()}
+          onSave={onSave}
+          onCancelDoc={onCancelDoc}
+          onAmendDoc={onAmendDoc}
+          onAskAi={vi.fn()}
+        />
+      </ThemeProvider>,
+    );
+    const amendBtn = screen.getByRole("button", { name: /Buat Revisi \(Amend\)/i });
+    fireEvent.click(amendBtn);
+    await waitFor(() => expect(onAmendDoc).toHaveBeenCalledTimes(1));
+  });
 });

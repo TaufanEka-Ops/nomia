@@ -243,9 +243,9 @@ export function BankReconcileView() {
                           onClick={() => void toggleMatched(row)}
                           disabled={updating === name}
                           data-countimo-action={`toggle_match_${name}`}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] cursor-pointer disabled:opacity-60"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11.5px] font-medium cursor-pointer disabled:opacity-60"
                           style={{
-                            backgroundColor: matched ? "var(--bg-subtle)" : "var(--accent-emerald)",
+                            backgroundColor: matched ? "var(--bg-subtle)" : "var(--brand-primary)",
                             color: matched ? "var(--text-primary)" : "#FFFFFF",
                             border: matched ? "1px solid var(--border-default)" : "none",
                           }}

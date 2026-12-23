@@ -172,9 +172,9 @@ export function MetadataTreeView({
 
             {node.is_group ? (
               isExpanded ? (
-                <FolderOpen size={15} style={{ color: "var(--accent-emerald)" }} />
+                <FolderOpen size={16} className="text-brand-500 dark:text-brand-400" />
               ) : (
-                <Folder size={15} style={{ color: "var(--accent-emerald)" }} />
+                <Folder size={16} className="text-brand-500 dark:text-brand-400" />
               )
             ) : (
               <FileText size={14} style={{ color: "var(--text-secondary)" }} />
@@ -275,14 +275,9 @@ export function MetadataTreeView({
               type="button"
               onClick={onSwitchToList}
               data-countimo-action="switch_to_list_view"
-              className="flex items-center gap-1.5 px-3 py-2 rounded-full cursor-pointer text-[12px] font-medium"
-              style={{
-                backgroundColor: "var(--bg-surface)",
-                border: "1px solid var(--border-default)",
-                color: "var(--text-primary)",
-              }}
+              className="countimo-btn-secondary inline-flex items-center gap-1.5 h-10 px-3.5 cursor-pointer"
             >
-              <List size={13} />
+              <List size={14} />
               <span>Tampilan Daftar</span>
             </button>
           )}
@@ -290,27 +285,17 @@ export function MetadataTreeView({
             type="button"
             onClick={() => void onRebuildTree()}
             data-countimo-action={`rebuild_tree_${schema.slug}`}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-full cursor-pointer text-[12px] font-medium"
-            style={{
-              backgroundColor: "var(--bg-surface)",
-              border: "1px solid var(--border-default)",
-              color: "var(--text-primary)",
-            }}
+            className="countimo-btn-secondary inline-flex items-center gap-1.5 h-10 px-3.5 cursor-pointer"
           >
-            <GitFork size={13} />
+            <GitFork size={14} />
             <span>Susun Ulang Pohon</span>
           </button>
           <button
             type="button"
             onClick={onRefresh}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-full cursor-pointer text-[12px] font-medium"
-            style={{
-              backgroundColor: "var(--bg-surface)",
-              border: "1px solid var(--border-default)",
-              color: "var(--text-primary)",
-            }}
+            className="countimo-btn-secondary inline-flex items-center gap-1.5 h-10 px-3.5 cursor-pointer"
           >
-            <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
+            <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
             <span>Muat Ulang</span>
           </button>
           <button
@@ -320,7 +305,7 @@ export function MetadataTreeView({
               setNewNodeName("");
             }}
             data-countimo-action={`create_root_${schema.slug}`}
-            className="countimo-btn-primary flex items-center gap-1.5 px-4 py-2 border-0 cursor-pointer"
+            className="countimo-btn-primary inline-flex items-center gap-1.5 h-10 px-4 cursor-pointer"
           >
             <Plus size={14} />
             <span>Tambah Induk Baru</span>

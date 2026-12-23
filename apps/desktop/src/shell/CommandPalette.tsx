@@ -126,7 +126,7 @@ export function CommandPalette({
                       className="w-full flex items-center justify-between px-3 py-2 rounded-[10px] border-0 bg-transparent hover:bg-[var(--bg-subtle)] cursor-pointer text-left"
                     >
                       <div className="flex items-center gap-2.5">
-                        <FileText size={15} style={{ color: "var(--accent-emerald)" }} />
+                        <FileText size={15} className="text-brand-500 dark:text-brand-400" />
                         <div>
                           <div className="text-[13px] font-medium" style={{ color: "var(--text-primary)" }}>
                             {dt.label_id}
@@ -136,13 +136,7 @@ export function CommandPalette({
                           </div>
                         </div>
                       </div>
-                      <span
-                        className="px-2 py-0.5 rounded-full text-[10px] font-semibold"
-                        style={{
-                          backgroundColor: "var(--accent-emerald-soft)",
-                          color: "var(--accent-emerald)",
-                        }}
-                      >
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-400">
                         {dt.kind}
                       </span>
                     </button>
@@ -168,7 +162,7 @@ export function CommandPalette({
                       }}
                     >
                       <div className="flex items-center gap-2 mb-1">
-                        <BookOpen size={14} style={{ color: "var(--accent-emerald)" }} />
+                        <BookOpen size={14} className="text-brand-500 dark:text-brand-400" />
                         <span className="font-semibold text-[12.5px]" style={{ color: "var(--text-primary)" }}>
                           {term.label_id}
                         </span>

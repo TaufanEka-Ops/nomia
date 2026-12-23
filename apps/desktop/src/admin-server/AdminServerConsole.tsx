@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
+  Copy,
   DatabaseBackup,
   Globe,
+  KeyRound,
   Power,
   ShieldAlert,
   ShieldCheck,
@@ -16,6 +18,7 @@ import {
   type NetworkMode,
   type NetworkProfileConfig,
   type NetworkProbeResult,
+  type RegistrationCodeItem,
   type SafeAccountView,
   type TunnelDetectionStatus,
 } from "../engine/apiClient";
@@ -23,6 +26,7 @@ import type { AiMode, KillSwitchState, UserTier } from "../engine/contracts";
 
 type AdminTabId =
   | "accounts"
+  | "reg_codes"
   | "rbac"
   | "ai_kill_switch"
   | "audit_logs"
@@ -86,6 +90,13 @@ export function AdminServerConsole() {
   const [netConfig, setNetConfig] = useState<NetworkProfileConfig | null>(null);
   const [probeResult, setProbeResult] = useState<NetworkProbeResult | null>(null);
 
+  // Registration codes state
+  const [regCodes, setRegCodes] = useState<RegistrationCodeItem[]>([]);
+  const [codeLabel, setCodeLabel] = useState("");
+  const [codeMaxUses, setCodeMaxUses] = useState("5");
+  const [codeTier, setCodeTier] = useState<UserTier>("tier3_staff");
+  const [codeCompany, setCodeCompany] = useState("");
+
   const loadTab = useCallback(async (tab: AdminTabId) => {
     setError(null);
     try {
@@ -115,6 +126,10 @@ export function AdminServerConsole() {
         ]);
         setAuditLogs(logs);
         setFlowRuns(runs);
+      }
+      if (tab === "reg_codes") {
+        const list = await apiClient.admin.listRegistrationCodes();
+        setRegCodes(list);
       }
       if (tab === "network") {
         const net = await apiClient.admin.getNetworkStatus();
@@ -295,6 +310,7 @@ export function AdminServerConsole() {
 
   const tabs: Array<{ id: AdminTabId; label: string; icon: typeof Users }> = [
     { id: "accounts", label: "Akun & Tier", icon: Users },
+    { id: "reg_codes", label: "Kode Registrasi", icon: KeyRound },
     { id: "rbac", label: "RBAC & Batasan Data", icon: UserCog },
     { id: "ai_kill_switch", label: "Kebijakan AI & Kill-Switch", icon: ShieldAlert },
     { id: "audit_logs", label: "Audit Log & Flow Run", icon: Activity },
@@ -307,7 +323,7 @@ export function AdminServerConsole() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="m-0 font-semibold text-[18px] flex items-center gap-2">
-            <ShieldCheck size={20} style={{ color: "var(--accent-emerald)" }} />
+            <ShieldCheck size={20} className="text-brand-500 dark:text-brand-400" />
             <span>Konsol Tata Kelola Admin Server (Tier 0)</span>
           </h1>
           <p className="m-0 text-[12px]" style={{ color: "var(--text-secondary)" }}>
@@ -327,12 +343,11 @@ export function AdminServerConsole() {
               role="tab"
               aria-selected={active}
               onClick={() => setActiveTab(t.id)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium cursor-pointer"
-              style={{
-                backgroundColor: active ? "var(--accent-emerald)" : "var(--bg-surface)",
-                color: active ? "#FFFFFF" : "var(--text-primary)",
-                border: "1px solid var(--border-default)",
-              }}
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[12.5px] font-medium cursor-pointer border transition-colors ${
+                active
+                  ? "bg-brand-500 text-white border-brand-500"
+                  : "bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800"
+              }`}
             >
               <Icon size={13} />
               <span>{t.label}</span>
@@ -414,8 +429,7 @@ export function AdminServerConsole() {
             </label>
             <button
               type="submit"
-              className="w-full py-2 rounded-full text-[12.5px] font-semibold cursor-pointer"
-              style={{ backgroundColor: "var(--accent-emerald)", color: "#FFFFFF", border: "none" }}
+              className="countimo-btn-primary w-full h-10 cursor-pointer"
             >
               Tambah Akun
             </button>
@@ -554,8 +568,7 @@ export function AdminServerConsole() {
             </label>
             <button
               type="submit"
-              className="px-4 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer"
-              style={{ backgroundColor: "var(--accent-emerald)", color: "#FFFFFF", border: "none" }}
+              className="countimo-btn-primary px-4 h-9 cursor-pointer"
             >
               Simpan User Permission
             </button>
@@ -640,8 +653,7 @@ export function AdminServerConsole() {
             </label>
             <button
               type="submit"
-              className="px-4 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer"
-              style={{ backgroundColor: "var(--accent-emerald)", color: "#FFFFFF", border: "none" }}
+              className="countimo-btn-primary px-4 h-9 cursor-pointer"
             >
               Simpan Kebijakan AI
             </button>
@@ -680,8 +692,7 @@ export function AdminServerConsole() {
             <button
               type="button"
               onClick={() => void handleCreateBackup()}
-              className="px-4 py-2 rounded-full text-[12.5px] font-semibold cursor-pointer"
-              style={{ backgroundColor: "var(--accent-emerald)", color: "#FFFFFF", border: "none" }}
+              className="countimo-btn-primary px-4 h-10 cursor-pointer"
             >
               Buat Backup Database Sekarang
             </button>
@@ -827,6 +838,181 @@ export function AdminServerConsole() {
                 Probe {probeResult.target}:{" "}
                 <strong>{probeResult.reachable ? "TERJANGKAU" : "GAGAL"}</strong> (
                 {probeResult.latency_ms} ms) — {probeResult.detail}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      {activeTab === "reg_codes" && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setError(null);
+              setNotice(null);
+              try {
+                const max = Math.max(1, Number(codeMaxUses) || 5);
+                const created = await apiClient.admin.createRegistrationCode({
+                  label: codeLabel.trim() || "Kode PC Klien",
+                  default_tier: codeTier,
+                  allowed_companies: codeCompany.trim() ? [codeCompany.trim()] : [],
+                  max_uses: max,
+                });
+                setRegCodes((prev) => [created, ...prev]);
+                setCodeLabel("");
+                setNotice(`Kode registrasi baru dibuat: ${created.code} (kuota ${created.max_uses} perangkat)`);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : "Gagal membuat kode registrasi");
+              }
+            }}
+            className="countimo-card p-5 space-y-3"
+          >
+            <h2 className="m-0 text-[15px] font-semibold">Buat Kode Registrasi Baru</h2>
+            <p className="m-0 text-[12px] text-gray-500 dark:text-gray-400">
+              Berikan kode ini ke komputer klien lain agar bisa mendaftarkan Security Key dan membuat akun staf baru.
+            </p>
+            <label className="block text-[12.5px] font-medium">
+              Label / Nama Kelompok
+              <input
+                type="text"
+                value={codeLabel}
+                onChange={(e) => setCodeLabel(e.target.value)}
+                placeholder="Mis. Kasir Cabang Utama"
+                className="countimo-input mt-1 w-full h-10 px-3"
+              />
+            </label>
+            <label className="block text-[12.5px] font-medium">
+              Kuota Maksimal Perangkat
+              <input
+                type="number"
+                min={1}
+                max={500}
+                value={codeMaxUses}
+                onChange={(e) => setCodeMaxUses(e.target.value)}
+                className="countimo-input mt-1 w-full h-10 px-3 tabular-nums"
+              />
+            </label>
+            <label className="block text-[12.5px] font-medium">
+              Tingkat Akses Default
+              <select
+                value={codeTier}
+                onChange={(e) => setCodeTier(e.target.value as UserTier)}
+                className="countimo-input mt-1 w-full h-10 px-3"
+              >
+                {TIER_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-[12.5px] font-medium">
+              Perusahaan (Opsional)
+              <input
+                type="text"
+                value={codeCompany}
+                onChange={(e) => setCodeCompany(e.target.value)}
+                placeholder="PT Demo"
+                className="countimo-input mt-1 w-full h-10 px-3"
+              />
+            </label>
+            <button type="submit" className="countimo-btn-primary w-full h-10 cursor-pointer">
+              Generate Kode Registrasi
+            </button>
+          </form>
+
+          <div className="countimo-card p-5 lg:col-span-2 space-y-3">
+            <h2 className="m-0 text-[15px] font-semibold">
+              Daftar Kode Registrasi ({regCodes.length})
+            </h2>
+            {regCodes.length === 0 ? (
+              <div className="py-8 text-center text-[13px] text-gray-500 dark:text-gray-400">
+                Belum ada kode registrasi. Buat kode di panel kiri untuk menghubungkan komputer klien baru.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-gray-200 dark:border-gray-800 text-[12px] text-gray-500 dark:text-gray-400">
+                      <th className="py-2.5 pr-3 font-medium">Kode</th>
+                      <th className="py-2.5 px-3 font-medium">Label</th>
+                      <th className="py-2.5 px-3 font-medium">Kuota</th>
+                      <th className="py-2.5 px-3 font-medium">Status</th>
+                      <th className="py-2.5 pl-3 font-medium text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                    {regCodes.map((rc) => {
+                      const full = rc.used_count >= rc.max_uses;
+                      return (
+                        <tr key={rc.code_id} className="text-[13px]">
+                          <td className="py-3 pr-3 font-mono font-semibold text-brand-600 dark:text-brand-400 whitespace-nowrap">
+                            {rc.code}
+                          </td>
+                          <td className="py-3 px-3 text-gray-700 dark:text-gray-300">
+                            {rc.label || "—"}
+                          </td>
+                          <td className="py-3 px-3 tabular-nums text-gray-700 dark:text-gray-300 whitespace-nowrap">
+                            {rc.used_count} / {rc.max_uses}
+                          </td>
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            <span
+                              className={`inline-flex px-2.5 py-0.5 rounded-full text-[11.5px] font-medium ${
+                                !rc.is_active
+                                  ? "bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-400"
+                                  : full
+                                    ? "bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-orange-400"
+                                    : "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400"
+                              }`}
+                            >
+                              {!rc.is_active ? "Dicabut" : full ? "Penuh" : "Aktif"}
+                            </span>
+                          </td>
+                          <td className="py-3 pl-3 text-right whitespace-nowrap space-x-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(rc.code);
+                                setNotice(`Kode ${rc.code} disalin ke clipboard`);
+                              }}
+                              className="countimo-btn-secondary inline-flex items-center gap-1 px-2.5 h-8 cursor-pointer"
+                            >
+                              <Copy size={12} />
+                              <span>Salin</span>
+                            </button>
+                            {rc.is_active && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await apiClient.admin.revokeRegistrationCode(rc.code_id);
+                                    setRegCodes((prev) =>
+                                      prev.map((item) =>
+                                        item.code_id === rc.code_id
+                                          ? { ...item, is_active: false }
+                                          : item,
+                                      ),
+                                    );
+                                    setNotice(`Kode ${rc.code} berhasil dicabut.`);
+                                  } catch (err) {
+                                    setError(
+                                      err instanceof Error
+                                        ? err.message
+                                        : "Gagal mencabut kode registrasi",
+                                    );
+                                  }
+                                }}
+                                className="inline-flex items-center px-2.5 h-8 rounded-lg border border-red-200 dark:border-red-500/30 bg-transparent text-red-600 dark:text-red-400 text-[12px] font-medium cursor-pointer hover:bg-red-50 dark:hover:bg-red-500/10"
+                              >
+                                Cabut
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>

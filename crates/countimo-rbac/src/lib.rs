@@ -17,8 +17,8 @@ pub mod session_gate;
 pub mod store;
 
 pub use auth_service::{
-    AuthService, BootstrapRequest, BootstrapResponse, LoginRequest, LoginResponse, RequestContext,
-    TokenPair, TotpEnrollment,
+    AuthService, BootstrapRequest, BootstrapResponse, LoginRequest, LoginResponse,
+    RegisterWithCodeRequest, RequestContext, TokenPair, TotpEnrollment, generate_registration_code,
 };
 pub use authorized_tx::AuthorizedTx;
 pub use error::RbacError;
@@ -29,5 +29,5 @@ pub use store::{
     AuditLogEntry, AuthAccountRecord, AuthStore, AuthorizationRuleRecord, BootstrapState, Clock,
     CustomDocPermRecord, DeviceKeyVerifier, DeviceSessionRecord, Ed25519DeviceKeyVerifier,
     FixedClock, InMemoryAuthStore, ModuleProfileRecord, PgAuthStore, RefreshTokenRecord,
-    StoredUserPermission, SystemClock,
+    RegistrationCodeRecord, StoredUserPermission, SystemClock,
 };

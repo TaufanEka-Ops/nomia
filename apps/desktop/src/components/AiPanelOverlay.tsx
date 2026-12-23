@@ -155,18 +155,14 @@ export function AiPanelOverlay({
         aria-label="Panel Asisten AI Countimo"
         data-testid="panel-ai"
         data-narrow={isNarrowViewport ? "true" : "false"}
-        className={`${isNarrowViewport ? "w-[272px]" : "w-[320px]"} shrink-0 flex flex-col justify-between p-4 gap-3`}
-        style={{
-          backgroundColor: "var(--bg-surface)",
-          border: "1px solid var(--border-default)",
-          borderRadius: "16px",
-          boxShadow: "var(--shadow-modal)",
-        }}
+        className={`${isNarrowViewport ? "w-[290px]" : "w-[340px]"} shrink-0 flex flex-col justify-between p-4 gap-3 bg-white dark:bg-gray-900 border-l border-gray-200 dark:border-gray-800`}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <Sparkles size={16} style={{ color: "var(--accent-emerald)" }} />
-            <span className="font-semibold text-[14px] truncate" style={{ color: "var(--text-primary)" }}>
+        <div className="flex items-center justify-between gap-2 pb-3 border-b border-gray-100 dark:border-gray-800">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-brand-50 dark:bg-brand-500/15 text-brand-500 dark:text-brand-400 flex items-center justify-center shrink-0">
+              <Sparkles size={16} />
+            </div>
+            <span className="font-semibold text-[15px] truncate text-gray-900 dark:text-white">
               Asisten AI Countimo
             </span>
           </div>
@@ -175,8 +171,7 @@ export function AiPanelOverlay({
               type="button"
               aria-label="Setelan LLM"
               onClick={() => setSettingsOpen(true)}
-              className="border-0 bg-transparent cursor-pointer p-1"
-              style={{ color: "var(--text-muted)" }}
+              className="w-8 h-8 rounded-lg border-0 bg-transparent text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800 dark:hover:text-gray-200 flex items-center justify-center cursor-pointer"
             >
               <Settings2 size={15} />
             </button>
@@ -184,8 +179,7 @@ export function AiPanelOverlay({
               type="button"
               aria-label="Tutup Panel AI"
               onClick={onClose}
-              className="border-0 bg-transparent cursor-pointer p-1"
-              style={{ color: "var(--text-muted)" }}
+              className="w-8 h-8 rounded-lg border-0 bg-transparent text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800 dark:hover:text-gray-200 flex items-center justify-center cursor-pointer"
             >
               <X size={16} />
             </button>
@@ -218,12 +212,11 @@ export function AiPanelOverlay({
             messages.map((m) => (
               <div
                 key={m.id}
-                className="p-2.5 rounded-[10px] text-[12px] space-y-1.5"
-                style={{
-                  backgroundColor:
-                    m.role === "user" ? "var(--accent-emerald-soft)" : "var(--bg-subtle)",
-                  color: "var(--text-primary)",
-                }}
+                className={`p-3 rounded-xl text-[13px] leading-relaxed space-y-1.5 ${
+                  m.role === "user"
+                    ? "bg-brand-50 dark:bg-brand-500/15 text-gray-900 dark:text-white border border-brand-100 dark:border-brand-500/25"
+                    : "bg-gray-50 dark:bg-white/[0.04] text-gray-800 dark:text-gray-200 border border-gray-100 dark:border-gray-800"
+                }`}
               >
                 <div>{m.text}</div>
 

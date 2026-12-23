@@ -406,3 +406,127 @@ async fn tier3_stock_user_is_denied_403_on_financial_reports_coretax_seeder_and_
         Err(ServerError::Forbidden(_))
     ));
 }
+
+#[tokio::test]
+async fn seeded_company_supports_uat_sales_invoice_submit_cancel_and_amend_without_line_income_account()
+ {
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let company = format!("PT UAT Sejahtera {suffix}");
+    let principal = principal(&company, suffix);
+    let specs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs");
+    let registry = Arc::new(MetadataRegistry::load_from_dir(&specs).unwrap());
+    let state = countimo_server::AppState::new(pool.clone(), registry);
+
+    let seeded = seed_company(&state, &principal, &company).await.unwrap();
+    assert_eq!(seeded["uoms"], 6);
+    assert_eq!(seeded["warehouses"], 3);
+
+    let (default_income, default_receivable): (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT default_income_account, default_receivable_account FROM doc_company WHERE name = $1",
+    )
+    .bind(&company)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        default_income.as_deref(),
+        Some(format!("{company} - Pendapatan Penjualan").as_str())
+    );
+    let debit_to = default_receivable.expect("default_receivable_account terisi");
+
+    // Buat Sales Invoice seperti dari tabel ringkas Desktop (income_account baris item NULL, PPN 11%)
+    let si_name = format!("SINV-UAT-{suffix}");
+    let ppn_account = format!("{company} - PPN Keluaran");
+    sqlx::query(
+        "INSERT INTO doc_sales_invoice \
+            (name, company, customer, customer_name, posting_date, debit_to, currency, \
+             conversion_rate, selling_price_list, price_list_currency, plc_conversion_rate, \
+             total, net_total, base_net_total, total_taxes_and_charges, grand_total, \
+             base_grand_total, docstatus) \
+         VALUES ($1, $2, 'Pelanggan Umum', 'Pelanggan Umum', '2026-12-20'::date, $3, 'IDR', \
+                 1, 'Harga Jual Standar', 'IDR', 1, 105000, 105000, 105000, 11550, \
+                 116550, 116550, 0)",
+    )
+    .bind(&si_name)
+    .bind(&company)
+    .bind(&debit_to)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO doc_sales_invoice_item \
+            (name, parent, parenttype, parentfield, idx, item_code, item_name, qty, uom, \
+             conversion_factor, rate, amount, base_rate, base_amount, income_account) \
+         VALUES ($1, $2, 'Sales Invoice', 'items', 1, 'Kopi Bubuk 250g', 'Kopi Bubuk 250g', \
+                 3, 'Pcs', 1, 35000, 105000, 35000, 105000, NULL)",
+    )
+    .bind(format!("{si_name}-ITM-1"))
+    .bind(&si_name)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO doc_sales_taxes_and_charges \
+            (name, parent, parenttype, parentfield, idx, charge_type, account_head, \
+             description, rate, tax_amount, total) \
+         VALUES ($1, $2, 'Sales Invoice', 'taxes', 1, 'On Net Total', $3, 'PPN 11%', \
+                 11, 11550, 116550)",
+    )
+    .bind(format!("{si_name}-TAX-1"))
+    .bind(&si_name)
+    .bind(&ppn_account)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let submitted = countimo_server::lifecycle::submit_generic_document(
+        &state,
+        &principal,
+        "sales_invoice",
+        &si_name,
+    )
+    .await
+    .expect("submit Sales Invoice UAT wajib lulus memakai default_income_account");
+    assert!(submitted.gl_entries >= 3);
+
+    let cancelled = countimo_server::lifecycle::cancel_generic_document(
+        &state,
+        &principal,
+        "sales_invoice",
+        &si_name,
+    )
+    .await
+    .expect("cancel Sales Invoice UAT wajib lulus");
+    assert!(cancelled.reversed_gl >= 3);
+
+    let amended = countimo_server::lifecycle::amend_stored_document(
+        &state,
+        &principal,
+        "sales_invoice",
+        &si_name,
+    )
+    .await
+    .expect("amend Sales Invoice yang dibatalkan wajib lulus");
+    let expected_amended_name = format!("{si_name}-1");
+    assert_eq!(amended["new_name"], expected_amended_name);
+    assert_eq!(amended["amended_from"], si_name);
+    assert_eq!(amended["docstatus"], 0);
+
+    let (copied_items, copied_taxes): (i64, i64) = sqlx::query_as(
+        "SELECT \
+            (SELECT COUNT(*) FROM doc_sales_invoice_item WHERE parent = $1), \
+            (SELECT COUNT(*) FROM doc_sales_taxes_and_charges WHERE parent = $1)",
+    )
+    .bind(&expected_amended_name)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(copied_items, 1);
+    assert_eq!(copied_taxes, 1);
+}

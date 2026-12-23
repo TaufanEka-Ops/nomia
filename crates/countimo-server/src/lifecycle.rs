@@ -988,7 +988,7 @@ pub async fn cancel_generic_document(
     Ok(outcome)
 }
 
-/// Creates a new draft copy of a cancelled stock document (`docstatus = 0`, `amended_from`).
+/// Creates a new draft copy of any cancelled submittable document (`docstatus = 0`, `amended_from`).
 pub async fn amend_stored_document(
     state: &AppState,
     principal: &AuthPrincipal,
@@ -996,17 +996,57 @@ pub async fn amend_stored_document(
     name: &str,
 ) -> Result<Value, ServerError> {
     ensure_policy(state, principal, slug, PermissionAction::Amend).await?;
-    let (parent_table, child_table) = stock_tables_for_slug(slug)?;
-    let new_name = format!("{name}-AMD-{}", chrono::Utc::now().timestamp_millis());
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
-    let doc = load_stored_document_for_update(tx.tx_mut(), slug, name).await?;
-    if doc.docstatus != 2 {
+    let (spec, existing_doc) = verify_doc_authz_in_tx(
+        tx.tx_mut(),
+        state,
+        principal,
+        slug,
+        name,
+        PermissionAction::Amend,
+    )
+    .await?;
+    let ds = existing_doc
+        .get("docstatus")
+        .and_then(Value::as_i64)
+        .unwrap_or(0) as i16;
+    if ds != 2 {
         return Err(ServerError::Conflict(format!(
-            "dokumen '{name}' berstatus {} (amend hanya untuk cancelled)",
-            doc.docstatus
+            "dokumen '{name}' berstatus {ds} (amend hanya untuk dokumen yang dibatalkan)"
         )));
     }
-    clone_document(tx.tx_mut(), parent_table, child_table, name, &new_name).await?;
+
+    let parent_table = format!("doc_{}", spec.slug);
+    let was_already_amended = existing_doc
+        .get("amended_from")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.trim().is_empty());
+    let new_name =
+        next_amended_doc_name(tx.tx_mut(), &parent_table, name, was_already_amended).await?;
+    let mut child_tables = Vec::new();
+    for field in &spec.fields {
+        if !field.fieldtype.is_child_table() {
+            continue;
+        }
+        if let Some(ref child_name) = field.options.child_doctype
+            && let Some(child_spec) = state.registry.get_by_name(child_name)
+        {
+            let table_name = format!("doc_{}", child_spec.slug);
+            if !child_tables.contains(&table_name) {
+                child_tables.push(table_name);
+            }
+        }
+    }
+
+    clone_document(
+        tx.tx_mut(),
+        &parent_table,
+        &child_tables,
+        name,
+        &new_name,
+        &principal.user_id,
+    )
+    .await?;
     tx.commit().await?;
     Ok(json!({
         "source": name,
@@ -1016,12 +1056,54 @@ pub async fn amend_stored_document(
     }))
 }
 
+fn strip_amend_suffix(name: &str) -> &str {
+    if let Some((base, tail)) = name.rsplit_once('-')
+        && !base.is_empty()
+        && !tail.is_empty()
+        && tail.chars().all(|c| c.is_ascii_digit())
+    {
+        return base;
+    }
+    name
+}
+
+async fn next_amended_doc_name(
+    conn: &mut PgConnection,
+    parent_table: &str,
+    source_name: &str,
+    was_already_amended: bool,
+) -> Result<String, ServerError> {
+    let base = if was_already_amended {
+        strip_amend_suffix(source_name)
+    } else {
+        source_name
+    };
+    let trimmed_base: String = base.chars().take(120).collect();
+    for seq in 1..=999u32 {
+        let candidate = format!("{trimmed_base}-{seq}");
+        let exists: bool = sqlx::query_scalar(&format!(
+            "SELECT EXISTS(SELECT 1 FROM \"{parent_table}\" WHERE name = $1)"
+        ))
+        .bind(&candidate)
+        .fetch_one(&mut *conn)
+        .await?;
+        if !exists {
+            return Ok(candidate);
+        }
+    }
+    Ok(format!(
+        "{trimmed_base}-AMD-{}",
+        chrono::Utc::now().timestamp_millis()
+    ))
+}
+
 async fn clone_document(
     conn: &mut PgConnection,
     parent_table: &str,
-    child_table: &str,
+    child_tables: &[String],
     old_name: &str,
     new_name: &str,
+    actor_user_id: &str,
 ) -> Result<(), ServerError> {
     let excluded_parent = [
         "name",
@@ -1056,13 +1138,15 @@ async fn clone_document(
     let columns = quoted.join(", ");
     let (insert_cols, select_cols) = if has_amended {
         (
-            format!("\"name\", \"docstatus\", \"amended_from\", {columns}"),
-            format!("$1, 0, $2, {columns}"),
+            format!(
+                "\"name\", \"docstatus\", \"amended_from\", \"owner\", \"modified_by\", {columns}"
+            ),
+            format!("$1, 0, $2, $4, $4, {columns}"),
         )
     } else {
         (
-            format!("\"name\", \"docstatus\", {columns}"),
-            format!("$1, 0, {columns}"),
+            format!("\"name\", \"docstatus\", \"owner\", \"modified_by\", {columns}"),
+            format!("$1, 0, $4, $4, {columns}"),
         )
     };
     sqlx::query(&format!(
@@ -1072,49 +1156,54 @@ async fn clone_document(
     .bind(new_name)
     .bind(old_name)
     .bind(old_name)
+    .bind(actor_user_id)
     .execute(&mut *conn)
     .await?;
 
-    let child_cols: Vec<String> = sqlx::query_scalar(
-        "SELECT column_name FROM information_schema.columns \
-         WHERE table_schema = 'public' AND table_name = $1 \
-           AND NOT (column_name = ANY($2)) ORDER BY ordinal_position",
-    )
-    .bind(child_table)
-    .bind(
-        &[
-            "name",
-            "parent",
-            "parenttype",
-            "parentfield",
-            "idx",
-            "docstatus",
-            "creation",
-            "modified",
-            "modified_by",
-            "owner",
-        ][..],
-    )
-    .fetch_all(&mut *conn)
-    .await?;
-    let child_quoted: Vec<String> = child_cols
-        .iter()
-        .map(|column| format!("\"{column}\""))
-        .collect();
-    if !child_quoted.is_empty() {
-        let child_columns = child_quoted.join(", ");
-        sqlx::query(&format!(
-            "INSERT INTO \"{child_table}\" \
-                (\"name\", \"parent\", \"parenttype\", \"parentfield\", \"idx\", \"docstatus\", \
-                 {child_columns}) \
-             SELECT $1 || '-ITM-' || (row_number() OVER (ORDER BY idx))::text, $1, parenttype, \
-                    parentfield, idx, 0, {child_columns} \
-             FROM \"{child_table}\" WHERE parent = $2"
-        ))
-        .bind(new_name)
-        .bind(old_name)
-        .execute(&mut *conn)
+    for child_table in child_tables {
+        let child_cols: Vec<String> = sqlx::query_scalar(
+            "SELECT column_name FROM information_schema.columns \
+             WHERE table_schema = 'public' AND table_name = $1 \
+               AND NOT (column_name = ANY($2)) ORDER BY ordinal_position",
+        )
+        .bind(child_table)
+        .bind(
+            &[
+                "name",
+                "parent",
+                "parenttype",
+                "parentfield",
+                "idx",
+                "docstatus",
+                "creation",
+                "modified",
+                "modified_by",
+                "owner",
+            ][..],
+        )
+        .fetch_all(&mut *conn)
         .await?;
+        let child_quoted: Vec<String> = child_cols
+            .iter()
+            .map(|column| format!("\"{column}\""))
+            .collect();
+        if !child_quoted.is_empty() {
+            let child_columns = child_quoted.join(", ");
+            sqlx::query(&format!(
+                "INSERT INTO \"{child_table}\" \
+                    (\"name\", \"parent\", \"parenttype\", \"parentfield\", \"idx\", \"docstatus\", \
+                     \"owner\", \"modified_by\", {child_columns}) \
+                 SELECT $1 || '-' || COALESCE(NULLIF(parentfield, ''), 'itm') || '-' || \
+                        (row_number() OVER (PARTITION BY parentfield ORDER BY idx, name))::text, \
+                        $1, parenttype, parentfield, idx, 0, $3, $3, {child_columns} \
+                 FROM \"{child_table}\" WHERE parent = $2"
+            ))
+            .bind(new_name)
+            .bind(old_name)
+            .bind(actor_user_id)
+            .execute(&mut *conn)
+            .await?;
+        }
     }
     Ok(())
 }

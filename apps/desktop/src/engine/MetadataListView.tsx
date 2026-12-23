@@ -73,7 +73,7 @@ export function MetadataListView({
         id: "name",
         header: () => "NOMOR / ID",
         cell: (info) => (
-          <span className="font-semibold text-[12.5px]" style={{ color: "var(--accent-emerald)" }}>
+          <span className="font-medium text-[13.5px] text-brand-500 dark:text-brand-400">
             {String(info.getValue() ?? "-")}
           </span>
         ),
@@ -161,18 +161,11 @@ export function MetadataListView({
       data-countimo-doctype={schema.slug}
       className="flex flex-col gap-4 h-full min-h-0"
     >
-      {/* Content Header + 4 Stat KPI Strip */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      {/* Content Header + Breadcrumb */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <h1
-              className="m-0 font-semibold"
-              style={{
-                fontSize: "var(--fs-h1)",
-                letterSpacing: "-0.01em",
-                color: "var(--text-primary)",
-              }}
-            >
+            <h1 className="m-0 text-[24px] font-semibold tracking-tight text-gray-900 dark:text-white/90">
               {schema.label_id}
             </h1>
             <TermHint
@@ -181,39 +174,29 @@ export function MetadataListView({
               onAskAi={onAskAi}
             />
           </div>
-          <p className="m-0 mt-0.5" style={{ fontSize: "var(--fs-hint)", color: "var(--text-secondary)" }}>
+          <p className="m-0 mt-1 text-[13px] text-gray-500 dark:text-gray-400">
             {schema.summary_hint_id}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           {schema.kind === "tree" && onSwitchToTree && (
             <button
               type="button"
               onClick={onSwitchToTree}
               data-countimo-action={`view_tree_${schema.slug}`}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-full cursor-pointer text-[12px] font-medium"
-              style={{
-                backgroundColor: "var(--bg-surface)",
-                border: "1px solid var(--border-default)",
-                color: "var(--text-primary)",
-              }}
+              className="countimo-btn-secondary inline-flex items-center gap-1.5 h-10 px-3.5 cursor-pointer"
             >
-              <FolderTree size={13} />
+              <FolderTree size={15} className="text-gray-500 dark:text-gray-400" />
               <span>Tampilan Pohon</span>
             </button>
           )}
           <button
             type="button"
             onClick={onRefresh}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-full cursor-pointer text-[12px] font-medium"
-            style={{
-              backgroundColor: "var(--bg-surface)",
-              border: "1px solid var(--border-default)",
-              color: "var(--text-primary)",
-            }}
+            className="countimo-btn-secondary inline-flex items-center gap-1.5 h-10 px-3.5 cursor-pointer"
           >
-            <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
+            <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
             <span>Muat Ulang</span>
           </button>
 
@@ -221,9 +204,9 @@ export function MetadataListView({
             type="button"
             onClick={onCreateNew}
             data-countimo-action={`create_${schema.slug}`}
-            className="countimo-btn-primary flex items-center gap-1.5 px-4 py-2 border-0 cursor-pointer"
+            className="countimo-btn-primary inline-flex items-center gap-1.5 h-10 px-4 cursor-pointer"
           >
-            <Plus size={15} />
+            <Plus size={16} />
             <span>
               {schema.kind === "single"
                 ? `Edit ${schema.label_id}`
@@ -233,12 +216,12 @@ export function MetadataListView({
         </div>
       </div>
 
-      {/* 4 KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* 4 TailAdmin KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: "Total Rekaman", value: total },
-          { label: "Status Draf", value: draftCount },
-          { label: "Status Disubmit", value: submittedCount },
+          { label: "Total Rekaman", value: total, tone: "text-gray-900 dark:text-white/90" },
+          { label: "Status Draf", value: draftCount, tone: "text-amber-600 dark:text-orange-400" },
+          { label: "Status Disubmit", value: submittedCount, tone: "text-emerald-600 dark:text-emerald-400" },
           {
             label: "Kolom Terpetakan",
             value: schema.tabs.reduce(
@@ -250,16 +233,17 @@ export function MetadataListView({
                 ),
               0,
             ),
+            tone: "text-brand-500 dark:text-brand-400",
           },
         ].map((kpi) => (
-          <div key={kpi.label} className="countimo-card px-4 py-3">
-            <div style={{ fontSize: "var(--fs-hint)", color: "var(--text-muted)" }}>
+          <div
+            key={kpi.label}
+            className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-white/[0.03] px-5 py-4"
+          >
+            <div className="text-[12.5px] font-medium text-gray-500 dark:text-gray-400">
               {kpi.label}
             </div>
-            <div
-              className="tabular-nums font-semibold mt-0.5"
-              style={{ fontSize: "var(--fs-kpi)", color: "var(--text-primary)" }}
-            >
+            <div className={`tabular-nums font-bold text-[24px] mt-1 tracking-tight ${kpi.tone}`}>
               {kpi.value}
             </div>
           </div>
@@ -267,38 +251,28 @@ export function MetadataListView({
       </div>
 
       {/* Main Table Card + Right Insight Card */}
-      <div className="flex gap-4 flex-1 min-h-0">
-        <section className="countimo-card flex-1 flex flex-col min-w-0 overflow-hidden">
-          <div
-            className="flex items-center justify-between gap-3 px-4 py-3"
-            style={{ borderBottom: "1px solid var(--border-hairline)" }}
-          >
-            <div
-              className="flex items-center gap-2 px-3 py-1.5 rounded-[10px] flex-1 max-w-md"
-              style={{
-                backgroundColor: "var(--bg-subtle)",
-                border: "1px solid var(--border-default)",
-              }}
-            >
-              <Search size={14} style={{ color: "var(--text-muted)" }} />
+      <div className="flex gap-5 flex-1 min-h-0">
+        <section className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-white/[0.03] flex-1 flex flex-col min-w-0 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-gray-100 dark:border-gray-800">
+            <div className="flex items-center gap-2.5 px-3.5 h-10 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 flex-1 max-w-md focus-within:border-brand-500">
+              <Search size={15} className="text-gray-400 shrink-0" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder={`Cari ID atau judul ${schema.label_id}...`}
-                className="border-0 outline-none bg-transparent w-full text-[12.5px]"
-                style={{ color: "var(--text-primary)" }}
+                className="border-0 outline-none bg-transparent w-full text-[13.5px] text-gray-900 dark:text-white placeholder:text-gray-400"
               />
             </div>
 
-            <span className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-              Modul: {schema.module} • {schema.kind}
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300">
+              {schema.module} • {schema.kind}
             </span>
           </div>
 
           {error && (
             <div
-              className="mx-4 mt-3 px-3 py-2 rounded-[10px] text-[12px]"
+              className="mx-5 mt-3 px-3.5 py-2.5 rounded-lg text-[13px] border border-red-200 dark:border-red-500/30"
               style={{
                 backgroundColor: "var(--status-danger-soft)",
                 color: "var(--status-danger)",
@@ -314,17 +288,12 @@ export function MetadataListView({
                 {table.getHeaderGroups().map((hg) => (
                   <tr
                     key={hg.id}
-                    style={{ borderBottom: "1px solid var(--border-hairline)" }}
+                    className="border-b border-gray-200 dark:border-gray-800 bg-gray-50/70 dark:bg-white/[0.02]"
                   >
                     {hg.headers.map((header) => (
                       <th
                         key={header.id}
-                        className="px-4 py-2.5 text-left font-semibold uppercase"
-                        style={{
-                          fontSize: "var(--fs-th)",
-                          letterSpacing: "0.06em",
-                          color: "var(--text-muted)",
-                        }}
+                        className="px-5 py-3 text-left font-medium text-[12px] text-gray-500 dark:text-gray-400 whitespace-nowrap"
                       >
                         {flexRender(header.column.columnDef.header, header.getContext())}
                       </th>
@@ -332,17 +301,16 @@ export function MetadataListView({
                   </tr>
                 ))}
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
                 {table.getRowModel().rows.length === 0 ? (
                   <tr>
                     <td
                       colSpan={columns.length}
-                      className="px-4 py-10 text-center text-[12.5px]"
-                      style={{ color: "var(--text-muted)" }}
+                      className="px-5 py-12 text-center text-[13.5px] text-gray-500 dark:text-gray-400"
                     >
                       {loading
                         ? "Memuat data dari server..."
-                        : `Belum ada data ${schema.label_id}. Klik "+ Buat ${schema.label_id}" untuk mencoba simpan ke PostgreSQL.`}
+                        : `Belum ada data ${schema.label_id}. Klik "Buat ${schema.label_id}" untuk menambahkan rekaman baru.`}
                     </td>
                   </tr>
                 ) : (
@@ -350,11 +318,13 @@ export function MetadataListView({
                     <tr
                       key={row.id}
                       onClick={() => onOpenRow(String(row.original.name ?? ""))}
-                      className="cursor-pointer transition-colors hover:bg-[var(--bg-subtle)]"
-                      style={{ borderBottom: "1px solid var(--border-hairline)" }}
+                      className="cursor-pointer transition-colors hover:bg-gray-50 dark:hover:bg-white/[0.02]"
                     >
                       {row.getVisibleCells().map((cell) => (
-                        <td key={cell.id} className="px-4 py-2.5 text-[12.5px]">
+                        <td
+                          key={cell.id}
+                          className="px-5 py-3.5 text-[13.5px] text-gray-700 dark:text-gray-300 whitespace-nowrap"
+                        >
                           {flexRender(cell.column.columnDef.cell, cell.getContext())}
                         </td>
                       ))}
@@ -369,40 +339,33 @@ export function MetadataListView({
         {showRightInsight && (
           <aside
             data-testid="right-insight-card"
-            className="countimo-card w-[280px] shrink-0 p-4 flex flex-col gap-3 overflow-y-auto"
+            className="hidden 2xl:flex rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-white/[0.03] w-[280px] shrink-0 p-5 flex-col gap-4 overflow-y-auto"
           >
-            <h2
-              className="m-0 font-semibold"
-              style={{ fontSize: "var(--fs-h2)", color: "var(--text-primary)" }}
-            >
+            <h2 className="m-0 font-semibold text-[16px] text-gray-900 dark:text-white/90">
               Ringkasan Skema
             </h2>
-            <div
-              className="p-3 rounded-[10px] space-y-1.5 text-[12px]"
-              style={{ backgroundColor: "var(--bg-subtle)" }}
-            >
-              <div>
-                <span style={{ color: "var(--text-muted)" }}>Entitas: </span>
-                <strong>{schema.name}</strong>
+            <div className="p-3.5 rounded-xl space-y-2 text-[13px] bg-gray-50 dark:bg-gray-900/60 border border-gray-100 dark:border-gray-800">
+              <div className="flex justify-between gap-2">
+                <span className="text-gray-500 dark:text-gray-400">Entitas</span>
+                <strong className="text-gray-900 dark:text-white text-right">{schema.name}</strong>
               </div>
-              <div>
-                <span style={{ color: "var(--text-muted)" }}>Subtipe: </span>
-                <strong>{schema.kind}</strong>
+              <div className="flex justify-between gap-2">
+                <span className="text-gray-500 dark:text-gray-400">Subtipe</span>
+                <strong className="text-gray-900 dark:text-white">{schema.kind}</strong>
               </div>
-              <div>
-                <span style={{ color: "var(--text-muted)" }}>Penomoran: </span>
-                <strong>{schema.autoname.mode}</strong>
+              <div className="flex justify-between gap-2">
+                <span className="text-gray-500 dark:text-gray-400">Penomoran</span>
+                <strong className="text-gray-900 dark:text-white">{schema.autoname.mode}</strong>
               </div>
               {schema.tree_parent_field && (
-                <div>
-                  <span style={{ color: "var(--text-muted)" }}>Parent Pohon: </span>
-                  <code>{schema.tree_parent_field}</code>
+                <div className="flex justify-between gap-2">
+                  <span className="text-gray-500 dark:text-gray-400">Parent</span>
+                  <code className="text-[12px] text-brand-500">{schema.tree_parent_field}</code>
                 </div>
               )}
             </div>
-            <p className="m-0 text-[11.5px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-              Layar ini dirender otomatis 100% dari metadata <code>{schema.slug}.json</code> tanpa
-              kode UI manual per DocType.
+            <p className="m-0 text-[12.5px] leading-relaxed text-gray-500 dark:text-gray-400">
+              Dirender otomatis dari metadata <code className="text-gray-700 dark:text-gray-300">{schema.slug}.json</code> tanpa kode UI manual per DocType.
             </p>
           </aside>
         )}

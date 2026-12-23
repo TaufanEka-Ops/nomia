@@ -65,7 +65,7 @@ export function UpdaterPanel({ invokeFn = defaultInvoke }: { invokeFn?: UpdaterI
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2 font-semibold text-[13.5px]">
-            <ShieldCheck size={15} style={{ color: "var(--accent-emerald)" }} />
+            <ShieldCheck size={15} className="text-brand-500 dark:text-brand-400" />
             <span>Pembaruan Aplikasi (Bertanda Tangan)</span>
           </div>
           <div className="text-[12px]" style={{ color: "var(--text-secondary)" }}>
@@ -76,7 +76,7 @@ export function UpdaterPanel({ invokeFn = defaultInvoke }: { invokeFn?: UpdaterI
           type="button"
           onClick={() => void check()}
           disabled={checking || installing}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] cursor-pointer disabled:opacity-60"
+          className="countimo-btn-secondary inline-flex items-center gap-1.5 px-3 h-9 cursor-pointer disabled:opacity-60"
           style={{
             backgroundColor: "var(--bg-subtle)",
             border: "1px solid var(--border-default)",
@@ -110,8 +110,7 @@ export function UpdaterPanel({ invokeFn = defaultInvoke }: { invokeFn?: UpdaterI
             type="button"
             onClick={() => void install()}
             disabled={installing}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer disabled:opacity-60"
-            style={{ backgroundColor: "var(--accent-emerald)", color: "#FFFFFF", border: "none" }}
+            className="countimo-btn-primary inline-flex items-center gap-1.5 px-4 h-9 cursor-pointer disabled:opacity-60"
           >
             {installing ? <RefreshCw size={13} className="animate-spin" /> : <DownloadCloud size={13} />}
             {installing ? "Mengunduh & Memasang..." : `Pasang Pembaruan ${update.version}`}

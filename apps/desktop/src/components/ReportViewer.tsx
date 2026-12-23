@@ -196,8 +196,7 @@ export function ReportViewer() {
             type="button"
             onClick={() => void run()}
             disabled={loading || !reportId}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer disabled:opacity-60"
-            style={{ backgroundColor: "var(--accent-emerald)", color: "#FFFFFF", border: "none" }}
+            className="countimo-btn-primary inline-flex items-center gap-1.5 px-4 h-9 cursor-pointer disabled:opacity-60"
           >
             {loading ? <RefreshCw size={13} className="animate-spin" /> : <Play size={13} />}
             {loading ? "Menjalankan..." : "Jalankan Laporan"}
@@ -214,7 +213,7 @@ export function ReportViewer() {
 
       {!error && !result && (
         <div className="countimo-card p-6 text-center text-[12.5px]" style={{ color: "var(--text-muted)" }}>
-          <BarChart3 size={22} className="mx-auto mb-2" style={{ color: "var(--accent-emerald)" }} />
+          <BarChart3 size={22} className="mx-auto mb-2 text-brand-500 dark:text-brand-400" />
           Pilih laporan, lalu tekan &ldquo;Jalankan Laporan&rdquo;.
         </div>
       )}

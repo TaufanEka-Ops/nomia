@@ -139,8 +139,7 @@ export function PrintPreview({ initialSlug = "pos_invoice", initialName = "" }: 
               type="button"
               onClick={() => void loadPdf()}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer disabled:opacity-60"
-              style={{ backgroundColor: "var(--accent-emerald)", color: "#FFFFFF", border: "none" }}
+              className="countimo-btn-primary inline-flex items-center gap-1.5 px-4 h-9 cursor-pointer disabled:opacity-60"
             >
               {loading ? <RefreshCw size={13} className="animate-spin" /> : <Printer size={13} />}
               {loading ? "Memuat..." : "Muat Pratinjau PDF"}
@@ -153,7 +152,7 @@ export function PrintPreview({ initialSlug = "pos_invoice", initialName = "" }: 
 
       <section className="countimo-card p-4 space-y-2">
         <div className="flex items-center gap-2 font-semibold text-[13px]">
-          <FileText size={14} style={{ color: "var(--accent-emerald)" }} />
+          <FileText size={14} className="text-brand-500 dark:text-brand-400" />
           <span>Format Cetak Tersedia</span>
         </div>
         {visibleFormats.length === 0 ? (

@@ -34,7 +34,7 @@ export function TermHint({ glossaryKey, inlineText, onAskAi }: TermHintProps) {
         className={`border-0 bg-transparent p-0.5 cursor-pointer inline-flex items-center transition-opacity ${
           beginnerGuideMode ? "opacity-100" : "opacity-35 hover:opacity-100"
         }`}
-        style={{ color: open ? "var(--accent-emerald)" : "var(--nav-rail-icon)" }}
+        style={{ color: open ? "var(--brand-primary)" : "var(--text-muted)" }}
       >
         <HelpCircle size={14} />
       </button>
@@ -42,18 +42,13 @@ export function TermHint({ glossaryKey, inlineText, onAskAi }: TermHintProps) {
       {open && (
         <div
           role="tooltip"
-          className="absolute left-0 top-6 z-50 w-72 p-3 text-left"
-          style={{
-            backgroundColor: "#141715",
-            color: "#D7E2D9",
-            borderRadius: "10px",
-            boxShadow: "var(--shadow-popover)",
-          }}
+          className="absolute left-0 top-6 z-50 w-72 p-3.5 text-left rounded-xl bg-gray-900 text-gray-100 border border-gray-800"
+          style={{ boxShadow: "var(--shadow-popover)" }}
         >
-          <div className="font-semibold text-[12px] text-white mb-1">{title}</div>
-          <p className="text-[11.5px] leading-snug m-0 mb-1.5">{body}</p>
+          <div className="font-semibold text-[12.5px] text-white mb-1">{title}</div>
+          <p className="text-[12px] leading-snug m-0 mb-1.5 text-gray-300">{body}</p>
           {example && (
-            <p className="text-[10.5px] m-0 mb-1.5 opacity-80 italic">
+            <p className="text-[11px] m-0 mb-2 text-gray-400 italic">
               Contoh: {example}
             </p>
           )}
@@ -65,8 +60,7 @@ export function TermHint({ glossaryKey, inlineText, onAskAi }: TermHintProps) {
                 setOpen(false);
                 onAskAi(title);
               }}
-              className="border-0 bg-transparent p-0 cursor-pointer text-[11px] font-semibold"
-              style={{ color: "#2FB383" }}
+              className="border-0 bg-transparent p-0 cursor-pointer text-[11.5px] font-semibold text-brand-400 hover:text-brand-300"
             >
               Tanya AI →
             </button>

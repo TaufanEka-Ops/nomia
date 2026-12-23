@@ -33,11 +33,12 @@ import { MetadataListView } from "./engine/MetadataListView";
 import { GLOSSARY, MANIFEST, fetchSchema, getSchema } from "./engine/schemaLoader";
 import type { AreaNavId, OpenDocChip, UiDoctypeSchema } from "./engine/types";
 import { AiPanelOverlay, type AiPanelTurnResult } from "./shell/AiPanelOverlay";
+import { AppHeader } from "./shell/AppHeader";
+import { AppSidebar, CountimoLogoMark } from "./shell/AppSidebar";
 import { CommandPalette } from "./shell/CommandPalette";
 import { DocTabRow } from "./shell/DocTabRow";
-import { FloatingLeftRail } from "./shell/FloatingLeftRail";
 import { NAV_AREAS, type NavSubTab } from "./shell/navConfig";
-import { TopSegTrack } from "./shell/TopSegTrack";
+import { BerandaDashboard } from "./components/BerandaDashboard";
 import { ThemeProvider, useTheme } from "./theme/ThemeProvider";
 
 interface ActiveFormState {
@@ -147,62 +148,66 @@ function ExperienceSettingsView() {
   } = useTheme();
 
   return (
-    <div className="space-y-4 max-w-3xl">
-      <div>
-        <h1 className="m-0 font-semibold" style={{ fontSize: "var(--fs-h1)" }}>
-          Pengaturan Tampilan &amp; Pengalaman (Experience)
-        </h1>
-        <p className="m-0 mt-1" style={{ fontSize: "var(--fs-hint)", color: "var(--text-secondary)" }}>
-          Kalibrasi tema Botanical Sage, kepadatan layar UMKM, dan optimasi animasi untuk PC spek ringan.
-        </p>
+    <div className="space-y-6 max-w-3xl">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="m-0 text-[24px] font-semibold tracking-tight text-gray-900 dark:text-white/90">
+            Pengaturan Tampilan &amp; Pengalaman
+          </h1>
+          <p className="m-0 mt-1 text-[13.5px] text-gray-500 dark:text-gray-400">
+            Atur tema terang/gelap, kepadatan tipografi, dan optimasi animasi antarmuka TailAdmin Countimo.
+          </p>
+        </div>
+        <nav aria-label="breadcrumb" className="text-[13px] text-gray-500 dark:text-gray-400">
+          Setelan <span className="mx-1.5 text-gray-300 dark:text-gray-600">&gt;</span>
+          <span className="text-gray-800 dark:text-gray-200 font-medium">Experience</span>
+        </nav>
       </div>
 
-      <div className="countimo-card p-5 space-y-4">
-        <div className="flex items-center justify-between gap-4">
+      <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-white/[0.03] divide-y divide-gray-100 dark:divide-gray-800">
+        <div className="flex flex-wrap items-center justify-between gap-4 p-5 md:p-6">
           <div>
-            <div className="font-semibold text-[13.5px]">Tema Warna Botanical Sage</div>
-            <div className="text-[12px]" style={{ color: "var(--text-secondary)" }}>
-              Light Botanical (default hangat) atau Dark Botanical untuk kenyamanan malam hari.
+            <div className="font-semibold text-[14.5px] text-gray-900 dark:text-white">Tema Warna Antarmuka</div>
+            <div className="text-[13px] text-gray-500 dark:text-gray-400 mt-0.5">
+              Pilih Mode Terang (Light) yang bersih atau Mode Gelap (Slate Navy) untuk kenyamanan mata.
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="inline-flex p-1 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200/70 dark:border-gray-700/60 gap-1">
             {(["light", "dark"] as const).map((t) => (
               <button
                 key={t}
                 type="button"
                 onClick={() => setTheme(t)}
-                className="px-3.5 py-1.5 rounded-full text-[12px] font-medium cursor-pointer"
-                style={{
-                  backgroundColor: theme === t ? "var(--accent-emerald)" : "var(--bg-subtle)",
-                  color: theme === t ? "#FFFFFF" : "var(--text-primary)",
-                  border: "1px solid var(--border-default)",
-                }}
+                className={`px-3.5 py-1.5 rounded-md border-0 text-[13px] font-medium cursor-pointer transition-all ${
+                  theme === t
+                    ? "bg-white dark:bg-gray-900 text-brand-600 dark:text-brand-400 shadow-xs"
+                    : "bg-transparent text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
+                }`}
               >
-                {t === "light" ? "Light Botanical" : "Dark Botanical"}
+                {t === "light" ? "Mode Terang" : "Mode Gelap"}
               </button>
             ))}
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-4 pt-3" style={{ borderTop: "1px solid var(--border-hairline)" }}>
+        <div className="flex flex-wrap items-center justify-between gap-4 p-5 md:p-6">
           <div>
-            <div className="font-semibold text-[13.5px]">Kepadatan Tipografi</div>
-            <div className="text-[12px]" style={{ color: "var(--text-secondary)" }}>
-              Pilih &ldquo;Nyaman&rdquo; (13px) untuk keterbacaan harian atau &ldquo;Ringkas&rdquo; (12px) untuk banyak kolom.
+            <div className="font-semibold text-[14.5px] text-gray-900 dark:text-white">Kepadatan Tipografi</div>
+            <div className="text-[13px] text-gray-500 dark:text-gray-400 mt-0.5">
+              Pilih &ldquo;Nyaman&rdquo; (14px) untuk keterbacaan harian atau &ldquo;Ringkas&rdquo; (12.5px) untuk tabel padat.
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="inline-flex p-1 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200/70 dark:border-gray-700/60 gap-1">
             {(["comfortable", "compact"] as const).map((d) => (
               <button
                 key={d}
                 type="button"
                 onClick={() => setDensity(d)}
-                className="px-3.5 py-1.5 rounded-full text-[12px] font-medium cursor-pointer"
-                style={{
-                  backgroundColor: density === d ? "var(--accent-emerald)" : "var(--bg-subtle)",
-                  color: density === d ? "#FFFFFF" : "var(--text-primary)",
-                  border: "1px solid var(--border-default)",
-                }}
+                className={`px-3.5 py-1.5 rounded-md border-0 text-[13px] font-medium cursor-pointer transition-all ${
+                  density === d
+                    ? "bg-white dark:bg-gray-900 text-brand-600 dark:text-brand-400 shadow-xs"
+                    : "bg-transparent text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
+                }`}
               >
                 {d === "comfortable" ? "Nyaman" : "Ringkas"}
               </button>
@@ -210,10 +215,10 @@ function ExperienceSettingsView() {
           </div>
         </div>
 
-        <label className="flex items-center justify-between gap-4 pt-3 cursor-pointer" style={{ borderTop: "1px solid var(--border-hairline)" }}>
+        <label className="flex items-center justify-between gap-4 p-5 md:p-6 cursor-pointer">
           <div>
-            <div className="font-semibold text-[13.5px]">Kurangi Animasi (PC Spek Ringan)</div>
-            <div className="text-[12px]" style={{ color: "var(--text-secondary)" }}>
+            <div className="font-semibold text-[14.5px] text-gray-900 dark:text-white">Kurangi Animasi (PC Spek Ringan)</div>
+            <div className="text-[13px] text-gray-500 dark:text-gray-400 mt-0.5">
               Mematikan transisi gerak agar antarmuka berjalan seinstan mungkin.
             </div>
           </div>
@@ -221,13 +226,14 @@ function ExperienceSettingsView() {
             type="checkbox"
             checked={reduceMotion}
             onChange={(e) => setReduceMotion(e.target.checked)}
+            className="w-4 h-4 accent-[#465FFF] cursor-pointer"
           />
         </label>
 
-        <label className="flex items-center justify-between gap-4 pt-3 cursor-pointer" style={{ borderTop: "1px solid var(--border-hairline)" }}>
+        <label className="flex items-center justify-between gap-4 p-5 md:p-6 cursor-pointer">
           <div>
-            <div className="font-semibold text-[13.5px]">Mode Panduan Pemula</div>
-            <div className="text-[12px]" style={{ color: "var(--text-secondary)" }}>
+            <div className="font-semibold text-[14.5px] text-gray-900 dark:text-white">Mode Panduan Pemula</div>
+            <div className="text-[13px] text-gray-500 dark:text-gray-400 mt-0.5">
               Menampilkan ikon bantuan (?) dan penjelasan ramah awam di setiap istilah akuntansi/pajak.
             </div>
           </div>
@@ -235,6 +241,7 @@ function ExperienceSettingsView() {
             type="checkbox"
             checked={beginnerGuideMode}
             onChange={(e) => setBeginnerGuideMode(e.target.checked)}
+            className="w-4 h-4 accent-[#465FFF] cursor-pointer"
           />
         </label>
       </div>
@@ -341,11 +348,13 @@ function OverviewWorkspace({
 
 export function CountimoShell() {
   const { session, logout } = useAuth();
-  const [activeAreaId, setActiveAreaId] = useState<AreaNavId>("penjualan");
-  const [activeTabId, setActiveTabId] = useState<string>("faktur");
-  const [activeDoctypeSlug, setActiveDoctypeSlug] = useState<string | null>("sales_invoice");
-  const [viewKind, setViewKind] = useState<ShellViewKind>("doctype");
+  const [activeAreaId, setActiveAreaId] = useState<AreaNavId>("beranda");
+  const [activeTabId, setActiveTabId] = useState<string>("dasbor");
+  const [activeDoctypeSlug, setActiveDoctypeSlug] = useState<string | null>(null);
+  const [viewKind, setViewKind] = useState<ShellViewKind>("overview");
   const [treeMode, setTreeMode] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [bootPayload, setBootPayload] = useState<BootPayload | null>(null);
   const [loadedSchemas, setLoadedSchemas] = useState<Record<string, UiDoctypeSchema>>({});
@@ -556,6 +565,93 @@ export function CountimoShell() {
     }
   };
 
+  const buildNewFormDefaults = useCallback(
+    (schema: UiDoctypeSchema): Record<string, unknown> => {
+      const defaults: Record<string, unknown> = {};
+      const fieldNames = new Set<string>();
+      for (const tab of schema.tabs) {
+        for (const sec of tab.sections) {
+          for (const col of sec.columns) {
+            for (const f of col.fields) {
+              fieldNames.add(f.fieldname);
+              if (f.default_value != null && f.default_value !== "") {
+                if (f.widget === "checkbox") {
+                  defaults[f.fieldname] = f.default_value === "1" || f.default_value === "true";
+                } else if (f.default_value === "Today") {
+                  defaults[f.fieldname] = new Date().toISOString().slice(0, 10);
+                } else {
+                  defaults[f.fieldname] = f.default_value;
+                }
+              }
+            }
+          }
+        }
+      }
+      const defaultCompany = session.principal?.allowed_companies?.[0];
+      if (defaultCompany && fieldNames.has("company") && !defaults.company) {
+        defaults.company = defaultCompany;
+      }
+      if (fieldNames.has("currency") && !defaults.currency) defaults.currency = "IDR";
+      if (fieldNames.has("price_list_currency") && !defaults.price_list_currency) {
+        defaults.price_list_currency = "IDR";
+      }
+      if (fieldNames.has("conversion_rate") && !defaults.conversion_rate) {
+        defaults.conversion_rate = "1";
+      }
+      if (fieldNames.has("plc_conversion_rate") && !defaults.plc_conversion_rate) {
+        defaults.plc_conversion_rate = "1";
+      }
+      if (fieldNames.has("selling_price_list") && !defaults.selling_price_list) {
+        defaults.selling_price_list = "Harga Jual Standar";
+      }
+      if (fieldNames.has("buying_price_list") && !defaults.buying_price_list) {
+        defaults.buying_price_list = "Harga Beli Standar";
+      }
+      return defaults;
+    },
+    [session.principal?.allowed_companies],
+  );
+
+  const hydrateCompanyDefaults = useCallback(
+    (slug: string, schema: UiDoctypeSchema, companyName: string) => {
+      const hasCompanyRefs = schema.tabs.some((t) =>
+        t.sections.some((s) =>
+          s.columns.some((c) =>
+            c.fields.some((f) =>
+              ["debit_to", "credit_to", "set_warehouse", "cost_center"].includes(f.fieldname),
+            ),
+          ),
+        ),
+      );
+      if (!hasCompanyRefs || !companyName) return;
+      void apiClient
+        .getDoc("company", companyName)
+        .then((comp) => {
+          setActiveForm((cur) => {
+            if (!cur || cur.slug !== slug || cur.docName !== "__new__") return cur;
+            const nextDoc = { ...cur.initialDoc };
+            if (!nextDoc.debit_to && comp.default_receivable_account) {
+              nextDoc.debit_to = comp.default_receivable_account;
+            }
+            if (!nextDoc.credit_to && comp.default_payable_account) {
+              nextDoc.credit_to = comp.default_payable_account;
+            }
+            if (!nextDoc.set_warehouse && comp.default_warehouse) {
+              nextDoc.set_warehouse = comp.default_warehouse;
+            }
+            if (!nextDoc.cost_center && comp.cost_center) {
+              nextDoc.cost_center = comp.cost_center;
+            }
+            return { ...cur, initialDoc: nextDoc };
+          });
+        })
+        .catch(() => {
+          // Abaikan bila perusahaan belum disemai
+        });
+    },
+    [],
+  );
+
   const handleCreateNew = () => {
     if (!currentSchema) return;
     setFormError(null);
@@ -568,30 +664,16 @@ export function CountimoShell() {
       });
       return;
     }
-    const defaults: Record<string, unknown> = {};
-    for (const tab of currentSchema.tabs) {
-      for (const sec of tab.sections) {
-        for (const col of sec.columns) {
-          for (const f of col.fields) {
-            if (f.default_value != null && f.default_value !== "") {
-              if (f.widget === "checkbox") {
-                defaults[f.fieldname] = f.default_value === "1" || f.default_value === "true";
-              } else if (f.default_value === "Today") {
-                defaults[f.fieldname] = new Date().toISOString().slice(0, 10);
-              } else {
-                defaults[f.fieldname] = f.default_value;
-              }
-            }
-          }
-        }
-      }
-    }
+    const defaults = buildNewFormDefaults(currentSchema);
     setActiveForm({
       slug: currentSchema.slug,
       docName: "__new__",
       initialDoc: defaults,
       mode: "modal",
     });
+    if (typeof defaults.company === "string" && defaults.company) {
+      hydrateCompanyDefaults(currentSchema.slug, currentSchema, defaults.company);
+    }
   };
 
   const handleOpenRow = async (docName: string) => {
@@ -680,6 +762,56 @@ export function CountimoShell() {
     }
   };
 
+  const handleCancelFormDoc = async () => {
+    if (!activeForm || activeForm.docName === "__new__") return;
+    setSaving(true);
+    setFormError(null);
+    try {
+      const targetName = activeForm.docName;
+      await apiClient.cancelDoc(activeForm.slug, targetName);
+      const refreshed = await apiClient.getDoc(activeForm.slug, targetName);
+      setActiveForm((cur) => (cur ? { ...cur, initialDoc: refreshed } : null));
+      setToastMsg(`Dokumen ${targetName} berhasil dibatalkan.`);
+      setTimeout(() => setToastMsg(null), 3500);
+      if (activeDoctypeSlug) {
+        void fetchList(activeDoctypeSlug, searchQuery);
+      }
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Gagal membatalkan dokumen");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleAmendFormDoc = async () => {
+    if (!activeForm || activeForm.docName === "__new__") return;
+    setSaving(true);
+    setFormError(null);
+    try {
+      const sourceName = activeForm.docName;
+      const amended = await apiClient.amendDoc(activeForm.slug, sourceName);
+      const draftDoc = await apiClient.getDoc(activeForm.slug, amended.new_name);
+      setActiveForm((cur) =>
+        cur
+          ? {
+              ...cur,
+              docName: amended.new_name,
+              initialDoc: draftDoc,
+            }
+          : null,
+      );
+      setToastMsg(`Draf revisi ${amended.new_name} berhasil dibuat dari ${sourceName}.`);
+      setTimeout(() => setToastMsg(null), 3500);
+      if (activeDoctypeSlug) {
+        void fetchList(activeDoctypeSlug, searchQuery);
+      }
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Gagal membuat revisi dokumen");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const activeFormSchema = activeForm
     ? (loadedSchemas[activeForm.slug] ?? getSchema(activeForm.slug))
     : undefined;
@@ -732,6 +864,7 @@ export function CountimoShell() {
     async (slug: string) => {
       const schema = await ensureSchema(slug);
       if (!schema) return;
+      const defaults = buildNewFormDefaults(schema);
       setActiveDoctypeSlug(slug);
       setViewKind("doctype");
       setTreeMode(false);
@@ -739,11 +872,14 @@ export function CountimoShell() {
       setActiveForm({
         slug,
         docName: "__new__",
-        initialDoc: {},
+        initialDoc: defaults,
         mode: "modal",
       });
+      if (typeof defaults.company === "string" && defaults.company) {
+        hydrateCompanyDefaults(slug, schema, defaults.company);
+      }
     },
-    [ensureSchema],
+    [ensureSchema, buildNewFormDefaults, hydrateCompanyDefaults],
   );
 
   const semanticRegistryRef = useRef<SemanticActionRegistry | null>(null);
@@ -907,9 +1043,14 @@ export function CountimoShell() {
     [activeDoctypeSlug, fetchList, searchQuery, session.access_token, session.principal?.device_id],
   );
 
+  const handleSelectSidebarTab = (areaId: AreaNavId, tab: NavSubTab, overrideSlug?: string) => {
+    setActiveAreaId(areaId);
+    handleSelectTab(tab, overrideSlug);
+  };
+
   return (
     <div
-      className="h-screen w-screen overflow-hidden flex gap-3 p-3"
+      className="h-screen w-screen overflow-hidden flex bg-gray-50 dark:bg-gray-900"
       data-countimo-route={
         viewKind === "admin_server"
           ? "/admin-server"
@@ -918,24 +1059,46 @@ export function CountimoShell() {
             : `/${activeAreaId}`
       }
     >
-      <FloatingLeftRail activeArea={activeAreaId} onSelectArea={handleSelectArea} />
+      <AppSidebar
+        activeArea={activeAreaId}
+        activeTabId={activeTabId}
+        activeDoctypeSlug={activeDoctypeSlug}
+        collapsed={sidebarCollapsed}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+        onSelectArea={handleSelectArea}
+        onSelectTab={handleSelectSidebarTab}
+        onToggleAi={() => setAiOpen((v) => !v)}
+      />
 
-      <div className="flex-1 flex flex-col min-w-0 gap-2.5">
-        <TopSegTrack
-          area={currentArea}
-          activeTabId={activeTabId}
-          activeDoctypeSlug={activeDoctypeSlug}
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
+        <AppHeader
+          sidebarCollapsed={sidebarCollapsed}
           aiOpen={aiOpen}
           serverOnline={serverOnline}
           isTier0={isTier0}
           adminOpen={viewKind === "admin_server"}
           username={session.principal?.username ?? null}
-          onSelectTab={handleSelectTab}
+          userRole={session.principal?.roles?.[0] ?? null}
+          onToggleSidebar={() => {
+            if (viewportWidth < 1280) {
+              setMobileMenuOpen((v) => !v);
+            } else {
+              setSidebarCollapsed((v) => !v);
+            }
+          }}
           onOpenCommandPalette={() => setCommandOpen(true)}
           onOpenCatalogModal={() => setCatalogOpen(true)}
           onOpenAdminConsole={() => {
             setActiveForm(null);
-            setViewKind((cur) => (cur === "admin_server" ? "doctype" : "admin_server"));
+            setViewKind((cur) => (cur === "admin_server" ? "overview" : "admin_server"));
+          }}
+          onOpenSettings={() => {
+            setActiveAreaId("setelan");
+            setActiveTabId("experience");
+            setActiveDoctypeSlug(null);
+            setActiveForm(null);
+            setViewKind("experience");
           }}
           onLogout={() => void logout()}
           onToggleAi={() => setAiOpen((v) => !v)}
@@ -977,8 +1140,9 @@ export function CountimoShell() {
           }}
         />
 
-        <main className="flex-1 flex gap-3 min-h-0">
-          <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+        <main className="flex-1 flex min-h-0 overflow-hidden">
+          <div className="flex-1 min-w-0 min-h-0 overflow-y-auto p-4 md:p-6">
+            <div className="max-w-[1536px] mx-auto flex flex-col min-h-full">
             {activeForm && activeForm.mode === "fullscreen" && activeFormSchema ? (
               <MetadataFormView
                 schema={activeFormSchema}
@@ -992,10 +1156,12 @@ export function CountimoShell() {
                   setActiveChipKey(null);
                 }}
                 onSave={handleSaveForm}
+                onCancelDoc={handleCancelFormDoc}
+                onAmendDoc={handleAmendFormDoc}
                 onAskAi={() => setAiOpen(true)}
               />
             ) : viewKind === "admin_server" && isTier0 ? (
-              <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+              <div className="flex-1 min-h-0">
                 <AdminServerConsole />
               </div>
             ) : viewKind === "report" ? (
@@ -1077,8 +1243,17 @@ export function CountimoShell() {
                 }
                 onAskAi={() => setAiOpen(true)}
               />
+            ) : viewKind === "overview" && activeAreaId === "beranda" ? (
+              <BerandaDashboard
+                manifestCount={activeManifest.length}
+                glossaryCount={activeGlossary.length}
+                manifestItems={activeManifest}
+                serverOnline={serverOnline}
+                onSelectDoctype={navigateToDoctype}
+                onOpenCatalog={() => setCatalogOpen(true)}
+              />
             ) : activeWorkspace ? (
-              <div className="flex flex-col h-full min-h-0 gap-3">
+              <div className="flex flex-col flex-1 min-h-0 gap-4">
                 {activeWorkspaces.length > 1 && (
                   <div className="flex items-center gap-1.5 overflow-x-auto pb-1 shrink-0">
                     {activeWorkspaces.map((ws) => {
@@ -1088,12 +1263,11 @@ export function CountimoShell() {
                           key={ws.name}
                           type="button"
                           onClick={() => setSelectedWorkspaceName(ws.name)}
-                          className="px-3 py-1 rounded-full text-[11.5px] font-medium whitespace-nowrap cursor-pointer"
-                          style={{
-                            backgroundColor: active ? "var(--accent-emerald)" : "var(--bg-surface)",
-                            color: active ? "#FFFFFF" : "var(--text-secondary)",
-                            border: `1px solid ${active ? "var(--accent-emerald)" : "var(--border-default)"}`,
-                          }}
+                          className={`px-3.5 py-1.5 rounded-lg text-[12.5px] font-medium whitespace-nowrap cursor-pointer border transition-colors ${
+                            active
+                              ? "bg-brand-500 text-white border-brand-500"
+                              : "bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800"
+                          }`}
                         >
                           {ws.label_id}
                         </button>
@@ -1119,6 +1293,7 @@ export function CountimoShell() {
                 onSelectDoctype={navigateToDoctype}
               />
             )}
+            </div>
           </div>
 
           <AiPanelOverlay
@@ -1145,6 +1320,8 @@ export function CountimoShell() {
             onClose={() => setActiveForm(null)}
             onExpandFullscreen={handleExpandToChip}
             onSave={handleSaveForm}
+            onCancelDoc={handleCancelFormDoc}
+            onAmendDoc={handleAmendFormDoc}
             onAskAi={() => setAiOpen(true)}
           />
         )}
@@ -1235,17 +1412,48 @@ export function CountimoShell() {
       {toastMsg && (
         <div
           role="status"
-          className="fixed bottom-4 right-4 z-50 flex items-center gap-2 px-4 py-2.5 rounded-full text-[12.5px] font-medium"
-          style={{
-            backgroundColor: "#141715",
-            color: "#FFFFFF",
-            boxShadow: "var(--shadow-popover)",
-          }}
+          className="fixed bottom-5 right-5 z-50 flex items-center gap-2.5 px-4 py-3 rounded-xl text-[13px] font-medium bg-gray-900 dark:bg-gray-800 text-white border border-gray-800 dark:border-gray-700"
+          style={{ boxShadow: "var(--shadow-popover)" }}
         >
-          <CheckCircle2 size={15} style={{ color: "#2FB383" }} />
+          <CheckCircle2 size={16} className="text-emerald-400 shrink-0" />
           <span>{toastMsg}</span>
         </div>
       )}
+    </div>
+  );
+}
+
+function AuthBrandPanel() {
+  return (
+    <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden bg-[#161950] text-white items-center justify-center p-12">
+      {/* Subtle geometric grid pattern matching TailAdmin auth */}
+      <div
+        className="absolute inset-0 opacity-[0.07]"
+        style={{
+          backgroundImage:
+            "linear-gradient(to right, #fff 1px, transparent 1px), linear-gradient(to bottom, #fff 1px, transparent 1px)",
+          backgroundSize: "48px 48px",
+        }}
+      />
+      <div className="relative z-10 max-w-lg text-center space-y-5">
+        <div className="flex items-center justify-center gap-3.5">
+          <CountimoLogoMark size={46} />
+          <span className="text-[32px] font-bold tracking-tight">Countimo</span>
+        </div>
+        <p className="m-0 text-[15px] leading-relaxed text-indigo-100/80">
+          Platform ERP Desktop modern untuk UMKM Indonesia — Akuntansi, Persediaan, Manufaktur, Kasir (POS), CoreTax DJP &amp; Asisten AI Lokal.
+        </p>
+        <div className="flex flex-wrap justify-center gap-2 pt-2">
+          {["826 DocType", "PostgreSQL 16", "CoreTax Ready", "AI Lokal"].map((tag) => (
+            <span
+              key={tag}
+              className="px-3 py-1 rounded-full text-[12px] font-medium whitespace-nowrap bg-white/10 text-indigo-100 border border-white/15"
+            >
+              {tag}
+            </span>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
@@ -1261,16 +1469,22 @@ function AuthGate() {
 
   if (session.status === "bootstrap_required") {
     return (
-      <div className="min-h-screen w-screen flex items-center justify-center p-4 overflow-y-auto">
-        <BootstrapWizard />
+      <div className="min-h-screen w-screen flex bg-white dark:bg-gray-900">
+        <div className="w-full lg:w-1/2 flex items-center justify-center p-6 md:p-10 overflow-y-auto">
+          <BootstrapWizard />
+        </div>
+        <AuthBrandPanel />
       </div>
     );
   }
 
   if (session.status === "unauthenticated") {
     return (
-      <div className="min-h-screen w-screen flex items-center justify-center p-4 overflow-y-auto">
-        <LoginView />
+      <div className="min-h-screen w-screen flex bg-white dark:bg-gray-900">
+        <div className="w-full lg:w-1/2 flex items-center justify-center p-6 md:p-10 overflow-y-auto">
+          <LoginView />
+        </div>
+        <AuthBrandPanel />
       </div>
     );
   }

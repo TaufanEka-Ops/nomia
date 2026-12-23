@@ -96,7 +96,7 @@ export function WorkspaceRenderer({
       {workspace.shortcuts.length > 0 && (
         <section className="countimo-card p-4 space-y-3">
           <div className="flex items-center gap-2 font-semibold text-[13.5px]">
-            <Layers size={15} style={{ color: "var(--accent-emerald)" }} />
+            <Layers size={16} className="text-brand-500 dark:text-brand-400" />
             <span>Pintasan Utama</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -125,7 +125,7 @@ export function WorkspaceRenderer({
                     >
                       {sc.label_id}
                     </span>
-                    <ArrowRight size={13} style={{ color: "var(--accent-emerald)" }} />
+                    <ArrowRight size={14} className="text-brand-500 dark:text-brand-400" />
                   </div>
                   <div className="text-[11px] mt-1" style={{ color: "var(--text-muted)" }}>
                     {entry ? `${entry.field_count} field • ${entry.kind}` : sc.shortcut_type}
@@ -141,7 +141,7 @@ export function WorkspaceRenderer({
         {cards.map((card) => (
           <section key={card.title} className="countimo-card p-4 flex flex-col gap-2.5">
             <div className="flex items-center gap-2 font-semibold text-[13.5px]">
-              <FolderKanban size={15} style={{ color: "var(--accent-emerald)" }} />
+              <FolderKanban size={16} className="text-brand-500 dark:text-brand-400" />
               <span>{card.title}</span>
             </div>
             <div className="flex flex-col gap-1">

@@ -2,12 +2,18 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminServerConsole } from "../admin-server/AdminServerConsole";
 import { AuthProvider, BootstrapWizard, LoginView, createDeviceKeyBridge } from "../auth";
-import { apiClient, clearApiSession } from "../engine/apiClient";
+import {
+  apiClient,
+  clearApiSession,
+  normalizeServerBaseUrl,
+  setConfiguredServerUrl,
+} from "../engine/apiClient";
 import { ThemeProvider } from "../theme/ThemeProvider";
 
 describe("Sub-Milestone 1A Auth, Device Key, & Admin Server Console (S1A-4)", () => {
   beforeEach(() => {
     clearApiSession();
+    setConfiguredServerUrl("");
     vi.restoreAllMocks();
   });
 
@@ -331,5 +337,69 @@ describe("Sub-Milestone 1A Auth, Device Key, & Admin Server Console (S1A-4)", ()
 
     fireEvent.click(screen.getByRole("tab", { name: /Jaringan & Tunnel/i }));
     await waitFor(() => expect(screen.getByText(/Terdeteksi/)).toBeInTheDocument());
+  });
+
+  it("allows configuring a remote LAN/Tunnel server URL in LoginView and rejects unsafe URLs", async () => {
+    expect(() => normalizeServerBaseUrl("ftp://192.168.1.10:8443")).toThrow(/http/i);
+    expect(() => normalizeServerBaseUrl("http://user:pass@192.168.1.10:8443")).toThrow(
+      /kata sandi/i,
+    );
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      return new Response(
+        JSON.stringify({
+          principal: {
+            auth_account_id: "acc-lan",
+            user_id: "kasir@toko.id",
+            username: "kasir",
+            tier: "tier3_staff",
+            device_id: "dev-lan",
+            session_id: "sess-lan",
+            roles: ["Sales User"],
+            module_profile: null,
+            allowed_companies: ["PT UAT Sejahtera"],
+            ai_policy: {
+              ai_enabled: true,
+              ai_mode: "draft_only",
+              allowed_llm_providers: ["ollama"],
+              max_transaction_amount_ai: "1000000",
+              blocked_tools: [],
+            },
+          },
+          tokens: {
+            access_token: "tok-lan",
+            refresh_token: "ref-lan",
+            expires_in_seconds: 900,
+          },
+        }),
+        { status: 200, headers: { "x-called-url": String(input) } },
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <ThemeProvider>
+        <AuthProvider>
+          <LoginView />
+        </AuthProvider>
+      </ThemeProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Pengaturan Alamat Server/i }));
+    fireEvent.change(screen.getByLabelText(/Alamat Server Countimo/i), {
+      target: { value: "http://192.168.10.50:8443/" },
+    });
+    fireEvent.change(screen.getByLabelText(/Nama Pengguna/i), {
+      target: { value: "kasir" },
+    });
+    fireEvent.change(screen.getByLabelText(/Kata Sandi/i), {
+      target: { value: "Kasir#2026" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^Masuk$/i }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(String(fetchMock.mock.calls[0][0])).toBe(
+      "http://192.168.10.50:8443/api/v1/auth/login",
+    );
   });
 });

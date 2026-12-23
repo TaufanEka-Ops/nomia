@@ -22,6 +22,12 @@ interface AuthContextValue {
     recoveryCode?: string;
     deviceName?: string;
   }) => Promise<LoginResponse>;
+  registerWithCode: (params: {
+    registrationCode: string;
+    username: string;
+    password: string;
+    deviceName: string;
+  }) => Promise<LoginResponse>;
   bootstrapTier0: (params: {
     setupToken: string;
     username: string;
@@ -105,9 +111,11 @@ export function AuthProvider({
       recoveryCode?: string;
       deviceName?: string;
     }) => {
-      const dev = await deviceBridge.getOrCreateDeviceKey();
+      // Tier 0 login wajib memakai Server Device Key yang sama dengan saat bootstrap
+      // (profil "server"), bukan key default perangkat desktop.
+      const dev = await deviceBridge.getOrCreateDeviceKey("server");
       const challenge = `countimo-login:${params.username}:${dev.device_id}`;
-      const signed = await deviceBridge.signChallenge(challenge);
+      const signed = await deviceBridge.signChallenge(challenge, "server");
       const resp = await apiClient.auth.login({
         username: params.username,
         password: params.password,
@@ -118,6 +126,33 @@ export function AuthProvider({
         challenge,
         device_name: params.deviceName ?? "Desktop Countimo",
         device_public_key_ed25519_b64: signed.public_key_ed25519_b64,
+      });
+      applyLoginResponse(resp);
+      return resp;
+    },
+    [deviceBridge, applyLoginResponse],
+  );
+
+  const registerWithCode = useCallback(
+    async (params: {
+      registrationCode: string;
+      username: string;
+      password: string;
+      deviceName: string;
+    }) => {
+      const codeNorm = params.registrationCode.trim().toUpperCase();
+      const dev = await deviceBridge.getOrCreateDeviceKey("client");
+      const challenge = `countimo-register:${codeNorm}:${dev.device_id}`;
+      const signed = await deviceBridge.signChallenge(challenge, "client");
+      const resp = await apiClient.auth.registerWithCode({
+        registration_code: codeNorm,
+        username: params.username.trim(),
+        password: params.password,
+        device_name: params.deviceName.trim() || "PC Klien Countimo",
+        device_id: signed.device_id,
+        device_public_key_ed25519_b64: signed.public_key_ed25519_b64,
+        device_signature_b64: signed.signature_b64,
+        challenge,
       });
       applyLoginResponse(resp);
       return resp;
@@ -175,6 +210,7 @@ export function AuthProvider({
       deviceBridge,
       refreshBootstrapStatus,
       login,
+      registerWithCode,
       bootstrapTier0,
       logout,
     }),
@@ -184,6 +220,7 @@ export function AuthProvider({
       deviceBridge,
       refreshBootstrapStatus,
       login,
+      registerWithCode,
       bootstrapTier0,
       logout,
     ],

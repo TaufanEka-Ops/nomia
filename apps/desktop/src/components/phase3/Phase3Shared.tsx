@@ -47,12 +47,7 @@ export function PageHeader({
           type="button"
           onClick={onReload}
           disabled={loading || reloadDisabled}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] cursor-pointer disabled:opacity-60"
-          style={{
-            backgroundColor: "var(--bg-surface)",
-            border: "1px solid var(--border-default)",
-            color: "var(--text-primary)",
-          }}
+          className="countimo-btn-secondary inline-flex items-center gap-1.5 h-9 px-3.5 cursor-pointer disabled:opacity-60"
         >
           <RefreshCw size={13} className={loading ? "animate-spin" : undefined} />
           Muat Ulang
@@ -76,12 +71,7 @@ export function PrimaryButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="px-3 py-1.5 rounded-full text-[12px] font-medium cursor-pointer disabled:opacity-60"
-      style={{
-        backgroundColor: "var(--accent-emerald)",
-        color: "#FFFFFF",
-        border: "1px solid var(--accent-emerald)",
-      }}
+      className="countimo-btn-primary px-3.5 h-9 cursor-pointer disabled:opacity-60"
     >
       {children}
     </button>
@@ -130,12 +120,12 @@ export function Field({
 }
 
 export const inputStyle: React.CSSProperties = {
-  backgroundColor: "var(--bg-subtle)",
-  border: "1px solid var(--border-default)",
+  backgroundColor: "var(--bg-surface)",
+  border: "1px solid var(--border-strong)",
   color: "var(--text-primary)",
-  borderRadius: "10px",
-  padding: "6px 10px",
-  fontSize: "12px",
+  borderRadius: "8px",
+  padding: "7px 11px",
+  fontSize: "13px",
 };
 
 export function StatCard({
@@ -255,19 +245,17 @@ export function TabButtons({
   onSelect: (id: string) => void;
 }) {
   return (
-    <div className="flex flex-wrap gap-1.5">
+    <div className="inline-flex flex-wrap gap-1 p-1 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200/70 dark:border-gray-700/60">
       {tabs.map((tab) => (
         <button
           key={tab.id}
           type="button"
           onClick={() => onSelect(tab.id)}
-          className="px-3 py-1 rounded-full text-[12px] cursor-pointer"
-          style={{
-            backgroundColor:
-              active === tab.id ? "var(--accent-emerald)" : "var(--bg-subtle)",
-            color: active === tab.id ? "#FFFFFF" : "var(--text-primary)",
-            border: "1px solid var(--border-default)",
-          }}
+          className={`px-3 py-1.5 rounded-md border-0 text-[12.5px] font-medium cursor-pointer transition-all ${
+            active === tab.id
+              ? "bg-white dark:bg-gray-900 text-brand-600 dark:text-brand-400 shadow-xs"
+              : "bg-transparent text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
+          }`}
         >
           {tab.label}
         </button>

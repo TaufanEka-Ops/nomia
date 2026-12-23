@@ -9,8 +9,8 @@ use chrono::Utc;
 use countimo_rbac::auth_service::validate_ed25519_pubkey_and_fingerprint;
 use countimo_rbac::store::DeviceSessionRecord;
 use countimo_rbac::{
-    AuthStore, BootstrapRequest, BootstrapResponse, LoginRequest, LoginResponse, RequestContext,
-    TotpEnrollment,
+    AuthStore, BootstrapRequest, BootstrapResponse, LoginRequest, LoginResponse,
+    RegisterWithCodeRequest, RequestContext, TotpEnrollment,
 };
 use countimo_types::{AuthPrincipal, DevicePublicKeyInfo};
 use serde::Deserialize;
@@ -111,6 +111,7 @@ pub fn router() -> Router<AppState> {
             post(bootstrap_totp_enroll),
         )
         .route("/api/v1/auth/bootstrap", post(bootstrap))
+        .route("/api/v1/auth/register", post(register_with_code))
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/totp/enroll", post(totp_enroll))
         .route("/api/v1/auth/totp/verify", post(totp_verify))
@@ -167,6 +168,15 @@ async fn bootstrap(
     Json(req): Json<BootstrapRequest>,
 ) -> Result<(StatusCode, Json<BootstrapResponse>), ServerError> {
     let resp = state.auth_service.bootstrap_tier0(req, net.0).await?;
+    Ok((StatusCode::CREATED, Json(resp)))
+}
+
+async fn register_with_code(
+    State(state): State<AppState>,
+    net: ClientNetContext,
+    Json(req): Json<RegisterWithCodeRequest>,
+) -> Result<(StatusCode, Json<LoginResponse>), ServerError> {
+    let resp = state.auth_service.register_with_code(req, net.0).await?;
     Ok((StatusCode::CREATED, Json(resp)))
 }
 

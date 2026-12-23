@@ -394,6 +394,14 @@ async fn run_serve(config: &RuntimeConfig) -> Result<(), Box<dyn std::error::Err
         state.registry.clone(),
         StdDuration::from_secs(config.scheduler_interval_secs),
     );
+    let repost_interval_secs = if config.scheduler_interval_secs == 0 {
+        0
+    } else {
+        config.scheduler_interval_secs.min(15)
+    };
+    let repost_worker =
+        countimo_server::repost_worker::RepostItemValuationWorker::new(state.pool.clone())
+            .spawn_with_interval(StdDuration::from_secs(repost_interval_secs));
     let app = countimo_server::build_app_with_state(state);
     let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;
     axum::serve(
@@ -403,6 +411,7 @@ async fn run_serve(config: &RuntimeConfig) -> Result<(), Box<dyn std::error::Err
     .with_graceful_shutdown(shutdown_signal())
     .await?;
     scheduler.abort();
+    repost_worker.abort();
     Ok(())
 }
 

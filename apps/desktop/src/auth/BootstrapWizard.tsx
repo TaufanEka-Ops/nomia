@@ -60,20 +60,19 @@ export function BootstrapWizard({
 
   if (recoveryCodes) {
     return (
-      <div className="countimo-card p-6 max-w-xl mx-auto space-y-4">
-        <div className="flex items-center gap-2 text-[16px] font-semibold" style={{ color: "var(--accent-emerald)" }}>
+      <div className="w-full max-w-lg mx-auto rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-white/[0.03] p-6 space-y-4">
+        <div className="flex items-center gap-2.5 text-[16px] font-semibold text-emerald-600 dark:text-emerald-400">
           <ShieldCheck size={20} />
           <span>Bootstrap Admin Server (Tier 0) Selesai &amp; Terkunci Permanen</span>
         </div>
-        <p className="text-[12.5px] m-0" style={{ color: "var(--text-secondary)" }}>
+        <p className="text-[13px] m-0 text-gray-600 dark:text-gray-400">
           Simpan 8 kode pemulihan (*Recovery Codes*) di tempat aman. Kode hanya ditampilkan satu kali ini:
         </p>
-        <div className="grid grid-cols-2 gap-2" data-testid="recovery-codes-grid">
+        <div className="grid grid-cols-2 gap-2.5" data-testid="recovery-codes-grid">
           {recoveryCodes.map((code) => (
             <code
               key={code}
-              className="px-3 py-2 rounded-[8px] text-[12.5px] font-mono text-center"
-              style={{ backgroundColor: "var(--bg-subtle)", border: "1px solid var(--border-default)" }}
+              className="px-3 py-2.5 rounded-lg text-[13px] font-mono text-center bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white"
             >
               {code}
             </code>
@@ -84,24 +83,23 @@ export function BootstrapWizard({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="countimo-card p-6 max-w-xl mx-auto space-y-4">
-      <div className="flex items-center gap-2">
-        <KeyRound size={20} style={{ color: "var(--accent-emerald)" }} />
-        <div>
-          <h2 className="m-0 text-[16px] font-semibold">
-            Setup Awal Admin Server (Tier 0 — Loopback Lokal)
-          </h2>
-          <p className="m-0 text-[12px]" style={{ color: "var(--text-secondary)" }}>
-            Hanya tersedia dari 127.0.0.1 / ::1 dengan One-Time Setup Token &amp; 2FA TOTP wajib.
-          </p>
+    <form onSubmit={handleSubmit} className="w-full max-w-lg mx-auto space-y-5">
+      <div className="space-y-1.5">
+        <div className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-brand-50 dark:bg-brand-500/15 text-brand-500 dark:text-brand-400 mb-1">
+          <KeyRound size={20} />
         </div>
+        <h2 className="m-0 text-[24px] font-bold tracking-tight text-gray-900 dark:text-white">
+          Setup Awal Admin Server (Tier 0)
+        </h2>
+        <p className="m-0 text-[13.5px] text-gray-500 dark:text-gray-400">
+          Hanya tersedia dari loopback lokal (127.0.0.1 / ::1) dengan Setup Token &amp; 2FA TOTP wajib.
+        </p>
       </div>
 
       {error && (
         <div
           role="alert"
-          className="px-3 py-2 rounded-[8px] text-[12px]"
-          style={{ backgroundColor: "#FDECEC", color: "#B42318" }}
+          className="px-4 py-3 rounded-lg text-[13px] border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400"
         >
           {error}
         </div>
@@ -158,19 +156,14 @@ export function BootstrapWizard({
           />
         </label>
 
-        <div className="p-3 rounded-[10px] space-y-2" style={{ backgroundColor: "var(--bg-subtle)" }}>
+        <div className="p-4 rounded-xl space-y-2.5 bg-gray-50 dark:bg-white/[0.03] border border-gray-200 dark:border-gray-800">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[12px] font-semibold">Aktivasi 2FA TOTP (Wajib Tier 0)</span>
+            <span className="text-[13px] font-semibold text-gray-900 dark:text-white">Aktivasi 2FA TOTP (Wajib Tier 0)</span>
             <button
               type="button"
               onClick={handleEnrollTotp}
               disabled={loading}
-              className="px-3 py-1 rounded-full text-[11.5px] font-medium cursor-pointer"
-              style={{
-                backgroundColor: "var(--accent-emerald)",
-                color: "#FFFFFF",
-                border: "none",
-              }}
+              className="countimo-btn-primary px-3 py-1.5 cursor-pointer"
             >
               Buat Kode TOTP 2FA
             </button>
@@ -203,8 +196,7 @@ export function BootstrapWizard({
       <button
         type="submit"
         disabled={loading}
-        className="w-full py-2.5 rounded-full text-[13px] font-semibold cursor-pointer"
-        style={{ backgroundColor: "var(--accent-emerald)", color: "#FFFFFF", border: "none" }}
+        className="countimo-btn-primary w-full h-11 text-[14px] font-medium cursor-pointer disabled:opacity-60"
       >
         {loading ? "Memproses..." : "Kunci & Selesaikan Bootstrap Admin Server"}
       </button>

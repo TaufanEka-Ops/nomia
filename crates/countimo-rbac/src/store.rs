@@ -111,6 +111,22 @@ impl DeviceKeyVerifier for Ed25519DeviceKeyVerifier {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RegistrationCodeRecord {
+    pub code_id: String,
+    pub code: String,
+    pub label: String,
+    pub default_tier: UserTier,
+    pub roles: Vec<String>,
+    pub allowed_companies: Vec<String>,
+    pub max_uses: u32,
+    pub used_count: u32,
+    pub is_active: bool,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub created_by: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuthAccountRecord {
     pub auth_account_id: String,
     pub user_id: String,
@@ -358,6 +374,20 @@ pub trait AuthStore: Send + Sync {
         doctype: Option<&str>,
     ) -> BoxFuture<'_, Vec<AuthorizationRuleRecord>>;
     fn upsert_authorization_rule(&self, rule: AuthorizationRuleRecord) -> BoxFuture<'_, ()>;
+
+    fn create_registration_code(&self, rec: RegistrationCodeRecord) -> BoxFuture<'_, ()>;
+    fn list_registration_codes(&self) -> BoxFuture<'_, Vec<RegistrationCodeRecord>>;
+    fn get_registration_code_by_code(
+        &self,
+        code: &str,
+    ) -> BoxFuture<'_, Option<RegistrationCodeRecord>>;
+    /// Atomically increments `used_count` if code is active, not expired, and `used_count < max_uses`.
+    fn consume_registration_code(
+        &self,
+        code: &str,
+        now: DateTime<Utc>,
+    ) -> BoxFuture<'_, Option<RegistrationCodeRecord>>;
+    fn revoke_registration_code(&self, code_id: &str) -> BoxFuture<'_, bool>;
 }
 
 #[derive(Default)]
@@ -372,6 +402,7 @@ struct MemoryState {
     module_profiles: BTreeMap<String, ModuleProfileRecord>,
     user_permissions: BTreeMap<String, StoredUserPermission>,
     authorization_rules: BTreeMap<String, AuthorizationRuleRecord>,
+    registration_codes: BTreeMap<String, RegistrationCodeRecord>,
 }
 
 /// Pure in-memory `AuthStore` adapter for unit and HTTP tests (`S1A-1`, `S1A-2`).
@@ -834,6 +865,79 @@ impl AuthStore for InMemoryAuthStore {
             let mut g = self.inner.write().expect("mem store lock");
             g.authorization_rules.insert(rule.id.clone(), rule);
             Ok(())
+        })
+    }
+
+    fn create_registration_code(&self, rec: RegistrationCodeRecord) -> BoxFuture<'_, ()> {
+        Box::pin(async move {
+            let mut g = self.inner.write().expect("auth store lock");
+            g.registration_codes.insert(rec.code_id.clone(), rec);
+            Ok(())
+        })
+    }
+
+    fn list_registration_codes(&self) -> BoxFuture<'_, Vec<RegistrationCodeRecord>> {
+        Box::pin(async move {
+            let g = self.inner.read().expect("auth store lock");
+            let mut out: Vec<_> = g.registration_codes.values().cloned().collect();
+            out.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+            Ok(out)
+        })
+    }
+
+    fn get_registration_code_by_code(
+        &self,
+        code: &str,
+    ) -> BoxFuture<'_, Option<RegistrationCodeRecord>> {
+        let target = code.trim().to_ascii_uppercase();
+        Box::pin(async move {
+            let g = self.inner.read().expect("auth store lock");
+            Ok(g
+                .registration_codes
+                .values()
+                .find(|r| r.code.eq_ignore_ascii_case(&target))
+                .cloned())
+        })
+    }
+
+    fn consume_registration_code(
+        &self,
+        code: &str,
+        now: DateTime<Utc>,
+    ) -> BoxFuture<'_, Option<RegistrationCodeRecord>> {
+        let target = code.trim().to_ascii_uppercase();
+        Box::pin(async move {
+            let mut g = self.inner.write().expect("auth store lock");
+            let matched = g
+                .registration_codes
+                .values_mut()
+                .find(|r| r.code.eq_ignore_ascii_case(&target));
+            let Some(rec) = matched else {
+                return Ok(None);
+            };
+            if !rec.is_active || rec.used_count >= rec.max_uses {
+                return Ok(None);
+            }
+            if let Some(exp) = rec.expires_at
+                && exp <= now
+            {
+                return Ok(None);
+            }
+            rec.used_count = rec.used_count.saturating_add(1);
+            Ok(Some(rec.clone()))
+        })
+    }
+
+    fn revoke_registration_code(&self, code_id: &str) -> BoxFuture<'_, bool> {
+        let id = code_id.to_owned();
+        Box::pin(async move {
+            let mut g = self.inner.write().expect("auth store lock");
+            if let Some(rec) = g.registration_codes.get_mut(&id) {
+                rec.is_active = false;
+                Ok(true)
+            } else {
+                Ok(false)
+            }
         })
     }
 }
@@ -2092,4 +2196,146 @@ impl AuthStore for PgAuthStore {
             Ok(())
         })
     }
+
+    fn create_registration_code(&self, rec: RegistrationCodeRecord) -> BoxFuture<'_, ()> {
+        Box::pin(async move {
+            let code_id = validate_uuid_str(&rec.code_id, "code_id")?;
+            let created_by = rec
+                .created_by
+                .as_deref()
+                .map(|s| validate_uuid_str(s, "created_by"))
+                .transpose()?;
+            let roles_json = serde_json::to_value(&rec.roles)
+                .map_err(|e| RbacError::Storage(e.to_string()))?;
+            let companies_json = serde_json::to_value(&rec.allowed_companies)
+                .map_err(|e| RbacError::Storage(e.to_string()))?;
+            sqlx::query(
+                "INSERT INTO \"sys_registration_code\" (\"code_id\", \"code\", \"label\", \"default_tier\", \"roles\", \"allowed_companies\", \"max_uses\", \"used_count\", \"is_active\", \"expires_at\", \"created_by\", \"created_at\")
+                 VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::uuid, $12)",
+            )
+            .bind(code_id)
+            .bind(&rec.code)
+            .bind(&rec.label)
+            .bind(rec.default_tier.as_u8() as i16)
+            .bind(roles_json)
+            .bind(companies_json)
+            .bind(rec.max_uses as i32)
+            .bind(rec.used_count as i32)
+            .bind(rec.is_active)
+            .bind(rec.expires_at)
+            .bind(created_by)
+            .bind(rec.created_at)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| RbacError::Storage(e.to_string()))?;
+            Ok(())
+        })
+    }
+
+    fn list_registration_codes(&self) -> BoxFuture<'_, Vec<RegistrationCodeRecord>> {
+        Box::pin(async move {
+            let rows = sqlx::query(
+                "SELECT \"code_id\"::text AS \"code_id\", \"code\", \"label\", \"default_tier\", \"roles\", \"allowed_companies\", \"max_uses\", \"used_count\", \"is_active\", \"expires_at\", \"created_by\"::text AS \"created_by\", \"created_at\"
+                 FROM \"sys_registration_code\" ORDER BY \"created_at\" DESC",
+            )
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| RbacError::Storage(e.to_string()))?;
+            rows.into_iter().map(map_registration_code_row).collect()
+        })
+    }
+
+    fn get_registration_code_by_code(
+        &self,
+        code: &str,
+    ) -> BoxFuture<'_, Option<RegistrationCodeRecord>> {
+        let target = code.trim().to_ascii_uppercase();
+        Box::pin(async move {
+            let row = sqlx::query(
+                "SELECT \"code_id\"::text AS \"code_id\", \"code\", \"label\", \"default_tier\", \"roles\", \"allowed_companies\", \"max_uses\", \"used_count\", \"is_active\", \"expires_at\", \"created_by\"::text AS \"created_by\", \"created_at\"
+                 FROM \"sys_registration_code\" WHERE UPPER(\"code\") = $1",
+            )
+            .bind(target)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| RbacError::Storage(e.to_string()))?;
+            row.map(map_registration_code_row).transpose()
+        })
+    }
+
+    fn consume_registration_code(
+        &self,
+        code: &str,
+        now: DateTime<Utc>,
+    ) -> BoxFuture<'_, Option<RegistrationCodeRecord>> {
+        let target = code.trim().to_ascii_uppercase();
+        Box::pin(async move {
+            let row = sqlx::query(
+                "UPDATE \"sys_registration_code\"
+                 SET \"used_count\" = \"used_count\" + 1
+                 WHERE UPPER(\"code\") = $1
+                   AND \"is_active\" = TRUE
+                   AND \"used_count\" < \"max_uses\"
+                   AND (\"expires_at\" IS NULL OR \"expires_at\" > $2)
+                 RETURNING \"code_id\"::text AS \"code_id\", \"code\", \"label\", \"default_tier\", \"roles\", \"allowed_companies\", \"max_uses\", \"used_count\", \"is_active\", \"expires_at\", \"created_by\"::text AS \"created_by\", \"created_at\"",
+            )
+            .bind(target)
+            .bind(now)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| RbacError::Storage(e.to_string()))?;
+            row.map(map_registration_code_row).transpose()
+        })
+    }
+
+    fn revoke_registration_code(&self, code_id: &str) -> BoxFuture<'_, bool> {
+        let id = code_id.to_owned();
+        Box::pin(async move {
+            let id = validate_uuid_str(&id, "code_id")?;
+            let res = sqlx::query(
+                "UPDATE \"sys_registration_code\" SET \"is_active\" = FALSE WHERE \"code_id\" = $1::uuid",
+            )
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| RbacError::Storage(e.to_string()))?;
+            Ok(res.rows_affected() > 0)
+        })
+    }
+}
+
+fn map_registration_code_row(row: sqlx::postgres::PgRow) -> Result<RegistrationCodeRecord, RbacError> {
+    let tier_raw: i16 = row
+        .try_get("default_tier")
+        .map_err(|e| RbacError::Storage(e.to_string()))?;
+    let default_tier = UserTier::try_from(tier_raw as u8)
+        .unwrap_or(UserTier::Tier3Staff);
+    let roles_val: Value = row
+        .try_get("roles")
+        .unwrap_or_else(|_| Value::Array(vec![]));
+    let companies_val: Value = row
+        .try_get("allowed_companies")
+        .unwrap_or_else(|_| Value::Array(vec![]));
+    let max_uses: i32 = row.try_get("max_uses").unwrap_or(1);
+    let used_count: i32 = row.try_get("used_count").unwrap_or(0);
+    Ok(RegistrationCodeRecord {
+        code_id: row
+            .try_get("code_id")
+            .map_err(|e| RbacError::Storage(e.to_string()))?,
+        code: row
+            .try_get("code")
+            .map_err(|e| RbacError::Storage(e.to_string()))?,
+        label: row.try_get("label").unwrap_or_default(),
+        default_tier,
+        roles: serde_json::from_value(roles_val).unwrap_or_default(),
+        allowed_companies: serde_json::from_value(companies_val).unwrap_or_default(),
+        max_uses: max_uses.max(1) as u32,
+        used_count: used_count.max(0) as u32,
+        is_active: row.try_get("is_active").unwrap_or(false),
+        expires_at: row.try_get("expires_at").ok().flatten(),
+        created_by: row.try_get("created_by").ok().flatten(),
+        created_at: row
+            .try_get("created_at")
+            .map_err(|e| RbacError::Storage(e.to_string()))?,
+    })
 }

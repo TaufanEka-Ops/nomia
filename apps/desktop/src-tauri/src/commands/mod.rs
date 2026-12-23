@@ -14,8 +14,13 @@ pub struct BackendConfig {
 
 #[tauri::command]
 pub fn ping_backend_config() -> BackendConfig {
+    let api_base_url = std::env::var("COUNTIMO_API_URL")
+        .ok()
+        .map(|url| url.trim().trim_end_matches('/').to_owned())
+        .filter(|url| url.starts_with("http://") || url.starts_with("https://"))
+        .unwrap_or_else(|| "http://127.0.0.1:8443".to_owned());
     BackendConfig {
-        api_base_url: "http://127.0.0.1:8443".to_owned(),
+        api_base_url,
         mode: "phase_1_contracts".to_owned(),
         default_status_label: DocStatus::Draft.label_id(),
     }

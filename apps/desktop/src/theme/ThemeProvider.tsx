@@ -32,6 +32,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute("data-theme", theme);
+    root.classList.toggle("dark", theme === "dark");
     root.setAttribute("data-density", density);
     root.setAttribute("data-reduce-motion", reduceMotion ? "true" : "false");
   }, [theme, density, reduceMotion]);

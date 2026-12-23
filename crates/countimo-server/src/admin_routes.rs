@@ -9,9 +9,9 @@ use chrono::Utc;
 use countimo_metadata::DocPermSpec;
 use countimo_rbac::store::{
     AuditLogEntry, AuthAccountRecord, AuthorizationRuleRecord, CustomDocPermRecord,
-    ModuleProfileRecord, StoredUserPermission,
+    ModuleProfileRecord, RegistrationCodeRecord, StoredUserPermission,
 };
-use countimo_rbac::{AuthStore, PolicyGate};
+use countimo_rbac::{AuthStore, PolicyGate, generate_registration_code};
 use countimo_types::{AiAccountPolicy, AiMode, KillSwitchState, UserTier};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -123,6 +123,14 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/admin/flow-runs", get(list_flow_runs))
         .route("/api/v1/admin/backup", post(create_backup))
         .route("/api/v1/admin/restore", post(restore_backup))
+        .route(
+            "/api/v1/admin/registration-codes",
+            get(list_registration_codes).post(create_registration_code),
+        )
+        .route(
+            "/api/v1/admin/registration-codes/{id}/revoke",
+            post(revoke_registration_code),
+        )
         .route("/api/v1/admin/network/status", get(network_status))
         .route("/api/v1/admin/network/profile", post(save_network_profile))
         .route("/api/v1/admin/network/probe", post(probe_network))
@@ -1099,6 +1107,89 @@ async fn save_network_profile(
 struct ProbeNetworkReq {
     host: String,
     port: u16,
+}
+
+#[derive(Debug, Deserialize)]
+struct CreateRegistrationCodeReq {
+    #[serde(default)]
+    label: String,
+    #[serde(default = "default_reg_tier")]
+    default_tier: UserTier,
+    #[serde(default)]
+    allowed_companies: Vec<String>,
+    #[serde(default = "default_max_uses")]
+    max_uses: u32,
+    #[serde(default)]
+    expires_in_hours: Option<i64>,
+}
+
+fn default_reg_tier() -> UserTier {
+    UserTier::Tier3Staff
+}
+
+fn default_max_uses() -> u32 {
+    5
+}
+
+async fn list_registration_codes(
+    State(state): State<AppState>,
+    Tier0Admin(_admin): Tier0Admin,
+) -> Result<Json<Vec<RegistrationCodeRecord>>, ServerError> {
+    let items = state.auth_store.list_registration_codes().await?;
+    Ok(Json(items))
+}
+
+async fn create_registration_code(
+    State(state): State<AppState>,
+    Tier0Admin(admin): Tier0Admin,
+    Json(req): Json<CreateRegistrationCodeReq>,
+) -> Result<(StatusCode, Json<RegistrationCodeRecord>), ServerError> {
+    if req.default_tier.is_admin_server() {
+        return Err(ServerError::Validation(
+            "kode registrasi tidak boleh dipakai untuk membuat akun Admin Server (Tier 0)"
+                .to_owned(),
+        ));
+    }
+    let max_uses = req.max_uses.clamp(1, 500);
+    let now = Utc::now();
+    let expires_at = req
+        .expires_in_hours
+        .filter(|h| *h > 0)
+        .map(|h| now + chrono::Duration::hours(h));
+    let roles = vec![
+        "All".to_owned(),
+        "Desk User".to_owned(),
+        "Employee".to_owned(),
+        "Flow User".to_owned(),
+    ];
+    let rec = RegistrationCodeRecord {
+        code_id: Uuid::new_v4().to_string(),
+        code: generate_registration_code(),
+        label: req.label.trim().to_owned(),
+        default_tier: req.default_tier,
+        roles,
+        allowed_companies: req.allowed_companies,
+        max_uses,
+        used_count: 0,
+        is_active: true,
+        expires_at,
+        created_by: Some(admin.principal.auth_account_id.clone()),
+        created_at: now,
+    };
+    state.auth_store.create_registration_code(rec.clone()).await?;
+    Ok((StatusCode::CREATED, Json(rec)))
+}
+
+async fn revoke_registration_code(
+    State(state): State<AppState>,
+    Tier0Admin(_admin): Tier0Admin,
+    Path(code_id): Path<String>,
+) -> Result<Json<Value>, ServerError> {
+    let ok = state.auth_store.revoke_registration_code(&code_id).await?;
+    if !ok {
+        return Err(ServerError::NotFound("kode registrasi tidak ditemukan".to_owned()));
+    }
+    Ok(Json(json!({ "ok": true, "code_id": code_id })))
 }
 
 async fn probe_network(

@@ -385,3 +385,88 @@ async fn repost_worker_replays_backdated_receipt_and_appends_balanced_delta_gl()
 
     assert!(worker.pending_count().await.unwrap() < pending_before);
 }
+
+#[tokio::test]
+async fn spawned_repost_worker_continues_past_failed_row_and_drains_automatically() {
+    let pool = setup_pool().await;
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let bad_company = format!("PT Repost Gagal {suffix}");
+    let ok_company = format!("PT Repost Sukses {suffix}");
+    let bad_queue = format!("RIV-BAD-{suffix}");
+    let ok_queue = format!("RIV-OK-{suffix}");
+
+    // Bad company intentionally lacks GL stock accounts so process_queue_row fails when events exist
+    sqlx::query(
+        "INSERT INTO doc_company (name, company_name, default_currency, valuation_method, enable_perpetual_inventory) \
+         VALUES ($1, $1, 'IDR', 'FIFO', TRUE), ($2, $2, 'IDR', 'FIFO', FALSE)",
+    )
+    .bind(&bad_company)
+    .bind(&ok_company)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO doc_stock_ledger_entry \
+            (name, posting_date, posting_time, company, item_code, warehouse, actual_qty, \
+             incoming_rate, valuation_rate, qty_after_transaction, stock_value, \
+             stock_value_difference, voucher_type, voucher_no, is_cancelled) \
+         VALUES ($1, '2026-02-01'::date, '09:00'::time, $2, 'ITM-BAD', 'WH-BAD', 2, \
+                 100, 100, 2, 200, 200, 'Purchase Receipt', 'PR-BAD', FALSE)",
+    )
+    .bind(format!("SLE-BAD-{suffix}"))
+    .bind(&bad_company)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // OK queue has 0 SLE events -> completes cleanly with 0 delta GL
+    sqlx::query(
+        "INSERT INTO doc_repost_item_valuation \
+            (name, company, item_code, warehouse, posting_date, status, based_on, creation) \
+         VALUES \
+            ($1, $2, 'ITM-BAD', 'WH-BAD', '2026-02-02'::date, 'Queued', 'Item and Warehouse', NOW() - INTERVAL '1 second'), \
+            ($3, $4, 'ITM-OK', 'WH-OK', '2026-02-02'::date, 'Queued', 'Item and Warehouse', NOW())",
+    )
+    .bind(&bad_queue)
+    .bind(&bad_company)
+    .bind(&ok_queue)
+    .bind(&ok_company)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let handle = RepostItemValuationWorker::new(pool.clone())
+        .spawn_with_interval(std::time::Duration::from_millis(40));
+
+    let mut finished = false;
+    for _ in 0..40 {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let ok_status: String =
+            sqlx::query_scalar("SELECT status FROM doc_repost_item_valuation WHERE name = $1")
+                .bind(&ok_queue)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        if ok_status == "Completed" {
+            finished = true;
+            break;
+        }
+    }
+    handle.abort();
+    assert!(
+        finished,
+        "worker latar belakang wajib memproses antrean sehat meski ada baris Failed"
+    );
+
+    let bad_status: String =
+        sqlx::query_scalar("SELECT status FROM doc_repost_item_valuation WHERE name = $1")
+            .bind(&bad_queue)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(bad_status, "Failed");
+}

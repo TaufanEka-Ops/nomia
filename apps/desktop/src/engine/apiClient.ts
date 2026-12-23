@@ -69,6 +69,13 @@ export interface CancelOutcome {
   reversed_gl: number;
 }
 
+export interface AmendOutcome {
+  source: string;
+  amended_from: string;
+  new_name: string;
+  docstatus: number;
+}
+
 export interface TreeNodeItem {
   name: string;
   title: string;
@@ -94,6 +101,21 @@ export interface TokenPair {
   access_token: string;
   refresh_token: string;
   expires_in_seconds: number;
+}
+
+export interface RegistrationCodeItem {
+  code_id: string;
+  code: string;
+  label: string;
+  default_tier: UserTier;
+  roles: string[];
+  allowed_companies: string[];
+  max_uses: number;
+  used_count: number;
+  is_active: boolean;
+  expires_at: string | null;
+  created_by: string | null;
+  created_at: string;
 }
 
 export interface LoginResponse {
@@ -201,6 +223,83 @@ export class ApiHttpError extends Error {
 }
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:8443";
+const SERVER_URL_STORAGE_KEY = "countimo.server_base_url";
+let memoryServerBaseUrl: string | null = null;
+
+function readStorageItem(key: string): string | null {
+  try {
+    const desc = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    if (desc?.get && typeof window === "undefined") return null;
+    const storage = typeof window !== "undefined" ? window.localStorage : undefined;
+    if (storage && typeof storage.getItem === "function") {
+      return storage.getItem(key);
+    }
+  } catch {
+    // Abaikan bila localStorage dimatikan runtime
+  }
+  return null;
+}
+
+function writeStorageItem(key: string, value: string | null): void {
+  try {
+    const storage = typeof window !== "undefined" ? window.localStorage : undefined;
+    if (!storage) return;
+    if (value === null && typeof storage.removeItem === "function") {
+      storage.removeItem(key);
+    } else if (value !== null && typeof storage.setItem === "function") {
+      storage.setItem(key, value);
+    }
+  } catch {
+    // Abaikan bila localStorage dimatikan runtime
+  }
+}
+
+export function normalizeServerBaseUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return DEFAULT_BASE_URL;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(
+      "Alamat server tidak valid (contoh: http://192.168.1.10:8443 atau https://erp.tokosaya.id).",
+    );
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Alamat server wajib diawali http:// atau https://.");
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("Alamat server tidak boleh memuat nama pengguna atau kata sandi.");
+  }
+  const cleanPath = parsed.pathname.replace(/\/+$/, "");
+  return `${parsed.origin}${cleanPath}`;
+}
+
+export function getConfiguredServerUrl(): string | null {
+  if (memoryServerBaseUrl) return memoryServerBaseUrl;
+  const stored = readStorageItem(SERVER_URL_STORAGE_KEY);
+  if (!stored || !stored.trim()) return null;
+  try {
+    const normalized = normalizeServerBaseUrl(stored);
+    memoryServerBaseUrl = normalized;
+    return normalized;
+  } catch {
+    return null;
+  }
+}
+
+export function setConfiguredServerUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    memoryServerBaseUrl = null;
+    writeStorageItem(SERVER_URL_STORAGE_KEY, null);
+    return DEFAULT_BASE_URL;
+  }
+  const normalized = normalizeServerBaseUrl(trimmed);
+  memoryServerBaseUrl = normalized;
+  writeStorageItem(SERVER_URL_STORAGE_KEY, normalized);
+  return normalized;
+}
 
 interface SessionHandlers {
   accessToken: string | null;
@@ -234,6 +333,8 @@ export function getApiAccessToken(): string | null {
 }
 
 export async function resolveBaseUrl(): Promise<string> {
+  const configured = getConfiguredServerUrl();
+  if (configured) return configured;
   try {
     const win = window as unknown as { __TAURI_INTERNALS__?: unknown };
     if (win.__TAURI_INTERNALS__) {
@@ -492,6 +593,13 @@ export const apiClient = {
     );
   },
 
+  amendDoc(slug: string, name: string): Promise<AmendOutcome> {
+    return requestJson(
+      `/api/v1/docs/${encodeURIComponent(slug)}/${encodeURIComponent(name)}/amend`,
+      { method: "POST" },
+    );
+  },
+
   reconcileBankTransaction(
     name: string,
     status: "Reconciled" | "Unreconciled",
@@ -590,6 +698,22 @@ export const apiClient = {
       device_id?: string;
     }): Promise<BootstrapResponse> {
       return requestJson("/api/v1/auth/bootstrap", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    registerWithCode(payload: {
+      registration_code: string;
+      username: string;
+      password: string;
+      device_name: string;
+      device_id: string;
+      device_public_key_ed25519_b64: string;
+      device_signature_b64?: string | null;
+      challenge?: string | null;
+    }): Promise<LoginResponse> {
+      return requestJson("/api/v1/auth/register", {
         method: "POST",
         body: JSON.stringify(payload),
       });
@@ -894,6 +1018,32 @@ export const apiClient = {
         method: "POST",
         body: JSON.stringify({ company }),
       });
+    },
+
+    listRegistrationCodes(): Promise<RegistrationCodeItem[]> {
+      return requestJson("/api/v1/admin/registration-codes");
+    },
+
+    createRegistrationCode(payload: {
+      label: string;
+      default_tier: UserTier;
+      allowed_companies?: string[];
+      max_uses: number;
+      expires_in_hours?: number | null;
+    }): Promise<RegistrationCodeItem> {
+      return requestJson("/api/v1/admin/registration-codes", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    revokeRegistrationCode(
+      codeId: string,
+    ): Promise<{ ok: boolean; code_id: string }> {
+      return requestJson(
+        `/api/v1/admin/registration-codes/${encodeURIComponent(codeId)}/revoke`,
+        { method: "POST" },
+      );
     },
 
     listAccounts(): Promise<SafeAccountView[]> {

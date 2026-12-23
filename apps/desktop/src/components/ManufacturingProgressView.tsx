@@ -164,7 +164,7 @@ export function ManufacturingProgressView() {
       <section className="countimo-card p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-semibold text-[13px]">
-            <Factory size={14} style={{ color: "var(--accent-emerald)" }} />
+            <Factory size={14} className="text-brand-500 dark:text-brand-400" />
             <span>Perintah Kerja ({rows.length})</span>
           </div>
           <div className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
@@ -215,7 +215,7 @@ export function ManufacturingProgressView() {
                   >
                     <div
                       className="h-full rounded-full"
-                      style={{ width: `${percent}%`, backgroundColor: "var(--accent-emerald)" }}
+                      style={{ width: `${percent}%`, backgroundColor: "var(--brand-primary)" }}
                     />
                   </div>
                   <div className="mt-1 flex justify-between text-[10.5px]" style={{ color: "var(--text-muted)" }}>

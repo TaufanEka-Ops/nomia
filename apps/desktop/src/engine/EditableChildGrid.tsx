@@ -7,6 +7,7 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { Plus, Trash2 } from "lucide-react";
+import { multiplyDecimal, parseDecimal } from "../components/domainViewUtils";
 import { fetchSchema, getSchema } from "./schemaLoader";
 import type { UiDoctypeSchema, UiFieldSchema } from "./types";
 
@@ -64,6 +65,46 @@ export function EditableChildGrid({
     return colFields;
   }, [childSchema]);
 
+  const childFieldNames = useMemo(() => {
+    if (!childSchema) return new Set<string>();
+    const names = new Set<string>(childSchema.list_columns.map((c) => c.fieldname));
+    for (const t of childSchema.tabs) {
+      for (const s of t.sections) {
+        for (const c of s.columns) {
+          for (const f of c.fields) {
+            names.add(f.fieldname);
+          }
+        }
+      }
+    }
+    return names;
+  }, [childSchema]);
+
+  const applyRowEdit = useMemo(
+    () => (rowIdx: number, fieldname: string, nextValue: unknown) => {
+      const next = rows.map((r, i) => {
+        if (i !== rowIdx) return r;
+        const updated: Record<string, unknown> = { ...r, [fieldname]: nextValue };
+        if (
+          (fieldname === "qty" || fieldname === "rate") &&
+          childFieldNames.has("amount")
+        ) {
+          const qtyStr = String(updated.qty ?? "").trim();
+          const rateStr = String(updated.rate ?? "").trim();
+          if (parseDecimal(qtyStr) && parseDecimal(rateStr)) {
+            const amt = multiplyDecimal(qtyStr, rateStr, 2);
+            updated.amount = amt;
+            if (childFieldNames.has("base_rate")) updated.base_rate = rateStr;
+            if (childFieldNames.has("base_amount")) updated.base_amount = amt;
+          }
+        }
+        return updated;
+      });
+      onChange(next);
+    },
+    [rows, onChange, childFieldNames],
+  );
+
   const columnHelper = createColumnHelper<Record<string, unknown>>();
   const columns = useMemo(() => {
     const base: ColumnDef<Record<string, unknown>, unknown>[] = gridColumns.map((col) =>
@@ -83,12 +124,7 @@ export function EditableChildGrid({
                 checked={Boolean(val)}
                 disabled={readOnly}
                 data-countimo-field={`${field.fieldname}.${rowIdx}.${col.fieldname}`}
-                onChange={(e) => {
-                  const next = rows.map((r, i) =>
-                    i === rowIdx ? { ...r, [col.fieldname]: e.target.checked } : r,
-                  );
-                  onChange(next);
-                }}
+                onChange={(e) => applyRowEdit(rowIdx, col.fieldname, e.target.checked)}
               />
             );
           }
@@ -98,20 +134,10 @@ export function EditableChildGrid({
               value={val == null ? "" : String(val)}
               disabled={readOnly}
               data-countimo-field={`${field.fieldname}.${rowIdx}.${col.fieldname}`}
-              onChange={(e) => {
-                const next = rows.map((r, i) =>
-                  i === rowIdx ? { ...r, [col.fieldname]: e.target.value } : r,
-                );
-                onChange(next);
-              }}
-              className={`w-full px-2 py-1 rounded-[6px] text-[12px] ${
+              onChange={(e) => applyRowEdit(rowIdx, col.fieldname, e.target.value)}
+              className={`countimo-input w-full px-2.5 py-1.5 text-[12.5px] ${
                 isNumeric ? "text-right tabular-nums" : ""
               }`}
-              style={{
-                backgroundColor: "var(--bg-subtle)",
-                border: "1px solid var(--border-default)",
-                color: "var(--text-primary)",
-              }}
             />
           );
         },
@@ -138,7 +164,7 @@ export function EditableChildGrid({
       );
     }
     return base;
-  }, [gridColumns, columnHelper, readOnly, rows, onChange, field.fieldname]);
+  }, [gridColumns, columnHelper, readOnly, rows, onChange, field.fieldname, applyRowEdit]);
 
   const table = useReactTable({
     data: rows,
