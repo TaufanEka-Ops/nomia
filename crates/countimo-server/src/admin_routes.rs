@@ -1176,7 +1176,10 @@ async fn create_registration_code(
         created_by: Some(admin.principal.auth_account_id.clone()),
         created_at: now,
     };
-    state.auth_store.create_registration_code(rec.clone()).await?;
+    state
+        .auth_store
+        .create_registration_code(rec.clone())
+        .await?;
     Ok((StatusCode::CREATED, Json(rec)))
 }
 
@@ -1187,7 +1190,9 @@ async fn revoke_registration_code(
 ) -> Result<Json<Value>, ServerError> {
     let ok = state.auth_store.revoke_registration_code(&code_id).await?;
     if !ok {
-        return Err(ServerError::NotFound("kode registrasi tidak ditemukan".to_owned()));
+        return Err(ServerError::NotFound(
+            "kode registrasi tidak ditemukan".to_owned(),
+        ));
     }
     Ok(Json(json!({ "ok": true, "code_id": code_id })))
 }

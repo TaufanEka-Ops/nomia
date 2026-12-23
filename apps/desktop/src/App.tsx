@@ -1440,7 +1440,7 @@ function AuthBrandPanel() {
           <CountimoLogoMark size={46} />
           <span className="text-[32px] font-bold tracking-tight">Countimo</span>
         </div>
-        <p className="m-0 text-[15px] leading-relaxed text-indigo-100/80">
+        <p className="m-0 text-[15px] leading-relaxed text-indigo-100/80 text-balance">
           Platform ERP Desktop modern untuk UMKM Indonesia — Akuntansi, Persediaan, Manufaktur, Kasir (POS), CoreTax DJP &amp; Asisten AI Lokal.
         </p>
         <div className="flex flex-wrap justify-center gap-2 pt-2">

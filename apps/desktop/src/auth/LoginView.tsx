@@ -346,10 +346,10 @@ export function LoginView({ onSuccess }: { onSuccess?: () => void }) {
               <input
                 type="password"
                 required
-                minLength={6}
+                minLength={8}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Min. 6 karakter"
+                placeholder="Min. 8 karakter"
                 className="countimo-input mt-1.5 w-full h-11 px-3.5"
               />
             </label>

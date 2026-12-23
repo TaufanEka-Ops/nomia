@@ -10,11 +10,12 @@ use countimo_metadata::{
 use countimo_rbac::auth_service::ACCESS_TOKEN_TTL_SECONDS;
 use countimo_rbac::store::{
     AuthAccountRecord, AuthorizationRuleRecord, CustomDocPermRecord, ModuleProfileRecord,
+    RegistrationCodeRecord,
 };
 use countimo_rbac::{
     AuthService, AuthStore, BootstrapRequest, FixedClock, InMemoryAuthStore, LoginRequest,
-    PolicyGate, RbacError, RequestContext, RlsCompiler, SessionGate, SessionStatus,
-    UserPermissionScope,
+    PolicyGate, RbacError, RegisterWithCodeRequest, RequestContext, RlsCompiler, SessionGate,
+    SessionStatus, UserPermissionScope, generate_registration_code,
 };
 use countimo_types::{
     AiAccountPolicy, AiMode, AuthPrincipal, KillSwitchState, PermissionAction, UserTier,
@@ -845,4 +846,317 @@ async fn s1a_2_policy_gate_custom_docperm_override_module_profile_and_rls_compil
         ..Default::default()
     });
     assert_eq!(gate.check("sess-1", "acc-t1"), SessionStatus::KillSwitched);
+}
+
+#[tokio::test]
+async fn s1a_3_registration_code_atomic_signature_policy_and_rate_limit() {
+    let store = Arc::new(InMemoryAuthStore::new());
+    let now = Utc.with_ymd_and_hms(2026, 12, 23, 10, 0, 0).unwrap();
+    let clock = Arc::new(FixedClock::new(now));
+    let gate = Arc::new(SessionGate::new());
+    let auth = AuthService::with_key_hex_and_gate(store.clone(), clock.clone(), gate.clone(), None);
+
+    let active_code = generate_registration_code();
+    assert!(active_code.starts_with("CT-") && active_code.len() == 12);
+
+    store
+        .create_registration_code(RegistrationCodeRecord {
+            code_id: "code-active".into(),
+            code: active_code.clone(),
+            label: "Kasir Cabang".into(),
+            default_tier: UserTier::Tier3Staff,
+            roles: vec!["All".into(), "Desk User".into()],
+            allowed_companies: vec!["PT Demo".into()],
+            max_uses: 2,
+            used_count: 0,
+            is_active: true,
+            expires_at: Some(now + Duration::hours(2)),
+            created_by: None,
+            created_at: now,
+        })
+        .await
+        .unwrap();
+
+    store
+        .create_registration_code(RegistrationCodeRecord {
+            code_id: "code-revoked".into(),
+            code: "CT-REVK-0001".into(),
+            label: "Dicabut".into(),
+            default_tier: UserTier::Tier3Staff,
+            roles: vec!["All".into()],
+            allowed_companies: vec![],
+            max_uses: 5,
+            used_count: 0,
+            is_active: false,
+            expires_at: None,
+            created_by: None,
+            created_at: now,
+        })
+        .await
+        .unwrap();
+
+    store
+        .create_registration_code(RegistrationCodeRecord {
+            code_id: "code-expired".into(),
+            code: "CT-EXPD-0001".into(),
+            label: "Kedaluwarsa".into(),
+            default_tier: UserTier::Tier3Staff,
+            roles: vec!["All".into()],
+            allowed_companies: vec![],
+            max_uses: 5,
+            used_count: 0,
+            is_active: true,
+            expires_at: Some(now - Duration::minutes(1)),
+            created_by: None,
+            created_at: now - Duration::hours(1),
+        })
+        .await
+        .unwrap();
+
+    let (sk1, pk1) = new_device_keypair();
+    let ctx_pc1 = RequestContext::from_socket("192.168.1.50".parse().unwrap(), false);
+    let challenge1 = format!("countimo-register:{active_code}:pc-kasir-1");
+    let sig1 = sign_challenge(&sk1, &challenge1);
+
+    // 1. Short password rejected (< 8 chars)
+    let short_pw = auth
+        .register_with_code(
+            RegisterWithCodeRequest {
+                registration_code: active_code.clone(),
+                username: "kasir1".into(),
+                password: "short".into(),
+                device_name: "PC Kasir 1".into(),
+                device_id: "pc-kasir-1".into(),
+                device_public_key_ed25519_b64: pk1.clone(),
+                device_signature_b64: Some(sig1.clone()),
+                challenge: Some(challenge1.clone()),
+            },
+            ctx_pc1.clone(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(short_pw, RbacError::Validation(_)));
+
+    // 2. Missing Ed25519 signature rejected
+    let missing_sig = auth
+        .register_with_code(
+            RegisterWithCodeRequest {
+                registration_code: active_code.clone(),
+                username: "kasir1".into(),
+                password: "Password#2026".into(),
+                device_name: "PC Kasir 1".into(),
+                device_id: "pc-kasir-1".into(),
+                device_public_key_ed25519_b64: pk1.clone(),
+                device_signature_b64: None,
+                challenge: Some(challenge1.clone()),
+            },
+            ctx_pc1.clone(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(missing_sig, RbacError::Unauthorized(_)));
+
+    // 3. Valid registration succeeds, sets totp_enabled=false, consumes 1/2 quota
+    let reg1 = auth
+        .register_with_code(
+            RegisterWithCodeRequest {
+                registration_code: active_code.to_lowercase(),
+                username: "kasir1".into(),
+                password: "Password#2026".into(),
+                device_name: "PC Kasir 1".into(),
+                device_id: "pc-kasir-1".into(),
+                device_public_key_ed25519_b64: pk1.clone(),
+                device_signature_b64: Some(sig1),
+                challenge: Some(challenge1),
+            },
+            ctx_pc1.clone(),
+        )
+        .await
+        .expect("register pc1 should succeed");
+    assert_eq!(reg1.principal.tier, UserTier::Tier3Staff);
+    let saved_code = store
+        .get_registration_code_by_code(&active_code)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved_code.used_count, 1);
+
+    // 4. Daily login with username + password ONLY (no TOTP) using same client key succeeds
+    let login_ch = "countimo-login:kasir1:pc-kasir-1";
+    let login_sig = sign_challenge(&sk1, login_ch);
+    let login1 = auth
+        .login(
+            LoginRequest {
+                username: "kasir1".into(),
+                password: "Password#2026".into(),
+                totp_code: None,
+                recovery_code: None,
+                device_id: "pc-kasir-1".into(),
+                device_signature_b64: Some(login_sig),
+                challenge: Some(login_ch.into()),
+                device_name: Some("PC Kasir 1".into()),
+                device_public_key_ed25519_b64: Some(pk1),
+            },
+            ctx_pc1.clone(),
+        )
+        .await
+        .expect("daily login without totp should succeed");
+    assert_eq!(login1.principal.username, "kasir1");
+
+    // 5. Duplicate username rejected WITHOUT consuming quota (stays 1/2)
+    let (sk2, pk2) = new_device_keypair();
+    let ch2 = format!("countimo-register:{active_code}:pc-kasir-2");
+    let sig2 = sign_challenge(&sk2, &ch2);
+    let dup_err = auth
+        .register_with_code(
+            RegisterWithCodeRequest {
+                registration_code: active_code.clone(),
+                username: "kasir1".into(),
+                password: "Password#2026".into(),
+                device_name: "PC Kasir 2".into(),
+                device_id: "pc-kasir-2".into(),
+                device_public_key_ed25519_b64: pk2.clone(),
+                device_signature_b64: Some(sig2.clone()),
+                challenge: Some(ch2.clone()),
+            },
+            ctx_pc1.clone(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(dup_err, RbacError::Conflict(_)));
+    assert_eq!(
+        store
+            .get_registration_code_by_code(&active_code)
+            .await
+            .unwrap()
+            .unwrap()
+            .used_count,
+        1
+    );
+
+    // 6. Second PC succeeds (2/2), third PC rejected (quota full)
+    auth.register_with_code(
+        RegisterWithCodeRequest {
+            registration_code: active_code.clone(),
+            username: "kasir2".into(),
+            password: "Password#2026".into(),
+            device_name: "PC Kasir 2".into(),
+            device_id: "pc-kasir-2".into(),
+            device_public_key_ed25519_b64: pk2,
+            device_signature_b64: Some(sig2),
+            challenge: Some(ch2),
+        },
+        ctx_pc1,
+    )
+    .await
+    .expect("register pc2 should fill quota");
+
+    let (sk3, pk3) = new_device_keypair();
+    let ch3 = format!("countimo-register:{active_code}:pc-kasir-3");
+    let sig3 = sign_challenge(&sk3, &ch3);
+    let ctx_pc3 = RequestContext::from_socket("192.168.1.52".parse().unwrap(), false);
+    let full_err = auth
+        .register_with_code(
+            RegisterWithCodeRequest {
+                registration_code: active_code.clone(),
+                username: "kasir3".into(),
+                password: "Password#2026".into(),
+                device_name: "PC Kasir 3".into(),
+                device_id: "pc-kasir-3".into(),
+                device_public_key_ed25519_b64: pk3.clone(),
+                device_signature_b64: Some(sig3),
+                challenge: Some(ch3),
+            },
+            ctx_pc3.clone(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(full_err, RbacError::Forbidden(_)));
+
+    // 7. Revoked and expired codes rejected
+    for bad_code in ["CT-REVK-0001", "CT-EXPD-0001"] {
+        let ch_bad = format!("countimo-register:{bad_code}:pc-kasir-3");
+        let err = auth
+            .register_with_code(
+                RegisterWithCodeRequest {
+                    registration_code: bad_code.into(),
+                    username: "kasir3".into(),
+                    password: "Password#2026".into(),
+                    device_name: "PC Kasir 3".into(),
+                    device_id: "pc-kasir-3".into(),
+                    device_public_key_ed25519_b64: pk3.clone(),
+                    device_signature_b64: Some(sign_challenge(&sk3, &ch_bad)),
+                    challenge: Some(ch_bad),
+                },
+                ctx_pc3.clone(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, RbacError::Forbidden(_)));
+    }
+
+    // 8. Rate-limit kicks in after 10 failed code attempts from the same IP (already had 3)
+    let ctx_attacker = RequestContext::from_socket("10.0.0.99".parse().unwrap(), false);
+    for idx in 0..10 {
+        let bad = format!("CT-NOPE-00{idx:02}");
+        let ch = format!("countimo-register:{bad}:att");
+        let err = auth
+            .register_with_code(
+                RegisterWithCodeRequest {
+                    registration_code: bad,
+                    username: format!("att{idx}"),
+                    password: "Password#2026".into(),
+                    device_name: "Attacker".into(),
+                    device_id: "att".into(),
+                    device_public_key_ed25519_b64: pk3.clone(),
+                    device_signature_b64: Some(sign_challenge(&sk3, &ch)),
+                    challenge: Some(ch),
+                },
+                ctx_attacker.clone(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, RbacError::Forbidden(_)));
+    }
+    let ch_lim = "countimo-register:CT-NOPE-9999:att";
+    let throttled = auth
+        .register_with_code(
+            RegisterWithCodeRequest {
+                registration_code: "CT-NOPE-9999".into(),
+                username: "att_lim".into(),
+                password: "Password#2026".into(),
+                device_name: "Attacker".into(),
+                device_id: "att".into(),
+                device_public_key_ed25519_b64: pk3,
+                device_signature_b64: Some(sign_challenge(&sk3, ch_lim)),
+                challenge: Some(ch_lim.into()),
+            },
+            ctx_attacker,
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(throttled, RbacError::TooManyRequests(_)));
+
+    // 9. Also verify revoking active client device blocks re-login
+    let sess_id = reg1.principal.session_id.clone();
+    store.revoke_device_session(&sess_id, now).await.unwrap();
+    let rev_ch = "countimo-login:kasir1:pc-kasir-1";
+    let rev_err = auth
+        .login(
+            LoginRequest {
+                username: "kasir1".into(),
+                password: "Password#2026".into(),
+                totp_code: None,
+                recovery_code: None,
+                device_id: "pc-kasir-1".into(),
+                device_signature_b64: Some(sign_challenge(&sk1, rev_ch)),
+                challenge: Some(rev_ch.into()),
+                device_name: Some("PC Kasir 1".into()),
+                device_public_key_ed25519_b64: None,
+            },
+            RequestContext::from_socket("192.168.1.50".parse().unwrap(), false),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(rev_err, RbacError::Unauthorized(_)));
 }

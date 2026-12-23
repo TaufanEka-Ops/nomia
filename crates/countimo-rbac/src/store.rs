@@ -387,6 +387,15 @@ pub trait AuthStore: Send + Sync {
         code: &str,
         now: DateTime<Utc>,
     ) -> BoxFuture<'_, Option<RegistrationCodeRecord>>;
+    /// Atomically validates+consumes the registration code, inserts the new account (+ AI policy),
+    /// and registers its Ed25519 device session so failures never leak quota.
+    fn complete_registration_with_code(
+        &self,
+        code: &str,
+        now: DateTime<Utc>,
+        account: AuthAccountRecord,
+        device: DeviceSessionRecord,
+    ) -> BoxFuture<'_, Option<RegistrationCodeRecord>>;
     fn revoke_registration_code(&self, code_id: &str) -> BoxFuture<'_, bool>;
 }
 
@@ -880,7 +889,7 @@ impl AuthStore for InMemoryAuthStore {
         Box::pin(async move {
             let g = self.inner.read().expect("auth store lock");
             let mut out: Vec<_> = g.registration_codes.values().cloned().collect();
-            out.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+            out.sort_by_key(|a| std::cmp::Reverse(a.created_at));
             Ok(out)
         })
     }
@@ -892,8 +901,7 @@ impl AuthStore for InMemoryAuthStore {
         let target = code.trim().to_ascii_uppercase();
         Box::pin(async move {
             let g = self.inner.read().expect("auth store lock");
-            Ok(g
-                .registration_codes
+            Ok(g.registration_codes
                 .values()
                 .find(|r| r.code.eq_ignore_ascii_case(&target))
                 .cloned())
@@ -925,6 +933,45 @@ impl AuthStore for InMemoryAuthStore {
             }
             rec.used_count = rec.used_count.saturating_add(1);
             Ok(Some(rec.clone()))
+        })
+    }
+
+    fn complete_registration_with_code(
+        &self,
+        code: &str,
+        now: DateTime<Utc>,
+        account: AuthAccountRecord,
+        device: DeviceSessionRecord,
+    ) -> BoxFuture<'_, Option<RegistrationCodeRecord>> {
+        let target = code.trim().to_ascii_uppercase();
+        Box::pin(async move {
+            let mut g = self.inner.write().expect("auth store lock");
+            if g.accounts.values().any(|a| a.username == account.username) {
+                return Err(RbacError::Conflict(format!(
+                    "nama pengguna '{}' sudah terdaftar",
+                    account.username
+                )));
+            }
+            let Some(rec) = g
+                .registration_codes
+                .values_mut()
+                .find(|r| r.code.eq_ignore_ascii_case(&target))
+            else {
+                return Ok(None);
+            };
+            if !rec.is_active || rec.used_count >= rec.max_uses {
+                return Ok(None);
+            }
+            if let Some(exp) = rec.expires_at
+                && exp <= now
+            {
+                return Ok(None);
+            }
+            rec.used_count = rec.used_count.saturating_add(1);
+            let updated_rec = rec.clone();
+            g.accounts.insert(account.auth_account_id.clone(), account);
+            g.sessions.insert(device.session_id.clone(), device);
+            Ok(Some(updated_rec))
         })
     }
 
@@ -2205,8 +2252,8 @@ impl AuthStore for PgAuthStore {
                 .as_deref()
                 .map(|s| validate_uuid_str(s, "created_by"))
                 .transpose()?;
-            let roles_json = serde_json::to_value(&rec.roles)
-                .map_err(|e| RbacError::Storage(e.to_string()))?;
+            let roles_json =
+                serde_json::to_value(&rec.roles).map_err(|e| RbacError::Storage(e.to_string()))?;
             let companies_json = serde_json::to_value(&rec.allowed_companies)
                 .map_err(|e| RbacError::Storage(e.to_string()))?;
             sqlx::query(
@@ -2288,6 +2335,126 @@ impl AuthStore for PgAuthStore {
         })
     }
 
+    fn complete_registration_with_code(
+        &self,
+        code: &str,
+        now: DateTime<Utc>,
+        account: AuthAccountRecord,
+        device: DeviceSessionRecord,
+    ) -> BoxFuture<'_, Option<RegistrationCodeRecord>> {
+        let target = code.trim().to_ascii_uppercase();
+        Box::pin(async move {
+            let mut tx = self
+                .pool
+                .begin()
+                .await
+                .map_err(|e| RbacError::Storage(e.to_string()))?;
+
+            let existing_user: Option<String> = sqlx::query_scalar(
+                "SELECT \"auth_account_id\"::text FROM \"sys_auth_account\" WHERE \"username\" = $1",
+            )
+            .bind(&account.username)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| RbacError::Storage(e.to_string()))?;
+            if existing_user.is_some() {
+                return Err(RbacError::Conflict(format!(
+                    "nama pengguna '{}' sudah terdaftar",
+                    account.username
+                )));
+            }
+
+            let row = sqlx::query(
+                "UPDATE \"sys_registration_code\"
+                 SET \"used_count\" = \"used_count\" + 1
+                 WHERE UPPER(\"code\") = $1
+                   AND \"is_active\" = TRUE
+                   AND \"used_count\" < \"max_uses\"
+                   AND (\"expires_at\" IS NULL OR \"expires_at\" > $2)
+                 RETURNING \"code_id\"::text AS \"code_id\", \"code\", \"label\", \"default_tier\", \"roles\", \"allowed_companies\", \"max_uses\", \"used_count\", \"is_active\", \"expires_at\", \"created_by\"::text AS \"created_by\", \"created_at\"",
+            )
+            .bind(target)
+            .bind(now)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| RbacError::Storage(e.to_string()))?;
+
+            let Some(row) = row else {
+                return Ok(None);
+            };
+            let code_rec = map_registration_code_row(row)?;
+
+            let acc_id = validate_uuid_str(&account.auth_account_id, "auth_account_id")?;
+            let sess_id = validate_uuid_str(&device.session_id, "session_id")?;
+
+            sqlx::query(
+                "INSERT INTO \"sys_auth_account\" (\"auth_account_id\", \"user_id\", \"username\", \"password_hash\", \"tier\", \"totp_secret_enc\", \"totp_enabled\", \"recovery_code_hashes\", \"failed_attempts\", \"locked_until\", \"is_active\", \"roles\", \"module_profile\", \"allowed_companies\", \"last_login_at\", \"created_at\", \"updated_at\") VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+            )
+            .bind(acc_id)
+            .bind(&account.user_id)
+            .bind(&account.username)
+            .bind(&account.password_hash)
+            .bind(account.tier.as_u8() as i16)
+            .bind(&account.totp_secret_enc)
+            .bind(account.totp_enabled)
+            .bind(serde_json::to_value(&account.recovery_code_hashes).unwrap_or_default())
+            .bind(account.failed_attempts as i32)
+            .bind(account.locked_until)
+            .bind(account.is_active)
+            .bind(serde_json::to_value(&account.roles).unwrap_or_default())
+            .bind(&account.module_profile)
+            .bind(serde_json::to_value(&account.allowed_companies).unwrap_or_default())
+            .bind(account.last_login_at)
+            .bind(account.created_at)
+            .bind(account.updated_at)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| RbacError::Storage(e.to_string()))?;
+
+            let ai_mode_json = serde_json::to_value(account.ai_policy.ai_mode)
+                .unwrap_or_else(|_| Value::String("draft_only".into()));
+            let ai_mode_str = ai_mode_json.as_str().unwrap_or("draft_only");
+            sqlx::query(
+                "INSERT INTO \"sys_ai_account_policy\" (\"auth_account_id\", \"ai_enabled\", \"ai_mode\", \"allowed_llm_providers\", \"max_transaction_amount_ai\", \"blocked_tools\", \"require_pin_above_amount\", \"updated_at\") VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8)",
+            )
+            .bind(acc_id)
+            .bind(account.ai_policy.ai_enabled)
+            .bind(ai_mode_str)
+            .bind(serde_json::to_value(&account.ai_policy.allowed_llm_providers).unwrap_or_default())
+            .bind(account.ai_policy.max_transaction_amount_ai)
+            .bind(serde_json::to_value(&account.ai_policy.blocked_tools).unwrap_or_default())
+            .bind(account.ai_policy.require_pin_above_amount)
+            .bind(account.updated_at)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| RbacError::Storage(e.to_string()))?;
+
+            sqlx::query(
+                "INSERT INTO \"sys_device_session\" (\"session_id\", \"auth_account_id\", \"device_id\", \"device_name\", \"public_key_ed25519_b64\", \"fingerprint_sha256\", \"is_server_device\", \"revoked\", \"revoked_at\", \"last_ip\", \"last_seen_at\", \"created_at\") VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+            )
+            .bind(sess_id)
+            .bind(acc_id)
+            .bind(&device.device_id)
+            .bind(&device.device_name)
+            .bind(&device.public_key_ed25519_b64)
+            .bind(&device.fingerprint_sha256)
+            .bind(device.is_server_device)
+            .bind(device.revoked)
+            .bind(device.revoked_at)
+            .bind(&device.last_ip)
+            .bind(device.last_seen_at)
+            .bind(device.created_at)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| RbacError::Storage(e.to_string()))?;
+
+            tx.commit()
+                .await
+                .map_err(|e| RbacError::Storage(e.to_string()))?;
+            Ok(Some(code_rec))
+        })
+    }
+
     fn revoke_registration_code(&self, code_id: &str) -> BoxFuture<'_, bool> {
         let id = code_id.to_owned();
         Box::pin(async move {
@@ -2304,12 +2471,13 @@ impl AuthStore for PgAuthStore {
     }
 }
 
-fn map_registration_code_row(row: sqlx::postgres::PgRow) -> Result<RegistrationCodeRecord, RbacError> {
+fn map_registration_code_row(
+    row: sqlx::postgres::PgRow,
+) -> Result<RegistrationCodeRecord, RbacError> {
     let tier_raw: i16 = row
         .try_get("default_tier")
         .map_err(|e| RbacError::Storage(e.to_string()))?;
-    let default_tier = UserTier::try_from(tier_raw as u8)
-        .unwrap_or(UserTier::Tier3Staff);
+    let default_tier = UserTier::try_from(tier_raw as u8).unwrap_or(UserTier::Tier3Staff);
     let roles_val: Value = row
         .try_get("roles")
         .unwrap_or_else(|_| Value::Array(vec![]));

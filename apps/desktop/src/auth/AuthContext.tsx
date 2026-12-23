@@ -41,6 +41,30 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+const DEVICE_PROFILE_STORAGE_KEY = "countimo.device_key_profile";
+
+function getStoredDeviceProfile(): "server" | "client" | null {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      const val = window.localStorage.getItem(DEVICE_PROFILE_STORAGE_KEY);
+      if (val === "server" || val === "client") return val;
+    }
+  } catch {
+    // Abaikan bila localStorage tidak tersedia
+  }
+  return null;
+}
+
+function setStoredDeviceProfile(profile: "server" | "client"): void {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.setItem(DEVICE_PROFILE_STORAGE_KEY, profile);
+    }
+  } catch {
+    // Abaikan bila localStorage tidak tersedia
+  }
+}
+
 export function AuthProvider({
   children,
   deviceBridge = defaultDeviceKeyBridge,
@@ -111,11 +135,15 @@ export function AuthProvider({
       recoveryCode?: string;
       deviceName?: string;
     }) => {
-      // Tier 0 login wajib memakai Server Device Key yang sama dengan saat bootstrap
-      // (profil "server"), bukan key default perangkat desktop.
-      const dev = await deviceBridge.getOrCreateDeviceKey("server");
+      // Gunakan profil key yang sama dengan saat bootstrap/registrasi perangkat ini
+      // agar pencabutan sesi perangkat di Admin Server tidak bisa dilewati saat login ulang.
+      const profile: "server" | "client" =
+        params.username.trim().toLowerCase() === "admin_server"
+          ? "server"
+          : (getStoredDeviceProfile() ?? "client");
+      const dev = await deviceBridge.getOrCreateDeviceKey(profile);
       const challenge = `countimo-login:${params.username}:${dev.device_id}`;
-      const signed = await deviceBridge.signChallenge(challenge, "server");
+      const signed = await deviceBridge.signChallenge(challenge, profile);
       const resp = await apiClient.auth.login({
         username: params.username,
         password: params.password,
@@ -154,6 +182,7 @@ export function AuthProvider({
         device_signature_b64: signed.signature_b64,
         challenge,
       });
+      setStoredDeviceProfile("client");
       applyLoginResponse(resp);
       return resp;
     },
@@ -180,6 +209,7 @@ export function AuthProvider({
         device_public_key_ed25519_b64: dev.public_key_ed25519_b64,
         device_id: dev.device_id,
       });
+      setStoredDeviceProfile("server");
       applyLoginResponse(resp);
       setBootstrapStatus((prev) =>
         prev ? { ...prev, locked: true, tier0_exists: true } : prev,
