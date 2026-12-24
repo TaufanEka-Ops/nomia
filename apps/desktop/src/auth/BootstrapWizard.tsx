@@ -1,41 +1,29 @@
 import { useState } from "react";
-import { KeyRound, ShieldCheck } from "lucide-react";
-import { apiClient, type TotpEnrollment } from "../engine/apiClient";
+import { ArrowLeft, KeyRound, ShieldCheck } from "lucide-react";
 import { useAuth } from "./AuthContext";
 
 export function BootstrapWizard({
   onCompleted,
+  onSwitchRole,
 }: {
   onCompleted?: (recoveryCodes: string[]) => void;
+  onSwitchRole?: () => void;
 }) {
   const { bootstrapTier0 } = useAuth();
   const [setupToken, setSetupToken] = useState("");
   const [username, setUsername] = useState("admin_server");
   const [password, setPassword] = useState("");
   const [deviceName, setDeviceName] = useState("PC Server Toko");
-  const [totpEnroll, setTotpEnroll] = useState<TotpEnrollment | null>(null);
-  const [totpCode, setTotpCode] = useState("");
+  const [securityPin, setSecurityPin] = useState("");
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleEnrollTotp = async () => {
-    setError(null);
-    setLoading(true);
-    try {
-      const enrolled = await apiClient.auth.bootstrapTotpEnroll(username.trim());
-      setTotpEnroll(enrolled);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal membuat rahasia TOTP");
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!totpEnroll) {
-      setError("Klik 'Buat Kode TOTP 2FA' terlebih dahulu sebelum bootstrap.");
+    const pinClean = securityPin.trim();
+    if (!/^\d{6}$/.test(pinClean)) {
+      setError("PIN Keamanan wajib terdiri dari tepat 6 digit angka.");
       return;
     }
     setError(null);
@@ -45,14 +33,13 @@ export function BootstrapWizard({
         setupToken: setupToken.trim(),
         username: username.trim(),
         password,
-        totpCode: totpCode.trim(),
-        totpSecretB32: totpEnroll.secret_base32,
+        securityPin: pinClean,
         deviceName: deviceName.trim(),
       });
       setRecoveryCodes(resp.recovery_codes);
       onCompleted?.(resp.recovery_codes);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Bootstrap Admin Server gagal");
+      setError(err instanceof Error ? err.message : "Aktivasi Komputer Server gagal");
     } finally {
       setLoading(false);
     }
@@ -63,10 +50,10 @@ export function BootstrapWizard({
       <div className="w-full max-w-lg mx-auto rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-white/[0.03] p-6 space-y-4">
         <div className="flex items-center gap-2.5 text-[16px] font-semibold text-emerald-600 dark:text-emerald-400">
           <ShieldCheck size={20} />
-          <span>Bootstrap Admin Server (Tier 0) Selesai &amp; Terkunci Permanen</span>
+          <span>Komputer Server Berhasil Diaktifkan &amp; Terkunci</span>
         </div>
         <p className="text-[13px] m-0 text-gray-600 dark:text-gray-400">
-          Simpan 8 kode pemulihan (*Recovery Codes*) di tempat aman. Kode hanya ditampilkan satu kali ini:
+          Simpan 8 kode pemulihan (<em>Recovery Codes</em>) di tempat aman. Kode hanya ditampilkan satu kali ini:
         </p>
         <div className="grid grid-cols-2 gap-2.5" data-testid="recovery-codes-grid">
           {recoveryCodes.map((code) => (
@@ -85,14 +72,24 @@ export function BootstrapWizard({
   return (
     <form onSubmit={handleSubmit} className="w-full max-w-lg mx-auto space-y-5">
       <div className="space-y-1.5">
-        <div className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-brand-50 dark:bg-brand-500/15 text-brand-500 dark:text-brand-400 mb-1">
+        {onSwitchRole && (
+          <button
+            type="button"
+            onClick={onSwitchRole}
+            className="inline-flex items-center gap-1.5 border-0 bg-transparent p-0 text-[12.5px] font-medium text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200 cursor-pointer mb-1"
+          >
+            <ArrowLeft size={14} />
+            <span>Ganti Peran Komputer</span>
+          </button>
+        )}
+        <div className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-brand-50 dark:bg-brand-500/15 text-brand-500 dark:text-brand-400 mb-1 block">
           <KeyRound size={20} />
         </div>
         <h2 className="m-0 text-[24px] font-bold tracking-tight text-gray-900 dark:text-white">
-          Setup Awal Admin Server (Tier 0)
+          Aktivasi Komputer Server
         </h2>
         <p className="m-0 text-[13.5px] text-gray-500 dark:text-gray-400">
-          Hanya tersedia dari loopback lokal (127.0.0.1 / ::1) dengan Setup Token &amp; 2FA TOTP wajib.
+          Masukkan Kode Lisensi / Aktivasi Server dan buat PIN Keamanan 6-Digit untuk menjaga tindakan penting.
         </p>
       </div>
 
@@ -105,91 +102,74 @@ export function BootstrapWizard({
         </div>
       )}
 
-      <div className="space-y-3">
-        <label className="block text-[12px] font-medium">
-          One-Time Setup Token
+      <div className="space-y-3.5">
+        <label className="block text-[13px] font-medium text-gray-700 dark:text-gray-300">
+          Kode Lisensi / Aktivasi Server
           <input
             type="text"
             required
             value={setupToken}
             onChange={(e) => setSetupToken(e.target.value)}
-            placeholder="Tempel token dari konsol / berkas 0600"
-            className="mt-1 w-full px-3 py-2 rounded-[8px] text-[13px]"
-            style={{ border: "1px solid var(--border-default)", backgroundColor: "var(--bg-surface)" }}
+            placeholder="Tempel kode aktivasi dari konsol / berkas server"
+            className="countimo-input mt-1.5 w-full h-11 px-3.5"
           />
         </label>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <label className="block text-[12px] font-medium">
+          <label className="block text-[13px] font-medium text-gray-700 dark:text-gray-300">
             Username Admin Server
             <input
               type="text"
               required
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              className="mt-1 w-full px-3 py-2 rounded-[8px] text-[13px]"
-              style={{ border: "1px solid var(--border-default)", backgroundColor: "var(--bg-surface)" }}
+              className="countimo-input mt-1.5 w-full h-11 px-3.5"
             />
           </label>
-          <label className="block text-[12px] font-medium">
+          <label className="block text-[13px] font-medium text-gray-700 dark:text-gray-300">
             Nama Perangkat Server
             <input
               type="text"
               required
               value={deviceName}
               onChange={(e) => setDeviceName(e.target.value)}
-              className="mt-1 w-full px-3 py-2 rounded-[8px] text-[13px]"
-              style={{ border: "1px solid var(--border-default)", backgroundColor: "var(--bg-surface)" }}
+              className="countimo-input mt-1.5 w-full h-11 px-3.5"
             />
           </label>
         </div>
 
-        <label className="block text-[12px] font-medium">
-          Kata Sandi Kuat (Min. 8 karakter)
-          <input
-            type="password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="mt-1 w-full px-3 py-2 rounded-[8px] text-[13px]"
-            style={{ border: "1px solid var(--border-default)", backgroundColor: "var(--bg-surface)" }}
-          />
-        </label>
-
-        <div className="p-4 rounded-xl space-y-2.5 bg-gray-50 dark:bg-white/[0.03] border border-gray-200 dark:border-gray-800">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[13px] font-semibold text-gray-900 dark:text-white">Aktivasi 2FA TOTP (Wajib Tier 0)</span>
-            <button
-              type="button"
-              onClick={handleEnrollTotp}
-              disabled={loading}
-              className="countimo-btn-primary px-3 py-1.5 cursor-pointer"
-            >
-              Buat Kode TOTP 2FA
-            </button>
-          </div>
-          {totpEnroll && (
-            <div className="space-y-1 text-[11.5px]" data-testid="totp-secret-box">
-              <div>
-                Secret Base32: <code className="font-mono font-semibold">{totpEnroll.secret_base32}</code>
-              </div>
-              <div className="truncate" style={{ color: "var(--text-muted)" }}>
-                URI: {totpEnroll.otpauth_url}
-              </div>
-            </div>
-          )}
-          <label className="block text-[12px] font-medium">
-            Kode 6-Digit Authenticator
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <label className="block text-[13px] font-medium text-gray-700 dark:text-gray-300">
+            Kata Sandi Kuat (Min. 8 karakter)
             <input
-              type="text"
+              type="password"
               required
-              value={totpCode}
-              onChange={(e) => setTotpCode(e.target.value)}
-              placeholder="123456"
-              className="mt-1 w-full px-3 py-2 rounded-[8px] text-[13px]"
-              style={{ border: "1px solid var(--border-default)", backgroundColor: "var(--bg-surface)" }}
+              minLength={8}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Minimal 8 karakter"
+              className="countimo-input mt-1.5 w-full h-11 px-3.5"
             />
           </label>
+
+          <label className="block text-[13px] font-medium text-gray-700 dark:text-gray-300">
+            PIN Keamanan 6-Digit
+            <input
+              type="password"
+              inputMode="numeric"
+              required
+              maxLength={6}
+              pattern="\d{6}"
+              value={securityPin}
+              onChange={(e) => setSecurityPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              placeholder="Contoh: 482910"
+              className="countimo-input mt-1.5 w-full h-11 px-3.5 tracking-[0.3em] font-mono"
+            />
+          </label>
+        </div>
+
+        <div className="px-4 py-3 rounded-xl bg-gray-50 dark:bg-white/[0.03] border border-gray-200 dark:border-gray-800 text-[12px] leading-relaxed text-gray-600 dark:text-gray-400">
+          Login harian cukup memakai <strong>username &amp; kata sandi</strong>. PIN 6-digit diminta hanya untuk tindakan sensitif (memutus sesi, Kill-Switch AI, restore database). Google Authenticator (2FA QR Code) bersifat opsional dan dapat diaktifkan nanti di <strong>Admin Server → Keamanan &amp; 2FA</strong>.
         </div>
       </div>
 
@@ -198,7 +178,7 @@ export function BootstrapWizard({
         disabled={loading}
         className="countimo-btn-primary w-full h-11 text-[14px] font-medium cursor-pointer disabled:opacity-60"
       >
-        {loading ? "Memproses..." : "Kunci & Selesaikan Bootstrap Admin Server"}
+        {loading ? "Mengaktifkan Server..." : "Aktifkan & Kunci Komputer Server"}
       </button>
     </form>
   );

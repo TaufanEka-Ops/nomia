@@ -132,6 +132,7 @@ pub struct AuthAccountRecord {
     pub user_id: String,
     pub username: String,
     pub password_hash: String,
+    pub security_pin_hash: Option<String>,
     pub tier: UserTier,
     pub totp_secret_enc: Option<String>,
     pub totp_enabled: bool,
@@ -1088,6 +1089,7 @@ fn map_account_row(row: &sqlx::postgres::PgRow) -> Result<AuthAccountRecord, Rba
         password_hash: row
             .try_get("password_hash")
             .map_err(|e| RbacError::Storage(e.to_string()))?,
+        security_pin_hash: row.try_get("security_pin_hash").ok().flatten(),
         tier,
         totp_secret_enc: row
             .try_get("totp_secret_enc")
@@ -1173,7 +1175,7 @@ fn map_session_row(row: &sqlx::postgres::PgRow) -> Result<DeviceSessionRecord, R
 
 const ACCOUNT_SELECT: &str = r#"
 SELECT
-    a."auth_account_id"::text AS "auth_account_id", a."user_id", a."username", a."password_hash", a."tier",
+    a."auth_account_id"::text AS "auth_account_id", a."user_id", a."username", a."password_hash", a."security_pin_hash", a."tier",
     a."totp_secret_enc", a."totp_enabled", a."recovery_code_hashes", a."failed_attempts",
     a."locked_until", a."is_active", a."roles", a."module_profile", a."allowed_companies",
     a."last_login_at", a."created_at", a."updated_at",
@@ -1335,12 +1337,13 @@ impl AuthStore for PgAuthStore {
             let sess_id = validate_uuid_str(&device.session_id, "session_id")?;
 
             sqlx::query(
-                "INSERT INTO \"sys_auth_account\" (\"auth_account_id\", \"user_id\", \"username\", \"password_hash\", \"tier\", \"totp_secret_enc\", \"totp_enabled\", \"recovery_code_hashes\", \"failed_attempts\", \"locked_until\", \"is_active\", \"roles\", \"module_profile\", \"allowed_companies\", \"last_login_at\", \"created_at\", \"updated_at\") VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+                "INSERT INTO \"sys_auth_account\" (\"auth_account_id\", \"user_id\", \"username\", \"password_hash\", \"security_pin_hash\", \"tier\", \"totp_secret_enc\", \"totp_enabled\", \"recovery_code_hashes\", \"failed_attempts\", \"locked_until\", \"is_active\", \"roles\", \"module_profile\", \"allowed_companies\", \"last_login_at\", \"created_at\", \"updated_at\") VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
             )
             .bind(acc_id)
             .bind(&account.user_id)
             .bind(&account.username)
             .bind(&account.password_hash)
+            .bind(&account.security_pin_hash)
             .bind(account.tier.as_u8() as i16)
             .bind(&account.totp_secret_enc)
             .bind(account.totp_enabled)
@@ -1458,12 +1461,13 @@ impl AuthStore for PgAuthStore {
                 .await
                 .map_err(|e| RbacError::Storage(e.to_string()))?;
             sqlx::query(
-                "INSERT INTO \"sys_auth_account\" (\"auth_account_id\", \"user_id\", \"username\", \"password_hash\", \"tier\", \"totp_secret_enc\", \"totp_enabled\", \"recovery_code_hashes\", \"failed_attempts\", \"locked_until\", \"is_active\", \"roles\", \"module_profile\", \"allowed_companies\", \"last_login_at\", \"created_at\", \"updated_at\") VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+                "INSERT INTO \"sys_auth_account\" (\"auth_account_id\", \"user_id\", \"username\", \"password_hash\", \"security_pin_hash\", \"tier\", \"totp_secret_enc\", \"totp_enabled\", \"recovery_code_hashes\", \"failed_attempts\", \"locked_until\", \"is_active\", \"roles\", \"module_profile\", \"allowed_companies\", \"last_login_at\", \"created_at\", \"updated_at\") VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
             )
             .bind(acc_id)
             .bind(&account.user_id)
             .bind(&account.username)
             .bind(&account.password_hash)
+            .bind(&account.security_pin_hash)
             .bind(account.tier.as_u8() as i16)
             .bind(&account.totp_secret_enc)
             .bind(account.totp_enabled)
@@ -1517,10 +1521,11 @@ impl AuthStore for PgAuthStore {
         Box::pin(async move {
             let acc_id = validate_uuid_str(&account.auth_account_id, "auth_account_id")?;
             sqlx::query(
-                "UPDATE \"sys_auth_account\" SET \"password_hash\" = $2, \"tier\" = $3, \"totp_secret_enc\" = $4, \"totp_enabled\" = $5, \"recovery_code_hashes\" = $6, \"is_active\" = $7, \"roles\" = $8, \"module_profile\" = $9, \"allowed_companies\" = $10, \"updated_at\" = $11 WHERE \"auth_account_id\" = $1::uuid",
+                "UPDATE \"sys_auth_account\" SET \"password_hash\" = $2, \"security_pin_hash\" = $3, \"tier\" = $4, \"totp_secret_enc\" = $5, \"totp_enabled\" = $6, \"recovery_code_hashes\" = $7, \"is_active\" = $8, \"roles\" = $9, \"module_profile\" = $10, \"allowed_companies\" = $11, \"updated_at\" = $12 WHERE \"auth_account_id\" = $1::uuid",
             )
             .bind(acc_id)
             .bind(&account.password_hash)
+            .bind(&account.security_pin_hash)
             .bind(account.tier.as_u8() as i16)
             .bind(&account.totp_secret_enc)
             .bind(account.totp_enabled)
@@ -2388,12 +2393,13 @@ impl AuthStore for PgAuthStore {
             let sess_id = validate_uuid_str(&device.session_id, "session_id")?;
 
             sqlx::query(
-                "INSERT INTO \"sys_auth_account\" (\"auth_account_id\", \"user_id\", \"username\", \"password_hash\", \"tier\", \"totp_secret_enc\", \"totp_enabled\", \"recovery_code_hashes\", \"failed_attempts\", \"locked_until\", \"is_active\", \"roles\", \"module_profile\", \"allowed_companies\", \"last_login_at\", \"created_at\", \"updated_at\") VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+                "INSERT INTO \"sys_auth_account\" (\"auth_account_id\", \"user_id\", \"username\", \"password_hash\", \"security_pin_hash\", \"tier\", \"totp_secret_enc\", \"totp_enabled\", \"recovery_code_hashes\", \"failed_attempts\", \"locked_until\", \"is_active\", \"roles\", \"module_profile\", \"allowed_companies\", \"last_login_at\", \"created_at\", \"updated_at\") VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
             )
             .bind(acc_id)
             .bind(&account.user_id)
             .bind(&account.username)
             .bind(&account.password_hash)
+            .bind(&account.security_pin_hash)
             .bind(account.tier.as_u8() as i16)
             .bind(&account.totp_secret_enc)
             .bind(account.totp_enabled)

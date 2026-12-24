@@ -5,12 +5,14 @@ import {
   DatabaseBackup,
   Globe,
   KeyRound,
+  Lock,
   Power,
   ShieldAlert,
   ShieldCheck,
   UserCog,
   Users,
 } from "lucide-react";
+import QRCode from "qrcode";
 import {
   apiClient,
   type AuditLogEntry,
@@ -20,6 +22,7 @@ import {
   type NetworkProbeResult,
   type RegistrationCodeItem,
   type SafeAccountView,
+  type TotpEnrollment,
   type TunnelDetectionStatus,
 } from "../engine/apiClient";
 import type { AiMode, KillSwitchState, UserTier } from "../engine/contracts";
@@ -27,6 +30,7 @@ import type { AiMode, KillSwitchState, UserTier } from "../engine/contracts";
 type AdminTabId =
   | "accounts"
   | "reg_codes"
+  | "security_2fa"
   | "rbac"
   | "ai_kill_switch"
   | "audit_logs"
@@ -97,10 +101,51 @@ export function AdminServerConsole() {
   const [codeTier, setCodeTier] = useState<UserTier>("tier3_staff");
   const [codeCompany, setCodeCompany] = useState("");
 
+  // Security PIN & Optional TOTP QR Code state
+  const [currentPinInput, setCurrentPinInput] = useState("");
+  const [newPinInput, setNewPinInput] = useState("");
+  const [totpEnroll, setTotpEnroll] = useState<TotpEnrollment | null>(null);
+  const [totpQrDataUrl, setTotpQrDataUrl] = useState<string | null>(null);
+  const [totpVerifyCode, setTotpVerifyCode] = useState("");
+  const [totpRecoveryCodes, setTotpRecoveryCodes] = useState<string[] | null>(null);
+  const [disablePinInput, setDisablePinInput] = useState("");
+  const [disablePasswordInput, setDisablePasswordInput] = useState("");
+
+  // Sensitive action PIN confirmation modal
+  const [pinPrompt, setPinPrompt] = useState<{
+    label: string;
+    run: (pin: string) => Promise<void>;
+  } | null>(null);
+  const [pinPromptValue, setPinPromptValue] = useState("");
+
+  const tier0Account = accounts.find((a) => a.tier === "tier0_admin_server");
+  const adminHasPin = Boolean(tier0Account?.security_pin_enabled);
+  const adminHasTotp = Boolean(tier0Account?.totp_enabled);
+
+  const runWithOptionalPin = async (label: string, run: (pin?: string) => Promise<void>) => {
+    try {
+      await run(undefined);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/pin keamanan/i.test(msg)) {
+        setError(null);
+        setPinPromptValue("");
+        setPinPrompt({
+          label,
+          run: async (pin) => {
+            await run(pin);
+          },
+        });
+      } else {
+        setError(msg);
+      }
+    }
+  };
+
   const loadTab = useCallback(async (tab: AdminTabId) => {
     setError(null);
     try {
-      if (tab === "accounts" || tab === "ai_kill_switch") {
+      if (tab === "accounts" || tab === "ai_kill_switch" || tab === "security_2fa") {
         const list = await apiClient.admin.listAccounts();
         setAccounts(list);
         if (list.length > 0) {
@@ -185,12 +230,10 @@ export function AdminServerConsole() {
   const handleRevokeAccount = async (id: string, username: string) => {
     setError(null);
     setNotice(null);
-    try {
-      await apiClient.admin.revokeAccount(id);
+    await runWithOptionalPin(`Putuskan sesi '${username}'`, async (pin) => {
+      await apiClient.admin.revokeAccount(id, pin);
       setNotice(`Seluruh sesi '${username}' diputuskan secara instan (<1 ms).`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal memutus sesi");
-    }
+    });
   };
 
   const handleSaveUserPermission = async (e: React.FormEvent) => {
@@ -215,23 +258,24 @@ export function AdminServerConsole() {
   const handleToggleGlobalKillSwitch = async () => {
     setError(null);
     setNotice(null);
-    try {
-      const updated = await apiClient.admin.setKillSwitch({
-        global_disabled: !killSwitch.global_disabled,
-        disabled_accounts: killSwitch.disabled_accounts,
-        reason: !killSwitch.global_disabled
-          ? "Dihentikan sementara oleh Admin Server"
-          : "Diaktifkan kembali oleh Admin Server",
-      });
+    await runWithOptionalPin("Ubah status Global AI Kill-Switch", async (pin) => {
+      const updated = await apiClient.admin.setKillSwitch(
+        {
+          global_disabled: !killSwitch.global_disabled,
+          disabled_accounts: killSwitch.disabled_accounts,
+          reason: !killSwitch.global_disabled
+            ? "Dihentikan sementara oleh Admin Server"
+            : "Diaktifkan kembali oleh Admin Server",
+        },
+        pin,
+      );
       setKillSwitch(updated);
       setNotice(
         updated.global_disabled
           ? "Global AI Kill-Switch AKTIF: semua eksekusi AI diblokir instan."
           : "Global AI Kill-Switch DINONAKTIFKAN.",
       );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal mengubah Kill-Switch");
-    }
+    });
   };
 
   const handleSaveAiPolicy = async (e: React.FormEvent) => {
@@ -272,11 +316,85 @@ export function AdminServerConsole() {
     e.preventDefault();
     setError(null);
     setNotice(null);
-    try {
-      await apiClient.admin.restoreBackup(restorePath.trim(), restoreSha.trim());
+    await runWithOptionalPin("Restore database PostgreSQL", async (pin) => {
+      await apiClient.admin.restoreBackup(restorePath.trim(), restoreSha.trim(), pin);
       setNotice("Restore database berhasil dengan verifikasi checksum SHA-256.");
+    });
+  };
+
+  const handleSaveSecurityPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    if (!/^\d{6}$/.test(newPinInput.trim())) {
+      setError("PIN Keamanan baru wajib terdiri dari tepat 6 digit angka.");
+      return;
+    }
+    try {
+      await apiClient.auth.setSecurityPin({
+        new_pin: newPinInput.trim(),
+        current_pin: adminHasPin ? currentPinInput.trim() : undefined,
+      });
+      setCurrentPinInput("");
+      setNewPinInput("");
+      setNotice("PIN Keamanan 6-Digit berhasil disimpan.");
+      await loadTab("security_2fa");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal memulihkan backup");
+      setError(err instanceof Error ? err.message : "Gagal menyimpan PIN Keamanan");
+    }
+  };
+
+  const handleEnrollTotpQr = async () => {
+    setError(null);
+    setNotice(null);
+    setTotpRecoveryCodes(null);
+    try {
+      const enrolled = await apiClient.auth.totpEnroll();
+      setTotpEnroll(enrolled);
+      const url = await QRCode.toDataURL(enrolled.otpauth_url, {
+        width: 220,
+        margin: 2,
+      });
+      setTotpQrDataUrl(url);
+      setNotice("Pindai QR Code dengan Google Authenticator lalu masukkan kode 6-digit.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal menyiapkan QR Code 2FA");
+    }
+  };
+
+  const handleVerifyTotpQr = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!totpEnroll) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiClient.auth.totpVerify(totpEnroll.secret_base32, totpVerifyCode.trim());
+      setTotpRecoveryCodes(res.recovery_codes);
+      setTotpEnroll(null);
+      setTotpQrDataUrl(null);
+      setTotpVerifyCode("");
+      setNotice("Google Authenticator (2FA) berhasil diaktifkan.");
+      await loadTab("security_2fa");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Kode verifikasi TOTP tidak cocok");
+    }
+  };
+
+  const handleDisableTotp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    try {
+      await apiClient.auth.totpDisable({
+        security_pin: disablePinInput.trim() || undefined,
+        password: disablePasswordInput || undefined,
+      });
+      setDisablePinInput("");
+      setDisablePasswordInput("");
+      setNotice("Google Authenticator (2FA) dinonaktifkan. Login kembali memakai username & kata sandi.");
+      await loadTab("security_2fa");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal menonaktifkan 2FA");
     }
   };
 
@@ -311,6 +429,7 @@ export function AdminServerConsole() {
   const tabs: Array<{ id: AdminTabId; label: string; icon: typeof Users }> = [
     { id: "accounts", label: "Akun & Tier", icon: Users },
     { id: "reg_codes", label: "Kode Registrasi", icon: KeyRound },
+    { id: "security_2fa", label: "Keamanan & 2FA", icon: Lock },
     { id: "rbac", label: "RBAC & Batasan Data", icon: UserCog },
     { id: "ai_kill_switch", label: "Kebijakan AI & Kill-Switch", icon: ShieldAlert },
     { id: "audit_logs", label: "Audit Log & Flow Run", icon: Activity },
@@ -1016,6 +1135,242 @@ export function AdminServerConsole() {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {activeTab === "security_2fa" && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <form onSubmit={handleSaveSecurityPin} className="countimo-card p-5 space-y-4">
+            <div>
+              <h2 className="m-0 text-[15px] font-semibold text-gray-900 dark:text-white flex items-center gap-2">
+                <Lock size={16} className="text-brand-500" />
+                <span>PIN Keamanan 6-Digit</span>
+              </h2>
+              <p className="m-0 mt-1 text-[12.5px] text-gray-500 dark:text-gray-400">
+                Status:{" "}
+                <strong className={adminHasPin ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600"}>
+                  {adminHasPin ? "Aktif" : "Belum Diatur"}
+                </strong>
+                . Diminta hanya untuk tindakan sensitif (putuskan sesi, Kill-Switch AI, restore database).
+              </p>
+            </div>
+
+            {adminHasPin && (
+              <label className="block text-[12.5px] font-medium text-gray-700 dark:text-gray-300">
+                PIN Lama (6 Digit)
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  required
+                  maxLength={6}
+                  value={currentPinInput}
+                  onChange={(e) => setCurrentPinInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  placeholder="••••••"
+                  className="countimo-input mt-1 w-full h-10 px-3 font-mono tracking-[0.3em]"
+                />
+              </label>
+            )}
+
+            <label className="block text-[12.5px] font-medium text-gray-700 dark:text-gray-300">
+              {adminHasPin ? "PIN Baru (6 Digit)" : "Buat PIN Keamanan (6 Digit)"}
+              <input
+                type="password"
+                inputMode="numeric"
+                required
+                maxLength={6}
+                value={newPinInput}
+                onChange={(e) => setNewPinInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                placeholder="Contoh: 482910"
+                className="countimo-input mt-1 w-full h-10 px-3 font-mono tracking-[0.3em]"
+              />
+            </label>
+
+            <button type="submit" className="countimo-btn-primary px-4 h-10 cursor-pointer">
+              {adminHasPin ? "Perbarui PIN Keamanan" : "Aktifkan PIN Keamanan"}
+            </button>
+          </form>
+
+          <div className="countimo-card p-5 space-y-4">
+            <div>
+              <h2 className="m-0 text-[15px] font-semibold text-gray-900 dark:text-white flex items-center gap-2">
+                <ShieldCheck size={16} className="text-brand-500" />
+                <span>Google Authenticator / 2FA (Opsional)</span>
+              </h2>
+              <p className="m-0 mt-1 text-[12.5px] text-gray-500 dark:text-gray-400">
+                Status:{" "}
+                <strong className={adminHasTotp ? "text-emerald-600 dark:text-emerald-400" : "text-gray-500"}>
+                  {adminHasTotp ? "Aktif" : "Nonaktif (Opsional)"}
+                </strong>
+                . Bila aktif, login Admin Server akan meminta kode 6-digit dari aplikasi authenticator.
+              </p>
+            </div>
+
+            {!adminHasTotp && !totpEnroll && (
+              <button
+                type="button"
+                onClick={() => void handleEnrollTotpQr()}
+                className="countimo-btn-primary px-4 h-10 cursor-pointer"
+              >
+                Aktifkan 2FA dengan QR Code
+              </button>
+            )}
+
+            {totpEnroll && (
+              <form onSubmit={handleVerifyTotpQr} className="space-y-3" data-testid="totp-qr-enroll-box">
+                <div className="flex flex-col sm:flex-row items-center gap-4 p-3.5 rounded-xl bg-gray-50 dark:bg-white/[0.03] border border-gray-200 dark:border-gray-800">
+                  {totpQrDataUrl && (
+                    <img
+                      src={totpQrDataUrl}
+                      alt="QR Code Google Authenticator"
+                      data-testid="totp-qr-image"
+                      className="w-40 h-40 rounded-lg bg-white p-1.5 border border-gray-200"
+                    />
+                  )}
+                  <div className="space-y-1.5 text-[12px] min-w-0">
+                    <div className="font-medium text-gray-800 dark:text-gray-200">
+                      1. Pindai QR Code di Google Authenticator / Authy
+                    </div>
+                    <div className="text-gray-500 dark:text-gray-400">
+                      2. Atau ketik manual kode rahasia ini:
+                    </div>
+                    <code className="block px-2.5 py-1.5 rounded bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 font-mono text-[11.5px] break-all">
+                      {totpEnroll.secret_base32}
+                    </code>
+                  </div>
+                </div>
+                <label className="block text-[12.5px] font-medium text-gray-700 dark:text-gray-300">
+                  Masukkan Kode 6-Digit dari Aplikasi Authenticator
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    maxLength={6}
+                    value={totpVerifyCode}
+                    onChange={(e) => setTotpVerifyCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    placeholder="123456"
+                    className="countimo-input mt-1 w-full h-10 px-3 font-mono tracking-[0.3em]"
+                  />
+                </label>
+                <div className="flex gap-2">
+                  <button type="submit" className="countimo-btn-primary px-4 h-10 cursor-pointer">
+                    Verifikasi &amp; Aktifkan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTotpEnroll(null);
+                      setTotpQrDataUrl(null);
+                    }}
+                    className="countimo-btn-secondary px-4 h-10 cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {totpRecoveryCodes && (
+              <div className="p-3.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 space-y-2">
+                <div className="text-[12.5px] font-semibold text-emerald-700 dark:text-emerald-400">
+                  Simpan Kode Pemulihan 2FA Baru (Tampil Sekali):
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {totpRecoveryCodes.map((c) => (
+                    <code key={c} className="px-2 py-1 rounded bg-white dark:bg-gray-900 text-center text-[12px] font-mono">
+                      {c}
+                    </code>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {adminHasTotp && (
+              <form onSubmit={handleDisableTotp} className="space-y-3 pt-2 border-t border-gray-200 dark:border-gray-800">
+                <div className="text-[12.5px] font-medium text-gray-700 dark:text-gray-300">
+                  Nonaktifkan 2FA (verifikasi dengan PIN 6-Digit atau Kata Sandi)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={disablePinInput}
+                    onChange={(e) => setDisablePinInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    placeholder="PIN 6-Digit (bila ada)"
+                    className="countimo-input h-10 px-3 font-mono"
+                  />
+                  <input
+                    type="password"
+                    value={disablePasswordInput}
+                    onChange={(e) => setDisablePasswordInput(e.target.value)}
+                    placeholder="Atau Kata Sandi"
+                    className="countimo-input h-10 px-3"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="px-4 h-10 rounded-lg border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400 text-[12.5px] font-medium cursor-pointer"
+                >
+                  Nonaktifkan 2FA
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {pinPrompt && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const action = pinPrompt;
+              const pin = pinPromptValue.trim();
+              setPinPrompt(null);
+              try {
+                await action.run(pin);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : "PIN keamanan ditolak");
+              }
+            }}
+            className="w-full max-w-sm rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5 space-y-4 shadow-xl"
+          >
+            <div>
+              <h3 className="m-0 text-[15px] font-semibold text-gray-900 dark:text-white">
+                Konfirmasi PIN Keamanan
+              </h3>
+              <p className="m-0 mt-1 text-[12.5px] text-gray-500 dark:text-gray-400">
+                Masukkan PIN 6-Digit untuk melanjutkan: <strong>{pinPrompt.label}</strong>
+              </p>
+            </div>
+            <input
+              type="password"
+              inputMode="numeric"
+              autoFocus
+              required
+              maxLength={6}
+              value={pinPromptValue}
+              onChange={(e) => setPinPromptValue(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              placeholder="••••••"
+              className="countimo-input w-full h-11 px-3 text-center text-[18px] font-mono tracking-[0.4em]"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPinPrompt(null)}
+                className="countimo-btn-secondary px-4 h-9 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button type="submit" className="countimo-btn-primary px-4 h-9 cursor-pointer">
+                Konfirmasi
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

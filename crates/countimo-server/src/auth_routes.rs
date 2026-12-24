@@ -115,6 +115,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/totp/enroll", post(totp_enroll))
         .route("/api/v1/auth/totp/verify", post(totp_verify))
+        .route("/api/v1/auth/totp/disable", post(totp_disable))
+        .route("/api/v1/auth/security-pin", post(set_security_pin))
         .route("/api/v1/auth/refresh", post(refresh))
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/auth/me", get(me))
@@ -250,6 +252,134 @@ async fn totp_verify(
         "totp_enabled": true,
         "recovery_codes": plain_codes,
     })))
+}
+
+#[derive(Debug, Deserialize)]
+struct SetSecurityPinRequest {
+    new_pin: String,
+    #[serde(default)]
+    current_pin: Option<String>,
+}
+
+async fn set_security_pin(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    Json(req): Json<SetSecurityPinRequest>,
+) -> Result<Json<Value>, ServerError> {
+    let mut account = state
+        .auth_store
+        .get_account_by_id(&auth.principal.auth_account_id)
+        .await?
+        .ok_or_else(|| ServerError::NotFound("akun tidak ditemukan".to_owned()))?;
+    if account.security_pin_hash.is_some() {
+        state
+            .auth_service
+            .verify_account_security_pin(&account, req.current_pin.as_deref())
+            .await?;
+    }
+    account.security_pin_hash = Some(state.auth_service.hash_security_pin(&req.new_pin).await?);
+    account.updated_at = Utc::now();
+    state.auth_store.update_account(account).await?;
+
+    state
+        .auth_service
+        .write_audit(
+            "SECURITY_PIN_UPDATED",
+            Some(&auth.principal),
+            None,
+            None,
+            Some("sys_auth_account"),
+            Some(&auth.principal.auth_account_id),
+            &auth.net,
+            true,
+            None,
+            json!({}),
+        )
+        .await;
+
+    Ok(Json(json!({ "security_pin_enabled": true })))
+}
+
+#[derive(Debug, Deserialize)]
+struct TotpDisableRequest {
+    #[serde(default)]
+    password: Option<String>,
+    #[serde(default)]
+    security_pin: Option<String>,
+    #[serde(default)]
+    totp_code: Option<String>,
+}
+
+async fn totp_disable(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    Json(req): Json<TotpDisableRequest>,
+) -> Result<Json<Value>, ServerError> {
+    let mut account = state
+        .auth_store
+        .get_account_by_id(&auth.principal.auth_account_id)
+        .await?
+        .ok_or_else(|| ServerError::NotFound("akun tidak ditemukan".to_owned()))?;
+
+    let mut verified = false;
+    if let (Some(secret), Some(code)) =
+        (account.totp_secret_enc.as_deref(), req.totp_code.as_deref())
+        && state
+            .auth_service
+            .verify_totp_code(secret, &account.username, code)
+    {
+        verified = true;
+    }
+    if !verified
+        && account.security_pin_hash.is_some()
+        && let Some(pin) = req.security_pin.as_deref()
+        && state
+            .auth_service
+            .verify_account_security_pin(&account, Some(pin))
+            .await
+            .is_ok()
+    {
+        verified = true;
+    }
+    if !verified
+        && let Some(pw) = req.password.as_deref()
+        && state
+            .auth_service
+            .verify_password(pw, &account.password_hash)
+            .await
+            .unwrap_or(false)
+    {
+        verified = true;
+    }
+
+    if !verified {
+        return Err(ServerError::Unauthorized(
+            "verifikasi diperlukan untuk menonaktifkan 2FA (masukkan kode TOTP, PIN 6-digit, atau password)".to_owned(),
+        ));
+    }
+
+    account.totp_enabled = false;
+    account.totp_secret_enc = None;
+    account.updated_at = Utc::now();
+    state.auth_store.update_account(account).await?;
+
+    state
+        .auth_service
+        .write_audit(
+            "TOTP_DISABLED",
+            Some(&auth.principal),
+            None,
+            None,
+            Some("sys_auth_account"),
+            Some(&auth.principal.auth_account_id),
+            &auth.net,
+            true,
+            None,
+            json!({}),
+        )
+        .await;
+
+    Ok(Json(json!({ "totp_enabled": false })))
 }
 
 #[derive(Debug, Deserialize)]

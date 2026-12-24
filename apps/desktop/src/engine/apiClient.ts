@@ -147,6 +147,7 @@ export interface SafeAccountView {
   username: string;
   tier: UserTier;
   totp_enabled: boolean;
+  security_pin_enabled?: boolean;
   is_active: boolean;
   roles: string[];
   module_profile: string | null;
@@ -691,8 +692,9 @@ export const apiClient = {
       setup_token: string;
       username: string;
       password: string;
-      totp_code: string;
-      totp_secret_b32: string;
+      security_pin?: string;
+      totp_code?: string;
+      totp_secret_b32?: string;
       device_name: string;
       device_public_key_ed25519_b64: string;
       device_id?: string;
@@ -747,6 +749,27 @@ export const apiClient = {
       return requestJson("/api/v1/auth/totp/verify", {
         method: "POST",
         body: JSON.stringify({ secret_base32, code }),
+      });
+    },
+
+    totpDisable(payload: {
+      password?: string;
+      security_pin?: string;
+      totp_code?: string;
+    }): Promise<{ totp_enabled: boolean }> {
+      return requestJson("/api/v1/auth/totp/disable", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    setSecurityPin(payload: {
+      new_pin: string;
+      current_pin?: string;
+    }): Promise<{ security_pin_enabled: boolean }> {
+      return requestJson("/api/v1/auth/security-pin", {
+        method: "POST",
+        body: JSON.stringify(payload),
       });
     },
 
@@ -1082,9 +1105,13 @@ export const apiClient = {
       });
     },
 
-    revokeAccount(id: string): Promise<{ revoked: boolean; auth_account_id: string }> {
+    revokeAccount(
+      id: string,
+      securityPin?: string,
+    ): Promise<{ revoked: boolean; auth_account_id: string }> {
       return requestJson(`/api/v1/admin/accounts/${encodeURIComponent(id)}/revoke`, {
         method: "POST",
+        headers: securityPin ? { "X-Countimo-Security-Pin": securityPin } : undefined,
       });
     },
 
@@ -1150,13 +1177,17 @@ export const apiClient = {
       return requestJson("/api/v1/admin/kill-switch");
     },
 
-    setKillSwitch(payload: {
-      global_disabled: boolean;
-      disabled_accounts: string[];
-      reason?: string | null;
-    }): Promise<KillSwitchState> {
+    setKillSwitch(
+      payload: {
+        global_disabled: boolean;
+        disabled_accounts: string[];
+        reason?: string | null;
+      },
+      securityPin?: string,
+    ): Promise<KillSwitchState> {
       return requestJson("/api/v1/admin/kill-switch", {
         method: "PUT",
+        headers: securityPin ? { "X-Countimo-Security-Pin": securityPin } : undefined,
         body: JSON.stringify(payload),
       });
     },
@@ -1179,9 +1210,11 @@ export const apiClient = {
     restoreBackup(
       filePath: string,
       expectedSha256Hex: string,
+      securityPin?: string,
     ): Promise<{ restored: boolean; sha256_verified: boolean }> {
       return requestJson("/api/v1/admin/restore", {
         method: "POST",
+        headers: securityPin ? { "X-Countimo-Security-Pin": securityPin } : undefined,
         body: JSON.stringify({
           file_path: filePath,
           expected_sha256_hex: expectedSha256Hex,

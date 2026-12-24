@@ -64,7 +64,10 @@ pub struct BootstrapRequest {
     pub setup_token: String,
     pub username: String,
     pub password: String,
-    pub totp_code: String,
+    #[serde(default)]
+    pub security_pin: Option<String>,
+    #[serde(default)]
+    pub totp_code: Option<String>,
     #[serde(default)]
     pub totp_secret_b32: Option<String>,
     pub device_name: String,
@@ -253,6 +256,71 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
         &self.key_id
     }
 
+    pub fn validate_security_pin(pin: &str) -> Result<&str, RbacError> {
+        let trimmed = pin.trim();
+        if trimmed.len() != 6 || !trimmed.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(RbacError::Validation(
+                "PIN keamanan wajib terdiri dari tepat 6 digit angka".to_owned(),
+            ));
+        }
+        Ok(trimmed)
+    }
+
+    pub async fn verify_account_security_pin(
+        &self,
+        account: &AuthAccountRecord,
+        pin: Option<&str>,
+    ) -> Result<(), RbacError> {
+        let Some(ref stored_hash) = account.security_pin_hash else {
+            return Ok(());
+        };
+        let now = self.clock.now();
+        if let Some(locked_until) = account.locked_until
+            && locked_until > now
+        {
+            let remaining = (locked_until - now).num_seconds().max(1);
+            return Err(RbacError::TooManyRequests(format!(
+                "akun terkunci sementara akibat gagal verifikasi berulang; coba lagi dalam {remaining} detik"
+            )));
+        }
+        let provided = pin
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                RbacError::Unauthorized(
+                    "PIN keamanan 6-digit diperlukan untuk tindakan sensitif ini".to_owned(),
+                )
+            })?;
+        let valid = self.verify_password(provided, stored_hash).await?;
+        if !valid {
+            let next_failures = account.failed_attempts.saturating_add(1);
+            let locked_until = if next_failures >= MAX_FAILED_LOGIN_ATTEMPTS {
+                let exp = (next_failures - MAX_FAILED_LOGIN_ATTEMPTS).min(7);
+                let secs = 30_i64.saturating_mul(2_i64.pow(exp));
+                Some(now + Duration::seconds(secs))
+            } else {
+                None
+            };
+            self.store
+                .update_login_failure(&account.auth_account_id, next_failures, locked_until)
+                .await?;
+            if locked_until.is_some() {
+                return Err(RbacError::TooManyRequests(
+                    "terlalu banyak percobaan PIN gagal; akun terkunci sementara".to_owned(),
+                ));
+            }
+            return Err(RbacError::Unauthorized(
+                "PIN keamanan 6-digit salah".to_owned(),
+            ));
+        }
+        if account.failed_attempts > 0 || account.locked_until.is_some() {
+            self.store
+                .update_login_failure(&account.auth_account_id, 0, None)
+                .await?;
+        }
+        Ok(())
+    }
+
     pub fn tier0_requires_loopback(tier: UserTier, is_loopback: bool) -> Result<(), RbacError> {
         if tier.is_admin_server() && !is_loopback {
             return Err(RbacError::Forbidden(
@@ -269,13 +337,22 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
                 "kata sandi minimal 8 karakter".to_owned(),
             ));
         }
+        self.hash_secret_argon2(password).await
+    }
+
+    pub async fn hash_security_pin(&self, pin: &str) -> Result<String, RbacError> {
+        let valid = Self::validate_security_pin(pin)?;
+        self.hash_secret_argon2(valid).await
+    }
+
+    async fn hash_secret_argon2(&self, value: &str) -> Result<String, RbacError> {
         let permit = self
             .argon_semaphore
             .clone()
             .acquire_owned()
             .await
             .map_err(|e| RbacError::Storage(e.to_string()))?;
-        let secret = Zeroizing::new(password.to_owned());
+        let secret = Zeroizing::new(value.to_owned());
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
             let salt = SaltString::generate(&mut OsRng);
@@ -463,12 +540,37 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
             ));
         }
 
-        let secret_b32 = req.totp_secret_b32.as_deref().ok_or_else(|| {
-            RbacError::Validation("totp_secret_b32 wajib diisi saat bootstrap".to_owned())
-        })?;
-        if !self.verify_totp_code(secret_b32, &req.username, &req.totp_code) {
-            return Err(RbacError::Unauthorized(
-                "kode 2FA TOTP tidak valid".to_owned(),
+        let security_pin_hash = match req
+            .security_pin
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(pin) => Some(self.hash_security_pin(pin).await?),
+            None => None,
+        };
+
+        let (totp_secret_enc, totp_enabled) = match req
+            .totp_secret_b32
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(secret_b32) => {
+                let code = req.totp_code.as_deref().unwrap_or("");
+                if !self.verify_totp_code(secret_b32, &req.username, code) {
+                    return Err(RbacError::Unauthorized(
+                        "kode 2FA TOTP tidak valid".to_owned(),
+                    ));
+                }
+                (Some(secret_b32.to_owned()), true)
+            }
+            None => (None, false),
+        };
+
+        if security_pin_hash.is_none() && !totp_enabled {
+            return Err(RbacError::Validation(
+                "PIN keamanan 6-digit atau kode 2FA TOTP wajib diisi saat bootstrap".to_owned(),
             ));
         }
 
@@ -488,9 +590,10 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
             user_id: req.username.clone(),
             username: req.username.clone(),
             password_hash,
+            security_pin_hash,
             tier: UserTier::Tier0AdminServer,
-            totp_secret_enc: Some(secret_b32.to_owned()),
-            totp_enabled: true,
+            totp_secret_enc,
+            totp_enabled,
             recovery_code_hashes: recovery_hashes,
             failed_attempts: 0,
             locked_until: None,
@@ -667,7 +770,7 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
         }
 
         let mut updated_recovery_hashes: Option<Vec<String>> = None;
-        if account.tier.is_admin_server() || account.totp_enabled {
+        if account.totp_enabled {
             let mut mfa_ok = false;
             if let (Some(secret), Some(code)) =
                 (account.totp_secret_enc.as_deref(), req.totp_code.as_deref())
@@ -954,6 +1057,7 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
             user_id: username.clone(),
             username: username.clone(),
             password_hash,
+            security_pin_hash: None,
             tier,
             totp_secret_enc: None,
             totp_enabled: false,

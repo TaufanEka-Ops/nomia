@@ -229,7 +229,8 @@ async fn s1a_1_tier0_bootstrap_loopback_totp_recovery_and_lock_invariants() {
                 setup_token: setup_token.clone(),
                 username: "admin_server".into(),
                 password: "SangatKuat!2026".into(),
-                totp_code: code.clone(),
+                security_pin: None,
+                totp_code: Some(code.clone()),
                 totp_secret_b32: Some(enrollment.secret_base32.clone()),
                 device_name: "PC Server Kasir".into(),
                 device_public_key_ed25519_b64: server_pk_b64.clone(),
@@ -248,7 +249,8 @@ async fn s1a_1_tier0_bootstrap_loopback_totp_recovery_and_lock_invariants() {
                 setup_token: setup_token.clone(),
                 username: "admin_server".into(),
                 password: "SangatKuat!2026".into(),
-                totp_code: code.clone(),
+                security_pin: None,
+                totp_code: Some(code.clone()),
                 totp_secret_b32: Some(enrollment.secret_base32.clone()),
                 device_name: "PC Server Kasir".into(),
                 device_public_key_ed25519_b64: server_pk_b64.clone(),
@@ -267,7 +269,8 @@ async fn s1a_1_tier0_bootstrap_loopback_totp_recovery_and_lock_invariants() {
                 setup_token: "token-salah".into(),
                 username: "admin_server".into(),
                 password: "SangatKuat!2026".into(),
-                totp_code: code.clone(),
+                security_pin: None,
+                totp_code: Some(code.clone()),
                 totp_secret_b32: Some(enrollment.secret_base32.clone()),
                 device_name: "PC Server Kasir".into(),
                 device_public_key_ed25519_b64: server_pk_b64.clone(),
@@ -286,7 +289,8 @@ async fn s1a_1_tier0_bootstrap_loopback_totp_recovery_and_lock_invariants() {
                 setup_token: setup_token.clone(),
                 username: "admin_server".into(),
                 password: "SangatKuat!2026".into(),
-                totp_code: code.clone(),
+                security_pin: None,
+                totp_code: Some(code.clone()),
                 totp_secret_b32: Some(enrollment.secret_base32.clone()),
                 device_name: "PC Server Kasir".into(),
                 device_public_key_ed25519_b64: server_pk_b64.clone(),
@@ -307,7 +311,8 @@ async fn s1a_1_tier0_bootstrap_loopback_totp_recovery_and_lock_invariants() {
                 setup_token,
                 username: "attacker".into(),
                 password: "SangatKuat!2026".into(),
-                totp_code: code,
+                security_pin: None,
+                totp_code: Some(code),
                 totp_secret_b32: Some(enrollment.secret_base32.clone()),
                 device_name: "Evil".into(),
                 device_public_key_ed25519_b64: server_pk_b64,
@@ -417,6 +422,7 @@ async fn s1a_1_lockout_backoff_jwt_expiry_and_refresh_reuse_detection() {
             user_id: "budi@umkm.id".into(),
             username: "budi".into(),
             password_hash: pw_hash,
+            security_pin_hash: None,
             tier: UserTier::Tier3Staff,
             totp_secret_enc: None,
             totp_enabled: false,
@@ -1159,4 +1165,177 @@ async fn s1a_3_registration_code_atomic_signature_policy_and_rate_limit() {
         .await
         .unwrap_err();
     assert!(matches!(rev_err, RbacError::Unauthorized(_)));
+}
+
+#[tokio::test]
+async fn s1a_4_pin_bootstrap_login_without_totp_and_pin_verification() {
+    let fixed_now = Utc.with_ymd_and_hms(2026, 12, 24, 9, 0, 0).unwrap();
+    let clock = Arc::new(FixedClock::new(fixed_now));
+    let store = Arc::new(InMemoryAuthStore::new());
+    let auth = AuthService::new(store.clone(), clock.clone());
+
+    let setup_token = auth
+        .issue_setup_token(None)
+        .await
+        .expect("issue setup token");
+    let (server_sk, server_pk_b64) = new_device_keypair();
+
+    // 1. Invalid PIN format (not 6 digits) is rejected
+    let bad_pin = auth
+        .bootstrap_tier0(
+            BootstrapRequest {
+                setup_token: setup_token.clone(),
+                username: "admin_server".into(),
+                password: "SangatKuat!2026".into(),
+                security_pin: Some("12ab56".into()),
+                totp_code: None,
+                totp_secret_b32: None,
+                device_name: "PC Server Utama".into(),
+                device_public_key_ed25519_b64: server_pk_b64.clone(),
+                device_id: Some("srv-pin-1".into()),
+            },
+            RequestContext::loopback(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(bad_pin, RbacError::Validation(_)));
+
+    // 2. Neither PIN nor TOTP is rejected
+    let empty_sec = auth
+        .bootstrap_tier0(
+            BootstrapRequest {
+                setup_token: setup_token.clone(),
+                username: "admin_server".into(),
+                password: "SangatKuat!2026".into(),
+                security_pin: None,
+                totp_code: None,
+                totp_secret_b32: None,
+                device_name: "PC Server Utama".into(),
+                device_public_key_ed25519_b64: server_pk_b64.clone(),
+                device_id: Some("srv-pin-1".into()),
+            },
+            RequestContext::loopback(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(empty_sec, RbacError::Validation(_)));
+
+    // 3. Valid 6-digit PIN bootstrap succeeds with totp_enabled = false
+    let resp = auth
+        .bootstrap_tier0(
+            BootstrapRequest {
+                setup_token,
+                username: "admin_server".into(),
+                password: "SangatKuat!2026".into(),
+                security_pin: Some("482910".into()),
+                totp_code: None,
+                totp_secret_b32: None,
+                device_name: "PC Server Utama".into(),
+                device_public_key_ed25519_b64: server_pk_b64,
+                device_id: Some("srv-pin-1".into()),
+            },
+            RequestContext::loopback(),
+        )
+        .await
+        .expect("pin bootstrap");
+    assert_eq!(resp.principal.tier, UserTier::Tier0AdminServer);
+    assert_eq!(resp.recovery_codes.len(), 8);
+
+    let acc = store
+        .get_account_by_id(&resp.principal.auth_account_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!acc.totp_enabled);
+    assert!(acc.security_pin_hash.is_some());
+
+    // 4. Daily login works with Username + Password + loopback + Server Device Key (no TOTP required)
+    let challenge = "countimo-login:admin_server:srv-pin-1";
+    let login_ok = auth
+        .login(
+            LoginRequest {
+                username: "admin_server".into(),
+                password: "SangatKuat!2026".into(),
+                totp_code: None,
+                recovery_code: None,
+                device_id: "srv-pin-1".into(),
+                device_signature_b64: Some(sign_challenge(&server_sk, challenge)),
+                challenge: Some(challenge.into()),
+                device_name: None,
+                device_public_key_ed25519_b64: None,
+            },
+            RequestContext::loopback(),
+        )
+        .await
+        .expect("login without totp when pin bootstrap");
+    assert_eq!(login_ok.principal.username, "admin_server");
+
+    // 5. Sensitive action PIN verification rejects missing/wrong PIN, accepts right PIN, and resets failures
+    assert!(matches!(
+        auth.verify_account_security_pin(&acc, None)
+            .await
+            .unwrap_err(),
+        RbacError::Unauthorized(_)
+    ));
+    assert!(matches!(
+        auth.verify_account_security_pin(&acc, Some("000000"))
+            .await
+            .unwrap_err(),
+        RbacError::Unauthorized(_)
+    ));
+    let acc_after_one_fail = store
+        .get_account_by_id(&resp.principal.auth_account_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(acc_after_one_fail.failed_attempts, 1);
+
+    auth.verify_account_security_pin(&acc_after_one_fail, Some("482910"))
+        .await
+        .expect("correct 6-digit pin");
+    let acc_after_ok = store
+        .get_account_by_id(&resp.principal.auth_account_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(acc_after_ok.failed_attempts, 0);
+    assert!(acc_after_ok.locked_until.is_none());
+
+    // 6. Repeated wrong PIN attempts trigger temporary lockout (TooManyRequests)
+    for _ in 0..4 {
+        let current = store
+            .get_account_by_id(&resp.principal.auth_account_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            auth.verify_account_security_pin(&current, Some("111111"))
+                .await
+                .unwrap_err(),
+            RbacError::Unauthorized(_)
+        ));
+    }
+    let current = store
+        .get_account_by_id(&resp.principal.auth_account_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        auth.verify_account_security_pin(&current, Some("111111"))
+            .await
+            .unwrap_err(),
+        RbacError::TooManyRequests(_)
+    ));
+    let locked = store
+        .get_account_by_id(&resp.principal.auth_account_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(locked.locked_until.is_some());
+    assert!(matches!(
+        auth.verify_account_security_pin(&locked, Some("482910"))
+            .await
+            .unwrap_err(),
+        RbacError::TooManyRequests(_)
+    ));
 }

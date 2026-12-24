@@ -9,9 +9,17 @@ import { useAuth } from "./AuthContext";
 
 type AuthTab = "login" | "register";
 
-export function LoginView({ onSuccess }: { onSuccess?: () => void }) {
+export function LoginView({
+  onSuccess,
+  initialTab = "login",
+  onSwitchRole,
+}: {
+  onSuccess?: () => void;
+  initialTab?: AuthTab;
+  onSwitchRole?: () => void;
+}) {
   const { login, registerWithCode, refreshBootstrapStatus } = useAuth();
-  const [tab, setTab] = useState<AuthTab>("login");
+  const [tab, setTab] = useState<AuthTab>(initialTab);
   const [showServerConfig, setShowServerConfig] = useState(false);
 
   const [serverUrl, setServerUrl] = useState(
@@ -367,6 +375,18 @@ export function LoginView({ onSuccess }: { onSuccess?: () => void }) {
             {loading ? "Menghubungkan..." : "Hubungkan & Daftar"}
           </button>
         </form>
+      )}
+
+      {onSwitchRole && (
+        <div className="pt-2 text-center border-t border-gray-100 dark:border-gray-800">
+          <button
+            type="button"
+            onClick={onSwitchRole}
+            className="border-0 bg-transparent p-0 text-[12.5px] font-medium text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200 cursor-pointer"
+          >
+            Ganti Peran Komputer (Server / Klien)
+          </button>
+        </div>
       )}
     </div>
   );

@@ -32,8 +32,9 @@ interface AuthContextValue {
     setupToken: string;
     username: string;
     password: string;
-    totpCode: string;
-    totpSecretB32: string;
+    securityPin?: string;
+    totpCode?: string;
+    totpSecretB32?: string;
     deviceName: string;
   }) => Promise<BootstrapResponse>;
   logout: () => Promise<void>;
@@ -42,8 +43,37 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 const DEVICE_PROFILE_STORAGE_KEY = "countimo.device_key_profile";
+const MACHINE_ROLE_STORAGE_KEY = "countimo.machine_role";
 
-function getStoredDeviceProfile(): "server" | "client" | null {
+export type MachineRole = "server" | "client";
+
+export function getStoredMachineRole(): MachineRole | null {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      const val = window.localStorage.getItem(MACHINE_ROLE_STORAGE_KEY);
+      if (val === "server" || val === "client") return val;
+    }
+  } catch {
+    // Abaikan bila localStorage tidak tersedia
+  }
+  return null;
+}
+
+export function setStoredMachineRole(role: MachineRole | null): void {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      if (role === null) {
+        window.localStorage.removeItem(MACHINE_ROLE_STORAGE_KEY);
+      } else {
+        window.localStorage.setItem(MACHINE_ROLE_STORAGE_KEY, role);
+      }
+    }
+  } catch {
+    // Abaikan bila localStorage tidak tersedia
+  }
+}
+
+export function getStoredDeviceProfile(): "server" | "client" | null {
   try {
     if (typeof window !== "undefined" && window.localStorage) {
       const val = window.localStorage.getItem(DEVICE_PROFILE_STORAGE_KEY);
@@ -194,8 +224,9 @@ export function AuthProvider({
       setupToken: string;
       username: string;
       password: string;
-      totpCode: string;
-      totpSecretB32: string;
+      securityPin?: string;
+      totpCode?: string;
+      totpSecretB32?: string;
       deviceName: string;
     }) => {
       const dev = await deviceBridge.getOrCreateDeviceKey("server");
@@ -203,13 +234,15 @@ export function AuthProvider({
         setup_token: params.setupToken,
         username: params.username,
         password: params.password,
-        totp_code: params.totpCode,
-        totp_secret_b32: params.totpSecretB32,
+        security_pin: params.securityPin?.trim() || undefined,
+        totp_code: params.totpCode?.trim() || undefined,
+        totp_secret_b32: params.totpSecretB32?.trim() || undefined,
         device_name: params.deviceName,
         device_public_key_ed25519_b64: dev.public_key_ed25519_b64,
         device_id: dev.device_id,
       });
       setStoredDeviceProfile("server");
+      setStoredMachineRole("server");
       applyLoginResponse(resp);
       setBootstrapStatus((prev) =>
         prev ? { ...prev, locked: true, tier0_exists: true } : prev,

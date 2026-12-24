@@ -1,6 +1,15 @@
-export { AuthProvider, useAuth, useOptionalAuth } from "./AuthContext";
+export {
+  AuthProvider,
+  getStoredDeviceProfile,
+  getStoredMachineRole,
+  setStoredMachineRole,
+  useAuth,
+  useOptionalAuth,
+  type MachineRole,
+} from "./AuthContext";
 export { BootstrapWizard } from "./BootstrapWizard";
 export { LoginView } from "./LoginView";
+export { SetupRoleWizard } from "./SetupRoleWizard";
 export {
   createDeviceKeyBridge,
   defaultDeviceKeyBridge,

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminServerConsole } from "../admin-server/AdminServerConsole";
-import { AuthProvider, BootstrapWizard, LoginView, createDeviceKeyBridge } from "../auth";
+import { AuthProvider, BootstrapWizard, LoginView, SetupRoleWizard, createDeviceKeyBridge } from "../auth";
 import {
   apiClient,
   clearApiSession,
@@ -128,59 +128,63 @@ describe("Sub-Milestone 1A Auth, Device Key, & Admin Server Console (S1A-4)", ()
     await expect(prodBridge.signChallenge("test-challenge")).rejects.toThrow(/__TAURI_INTERNALS__|Tauri/i);
   });
 
-  it("renders Tier 0 BootstrapWizard and displays 8 recovery codes once after bootstrap", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            secret_base32: "JBSWY3DPEHPK3PXP",
-            otpauth_url: "otpauth://totp/Countimo:admin_server?secret=JBSWY3DPEHPK3PXP",
-          }),
-          { status: 200 },
-        ),
-      )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            principal: {
-              auth_account_id: "acc-t0",
-              user_id: "admin_server",
-              username: "admin_server",
-              tier: "tier0_admin_server",
-              device_id: "desktop-browser-fallback",
-              session_id: "sess-t0",
-              roles: ["Administrator"],
-              module_profile: null,
-              allowed_companies: [],
-              ai_policy: {
-                ai_enabled: true,
-                ai_mode: "full_with_confirmation",
-                allowed_llm_providers: ["ollama"],
-                max_transaction_amount_ai: "999999999",
-                blocked_tools: [],
-              },
-            },
-            tokens: {
-              access_token: "t0-jwt",
-              refresh_token: "t0-ref",
-              expires_in_seconds: 900,
-            },
-            recovery_codes: [
-              "AAAA-1111",
-              "BBBB-2222",
-              "CCCC-3333",
-              "DDDD-4444",
-              "EEEE-5555",
-              "FFFF-6666",
-              "GGGG-7777",
-              "HHHH-8888",
-            ],
+  it("renders SetupRoleWizard with Server and Client choices", () => {
+    const onSelect = vi.fn();
+    render(
+      <ThemeProvider>
+        <SetupRoleWizard onSelectRole={onSelect} />
+      </ThemeProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId("choose-role-server"));
+    expect(onSelect).toHaveBeenCalledWith("server");
+
+    fireEvent.click(screen.getByTestId("choose-role-client"));
+    expect(onSelect).toHaveBeenCalledWith("client");
+  });
+
+  it("renders Tier 0 BootstrapWizard with 6-digit PIN and displays 8 recovery codes once after bootstrap", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          principal: {
+            auth_account_id: "acc-t0",
+            user_id: "admin_server",
+            username: "admin_server",
+            tier: "tier0_admin_server",
             device_id: "desktop-browser-fallback",
-          }),
-          { status: 201 },
-        ),
-      );
+            session_id: "sess-t0",
+            roles: ["Administrator"],
+            module_profile: null,
+            allowed_companies: [],
+            ai_policy: {
+              ai_enabled: true,
+              ai_mode: "full_with_confirmation",
+              allowed_llm_providers: ["ollama"],
+              max_transaction_amount_ai: "999999999",
+              blocked_tools: [],
+            },
+          },
+          tokens: {
+            access_token: "t0-jwt",
+            refresh_token: "t0-ref",
+            expires_in_seconds: 900,
+          },
+          recovery_codes: [
+            "AAAA-1111",
+            "BBBB-2222",
+            "CCCC-3333",
+            "DDDD-4444",
+            "EEEE-5555",
+            "FFFF-6666",
+            "GGGG-7777",
+            "HHHH-8888",
+          ],
+          device_id: "desktop-browser-fallback",
+        }),
+        { status: 201 },
+      ),
+    );
 
     vi.stubGlobal("fetch", fetchMock);
 
@@ -192,25 +196,83 @@ describe("Sub-Milestone 1A Auth, Device Key, & Admin Server Console (S1A-4)", ()
       </ThemeProvider>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Buat Kode TOTP 2FA/i }));
-    await waitFor(() => expect(screen.getByTestId("totp-secret-box")).toBeInTheDocument());
-
-    fireEvent.change(screen.getByLabelText(/One-Time Setup Token/i), {
+    fireEvent.change(screen.getByLabelText(/Kode Lisensi \/ Aktivasi Server/i), {
       target: { value: "setup-tok-123" },
     });
     fireEvent.change(screen.getByLabelText(/Kata Sandi Kuat/i), {
       target: { value: "AdminServer!2026" },
     });
-    fireEvent.change(screen.getByLabelText(/Kode 6-Digit Authenticator/i), {
-      target: { value: "123456" },
+    fireEvent.change(screen.getByLabelText(/PIN Keamanan 6-Digit/i), {
+      target: { value: "482910" },
     });
     fireEvent.click(
-      screen.getByRole("button", { name: /Kunci & Selesaikan Bootstrap Admin Server/i }),
+      screen.getByRole("button", { name: /Aktifkan & Kunci Komputer Server/i }),
     );
 
     await waitFor(() => expect(screen.getByTestId("recovery-codes-grid")).toBeInTheDocument());
     expect(screen.getByText("AAAA-1111")).toBeInTheDocument();
     expect(screen.getByText("HHHH-8888")).toBeInTheDocument();
+    const sentBody = JSON.parse(String(fetchMock.mock.calls[0][1]?.body ?? "{}"));
+    expect(sentBody.security_pin).toBe("482910");
+  });
+
+  it("renders optional Google Authenticator QR code in AdminServerConsole Keamanan & 2FA tab", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/admin/accounts")) {
+        return new Response(
+          JSON.stringify([
+            {
+              auth_account_id: "acc-t0",
+              user_id: "admin_server",
+              username: "admin_server",
+              tier: "tier0_admin_server",
+              totp_enabled: false,
+              security_pin_enabled: true,
+              is_active: true,
+              roles: ["Administrator"],
+              module_profile: null,
+              allowed_companies: [],
+              ai_policy: {
+                ai_enabled: true,
+                ai_mode: "full_with_confirmation",
+                allowed_llm_providers: ["ollama"],
+                max_transaction_amount_ai: "999999999",
+                blocked_tools: [],
+              },
+              last_login_at: null,
+              created_at: "2026-12-24T00:00:00Z",
+            },
+          ]),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/api/v1/auth/totp/enroll")) {
+        return new Response(
+          JSON.stringify({
+            secret_base32: "JBSWY3DPEHPK3PXP",
+            otpauth_url: "otpauth://totp/Countimo:admin_server?secret=JBSWY3DPEHPK3PXP",
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <ThemeProvider>
+        <AdminServerConsole />
+      </ThemeProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: /Keamanan & 2FA/i }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Aktifkan 2FA dengan QR Code/i })).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Aktifkan 2FA dengan QR Code/i }));
+    await waitFor(() => expect(screen.getByTestId("totp-qr-image")).toBeInTheDocument());
+    expect(screen.getByText("JBSWY3DPEHPK3PXP")).toBeInTheDocument();
   });
 
   it("renders AdminServerConsole tabs: accounts revoke, global kill-switch, backup SHA-256, and network wizard", async () => {

@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use axum::http::request::Parts;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::Utc;
@@ -143,6 +143,7 @@ struct SafeAccountView {
     username: String,
     tier: UserTier,
     totp_enabled: bool,
+    security_pin_enabled: bool,
     is_active: bool,
     roles: Vec<String>,
     module_profile: Option<String>,
@@ -160,6 +161,7 @@ impl From<AuthAccountRecord> for SafeAccountView {
             username: a.username,
             tier: a.tier,
             totp_enabled: a.totp_enabled,
+            security_pin_enabled: a.security_pin_hash.is_some(),
             is_active: a.is_active,
             roles: a.roles,
             module_profile: a.module_profile,
@@ -326,6 +328,7 @@ async fn create_account(
         user_id,
         username: req.username,
         password_hash,
+        security_pin_hash: None,
         tier: req.tier,
         totp_secret_enc: None,
         totp_enabled: false,
@@ -437,11 +440,33 @@ async fn update_account(
     Ok(Json(SafeAccountView::from(acc)))
 }
 
+async fn require_security_pin_if_set(
+    state: &AppState,
+    admin: &AuthenticatedUser,
+    headers: &HeaderMap,
+) -> Result<(), ServerError> {
+    let account = state
+        .auth_store
+        .get_account_by_id(&admin.principal.auth_account_id)
+        .await?
+        .ok_or_else(|| ServerError::NotFound("akun admin tidak ditemukan".to_owned()))?;
+    let pin = headers
+        .get("x-countimo-security-pin")
+        .and_then(|v| v.to_str().ok());
+    state
+        .auth_service
+        .verify_account_security_pin(&account, pin)
+        .await?;
+    Ok(())
+}
+
 async fn revoke_account(
     State(state): State<AppState>,
     Tier0Admin(admin): Tier0Admin,
+    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ServerError> {
+    require_security_pin_if_set(&state, &admin, &headers).await?;
     let now = Utc::now();
     state.session_gate.revoke_account(&id);
     state.session_gate.bump_account_generation(&id);
@@ -828,8 +853,10 @@ struct SetKillSwitchReq {
 async fn set_kill_switch(
     State(state): State<AppState>,
     Tier0Admin(admin): Tier0Admin,
+    headers: HeaderMap,
     Json(req): Json<SetKillSwitchReq>,
 ) -> Result<Json<KillSwitchState>, ServerError> {
+    require_security_pin_if_set(&state, &admin, &headers).await?;
     let next = KillSwitchState {
         global_disabled: req.global_disabled,
         disabled_accounts: req.disabled_accounts,
@@ -996,8 +1023,10 @@ struct RestoreBackupRequest {
 async fn restore_backup(
     State(state): State<AppState>,
     Tier0Admin(admin): Tier0Admin,
+    headers: HeaderMap,
     Json(req): Json<RestoreBackupRequest>,
 ) -> Result<Json<Value>, ServerError> {
+    require_security_pin_if_set(&state, &admin, &headers).await?;
     let db_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
         "postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev".to_owned()
     });
