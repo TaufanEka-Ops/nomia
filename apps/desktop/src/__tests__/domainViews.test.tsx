@@ -16,8 +16,8 @@ import { PosView } from "../components/PosView";
 import { PrintPreview } from "../components/PrintPreview";
 import { ReportViewer } from "../components/ReportViewer";
 import { apiClient, clearApiSession, configureApiSession } from "../engine/apiClient";
+import { AppSidebar } from "../shell/AppSidebar";
 import { NAV_AREAS } from "../shell/navConfig";
-import { TopSegTrack } from "../shell/TopSegTrack";
 import { ThemeProvider } from "../theme/ThemeProvider";
 import salesInvoiceFixture from "./fixtures/sales_invoice.json";
 
@@ -87,6 +87,7 @@ describe("Domain desktop views (P4)", () => {
       { area: "kas_bank", tab: "rekonsiliasi", kind: "bank_reconcile" },
       { area: "manufaktur", tab: "progres_produksi", kind: "manufacturing" },
       { area: "buku_besar", tab: "laporan_keuangan", kind: "report" },
+      { area: "setelan", tab: "model_ai", kind: "llm_settings" },
     ] as const;
 
     for (const entry of expected) {
@@ -105,27 +106,26 @@ describe("Domain desktop views (P4)", () => {
     );
   });
 
-  it("TopSegTrack dispatches the report tab from the Buku Besar area", () => {
+  it("AppSidebar dispatches the report tab from the Buku Besar area", () => {
     const onSelectTab = vi.fn();
-    const area = NAV_AREAS.find((item) => item.id === "buku_besar")!;
     render(
       <ThemeProvider>
-        <TopSegTrack
-          area={area}
+        <AppSidebar
+          activeArea="buku_besar"
           activeTabId="jurnal"
           activeDoctypeSlug="journal_entry"
-          aiOpen={false}
-          serverOnline={true}
+          collapsed={false}
+          mobileOpen={false}
+          onCloseMobile={vi.fn()}
+          onSelectArea={vi.fn()}
           onSelectTab={onSelectTab}
-          onOpenCommandPalette={vi.fn()}
-          onOpenCatalogModal={vi.fn()}
-          onToggleAi={vi.fn()}
         />
       </ThemeProvider>,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Laporan Keuangan" }));
     expect(onSelectTab).toHaveBeenCalledWith(
+      "buku_besar",
       expect.objectContaining({ id: "laporan_keuangan", targetType: "report" }),
     );
   });
@@ -200,6 +200,10 @@ describe("Domain desktop views (P4)", () => {
     );
 
     render(<App />);
+    await waitFor(() =>
+      expect(screen.getByTestId("choose-role-server")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByTestId("choose-role-server"));
     await waitFor(() =>
       expect(screen.getByRole("heading", { name: /Masuk ke Countimo/i })).toBeInTheDocument(),
     );

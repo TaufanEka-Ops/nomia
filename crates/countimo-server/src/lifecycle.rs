@@ -483,6 +483,13 @@ pub(crate) fn is_non_posting_submittable_slug(slug: &str) -> bool {
             | "transaction_deletion_record"
             | "serial_and_batch_bundle"
             | "stock_closing_entry"
+            | "asset_depreciation_schedule"
+            | "asset_maintenance_log"
+            | "asset_shift_allocation"
+            | "contract"
+            | "duckdb_sync"
+            | "project_update"
+            | "subcontracting_inward_order"
     )
 }
 

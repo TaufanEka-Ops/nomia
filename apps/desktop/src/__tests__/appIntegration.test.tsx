@@ -133,6 +133,11 @@ describe("Phase 1 Integrated Desktop Shell (Auth + Boot + Admin + AI)", () => {
     render(<App />);
 
     await waitFor(() =>
+      expect(screen.getByTestId("choose-role-server")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByTestId("choose-role-server"));
+
+    await waitFor(() =>
       expect(screen.getByRole("heading", { name: /Masuk ke Countimo/i })).toBeInTheDocument(),
     );
 

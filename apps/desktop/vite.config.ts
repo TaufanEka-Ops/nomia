@@ -17,8 +17,13 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          if (
+            id.includes("/src/components/phase3/Phase3Shared.tsx") ||
+            id.includes("/src/components/domainViewUtils.ts")
+          ) {
+            return undefined;
+          }
           if (id.includes("/src/components/phase3/")) return "phase3";
-          if (id.includes("/src/components/domainViewUtils.ts")) return "phase3";
           if (id.includes("/src/components/")) return "views";
           if (id.includes("/src/shell/")) return "shell";
           if (!id.includes("node_modules")) return undefined;

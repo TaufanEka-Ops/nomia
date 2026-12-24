@@ -5,9 +5,8 @@ import { WorkspaceRenderer } from "../components/WorkspaceRenderer";
 import type { WorkspaceSpec } from "../engine/contracts";
 import { MANIFEST } from "../engine/schemaLoader";
 import type { UiDoctypeSchema } from "../engine/types";
-import { FloatingLeftRail } from "../shell/FloatingLeftRail";
-import { TopSegTrack } from "../shell/TopSegTrack";
-import { NAV_AREAS } from "../shell/navConfig";
+import { AppHeader } from "../shell/AppHeader";
+import { AppSidebar } from "../shell/AppSidebar";
 import { ThemeProvider, useTheme } from "../theme/ThemeProvider";
 import accountFixture from "./fixtures/account.json";
 
@@ -146,17 +145,24 @@ describe("Phase 1B Shell, WorkspaceRenderer, MetadataTreeView & TC-UI-03 (S1B-3)
     await waitFor(() => expect(onRebuildTree).toHaveBeenCalledTimes(1));
   });
 
-  it("attaches data-countimo-* attributes on shell nav and respects Light/Dark Botanical + reduceMotion (TC-UI-03)", () => {
+  it("attaches data-countimo-* attributes on shell nav and respects Light/Dark + reduceMotion (TC-UI-03)", () => {
     const { container } = render(
       <ThemeProvider>
-        <FloatingLeftRail activeArea="penjualan" onSelectArea={vi.fn()} />
-        <TopSegTrack
-          area={NAV_AREAS[1]}
+        <AppSidebar
+          activeArea="penjualan"
           activeTabId="faktur"
           activeDoctypeSlug="sales_invoice"
+          collapsed={false}
+          mobileOpen={false}
+          onCloseMobile={vi.fn()}
+          onSelectArea={vi.fn()}
+          onSelectTab={vi.fn()}
+        />
+        <AppHeader
+          sidebarCollapsed={false}
           aiOpen={false}
           serverOnline={true}
-          onSelectTab={vi.fn()}
+          onToggleSidebar={vi.fn()}
           onOpenCommandPalette={vi.fn()}
           onOpenCatalogModal={vi.fn()}
           onToggleAi={vi.fn()}
@@ -172,6 +178,7 @@ describe("Phase 1B Shell, WorkspaceRenderer, MetadataTreeView & TC-UI-03 (S1B-3)
 
     fireEvent.click(screen.getByRole("button", { name: "Dark Botanical" }));
     expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: "Kurangi Animasi" }));
     expect(document.documentElement.getAttribute("data-reduce-motion")).toBe("true");

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BarChart3, Play, RefreshCw } from "lucide-react";
+import { BarChart3, Download, Play, RefreshCw } from "lucide-react";
 import { apiClient, type ReportCatalogItem } from "../engine/apiClient";
 import {
   addDecimal,
@@ -220,13 +220,47 @@ export function ReportViewer() {
 
       {result && (
         <section className="countimo-card p-4 space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold text-[13.5px]">
-              {selected?.label ?? labelForKey(String(result.report ?? reportId))}
-            </span>
-            <span className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-              {String(result.company ?? company)}
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-[13.5px]">
+                {selected?.label ?? labelForKey(String(result.report ?? reportId))}
+              </span>
+              <span className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+                {String(result.company ?? company)}
+              </span>
+            </div>
+            {items.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const escapeCsv = (raw: unknown): string => {
+                    const text = String(cellText(raw) ?? "");
+                    const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+                    return `"${safe.replace(/"/g, '""')}"`;
+                  };
+                  const header = columns.map((c) => escapeCsv(labelForKey(c))).join(",");
+                  const body = items
+                    .map((row) => columns.map((c) => escapeCsv(row[c])).join(","))
+                    .join("\r\n");
+                  const blob = new Blob([`\uFEFF${header}\r\n${body}`], {
+                    type: "text/csv;charset=utf-8;",
+                  });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = `${reportId || "laporan"}-${company || "countimo"}.csv`
+                    .replace(/[^a-zA-Z0-9._-]+/g, "_");
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                  URL.revokeObjectURL(url);
+                }}
+                className="countimo-btn-secondary inline-flex items-center gap-1.5 h-8 px-3 cursor-pointer"
+              >
+                <Download size={13} />
+                Ekspor CSV
+              </button>
+            )}
           </div>
 
           {summary.length > 0 && (

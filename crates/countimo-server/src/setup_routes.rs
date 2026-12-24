@@ -145,19 +145,24 @@ pub async fn seed_company(
         .await?;
     }
 
-    for (group_name, parent, is_group, lft, rgt) in DEFAULT_ITEM_GROUPS {
-        sqlx::query(
-            "INSERT INTO doc_item_group \
-                (name, item_group_name, parent_item_group, is_group, lft, rgt) \
-             VALUES ($1, $1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
-        )
-        .bind(group_name)
-        .bind(parent)
-        .bind(is_group)
-        .bind(lft)
-        .bind(rgt)
-        .execute(&mut **tx.tx_mut())
+    let existing_groups: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM doc_item_group")
+        .fetch_one(&mut **tx.tx_mut())
         .await?;
+    if existing_groups == 0 {
+        for (group_name, parent, is_group, lft, rgt) in DEFAULT_ITEM_GROUPS {
+            sqlx::query(
+                "INSERT INTO doc_item_group \
+                    (name, item_group_name, parent_item_group, is_group, lft, rgt) \
+                 VALUES ($1, $1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
+            )
+            .bind(group_name)
+            .bind(parent)
+            .bind(is_group)
+            .bind(lft)
+            .bind(rgt)
+            .execute(&mut **tx.tx_mut())
+            .await?;
+        }
     }
 
     for (pl_name, is_buying, is_selling) in DEFAULT_PRICE_LISTS {

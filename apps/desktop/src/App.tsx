@@ -2,8 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence } from "framer-motion";
 import { CheckCircle2, Layers, X } from "lucide-react";
 import { AdminServerConsole } from "./admin-server";
+import { LlmProviderPanel } from "./ai/LlmSettingsModal";
 import { SemanticActionRegistry } from "./ai/SemanticActionRegistry";
-import { AuthProvider, BootstrapWizard, LoginView, useAuth } from "./auth";
+import {
+  AuthProvider,
+  BootstrapWizard,
+  LoginView,
+  SetupRoleWizard,
+  getStoredDeviceProfile,
+  getStoredMachineRole,
+  setStoredMachineRole,
+  useAuth,
+  type MachineRole,
+} from "./auth";
 import { MetadataFormView } from "./components/MetadataFormView";
 import { MetadataTreeView } from "./components/MetadataTreeView";
 import { WorkspaceRenderer } from "./components/WorkspaceRenderer";
@@ -52,6 +63,7 @@ export type ShellViewKind =
   | "doctype"
   | "overview"
   | "experience"
+  | "llm_settings"
   | "admin_server"
   | "report"
   | "print"
@@ -75,6 +87,8 @@ export function resolveTabViewKind(tab: NavSubTab): ShellViewKind {
       return "overview";
     case "experience":
       return "experience";
+    case "llm_settings":
+      return "llm_settings";
     case "report":
       return "report";
     case "print":
@@ -550,7 +564,7 @@ export function CountimoShell() {
     setActiveForm(null);
     setActiveChipKey(null);
     setSelectedWorkspaceName(null);
-    const kind = resolveTabViewKind(tab);
+    const kind = overrideSlug ? "doctype" : resolveTabViewKind(tab);
     if (kind !== "doctype") {
       setViewKind(kind);
       setActiveDoctypeSlug(null);
@@ -1194,6 +1208,8 @@ export function CountimoShell() {
               <Phase3KnowledgeView />
             ) : viewKind === "experience" ? (
               <ExperienceSettingsView />
+            ) : viewKind === "llm_settings" ? (
+              <LlmProviderPanel mode="page" />
             ) : viewKind === "doctype" && currentSchema && treeMode && currentSchema.kind === "tree" ? (
               <MetadataTreeView
                 schema={currentSchema}
@@ -1460,6 +1476,7 @@ function AuthBrandPanel() {
 
 function AuthGate() {
   const { session, refreshBootstrapStatus } = useAuth();
+  const [machineRole, setMachineRole] = useState<MachineRole | null>(() => getStoredMachineRole());
 
   useEffect(() => {
     void refreshBootstrapStatus().catch(() => {
@@ -1467,29 +1484,55 @@ function AuthGate() {
     });
   }, [refreshBootstrapStatus]);
 
-  if (session.status === "bootstrap_required") {
-    return (
-      <div className="min-h-screen w-screen flex bg-white dark:bg-gray-900">
-        <div className="w-full lg:w-1/2 flex items-center justify-center p-6 md:p-10 overflow-y-auto">
-          <BootstrapWizard />
-        </div>
-        <AuthBrandPanel />
-      </div>
-    );
+  const handleSelectRole = useCallback(
+    (role: MachineRole) => {
+      setStoredMachineRole(role);
+      setMachineRole(role);
+      if (role === "server") {
+        void refreshBootstrapStatus().catch(() => {});
+      }
+    },
+    [refreshBootstrapStatus],
+  );
+
+  const handleSwitchRole = useCallback(() => {
+    setStoredMachineRole(null);
+    setMachineRole(null);
+  }, []);
+
+  if (session.status === "authenticated") {
+    return <CountimoShell />;
   }
 
-  if (session.status === "unauthenticated") {
-    return (
-      <div className="min-h-screen w-screen flex bg-white dark:bg-gray-900">
-        <div className="w-full lg:w-1/2 flex items-center justify-center p-6 md:p-10 overflow-y-auto">
-          <LoginView />
-        </div>
-        <AuthBrandPanel />
+  const wrap = (content: React.ReactNode) => (
+    <div className="min-h-screen w-screen flex bg-white dark:bg-gray-900">
+      <div className="w-full lg:w-1/2 flex items-center justify-center p-6 md:p-10 overflow-y-auto">
+        {content}
       </div>
-    );
+      <AuthBrandPanel />
+    </div>
+  );
+
+  if (!machineRole) {
+    return wrap(<SetupRoleWizard onSelectRole={handleSelectRole} />);
   }
 
-  return <CountimoShell />;
+  if (machineRole === "server" && session.status === "bootstrap_required") {
+    return wrap(<BootstrapWizard onSwitchRole={handleSwitchRole} />);
+  }
+
+  const clientDefaultTab =
+    machineRole === "client" && getStoredDeviceProfile() !== "client"
+      ? "register"
+      : "login";
+
+  return wrap(
+    <LoginView
+      key={`${machineRole}:${clientDefaultTab}`}
+      initialTab={clientDefaultTab}
+      onSwitchRole={handleSwitchRole}
+    />,
+  );
 }
 
 export function App() {

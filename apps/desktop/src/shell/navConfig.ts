@@ -8,6 +8,7 @@ export interface NavSubTab {
     | "doctype"
     | "overview"
     | "experience"
+    | "llm_settings"
     | "report"
     | "print"
     | "bank_reconcile"
@@ -248,8 +249,7 @@ export const NAV_AREAS: NavAreaConfig[] = [
       {
         id: "model_ai",
         label: "Model & AI",
-        targetType: "doctype",
-        slug: "flow_settings",
+        targetType: "llm_settings",
         dropdown: [
           { label: "Pengaturan Asisten AI", slug: "flow_settings" },
           { label: "Katalog Alat AI", slug: "flow_tool" },
