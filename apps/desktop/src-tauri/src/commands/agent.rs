@@ -8,7 +8,7 @@ use countimo_agent_core::{
     AgentOrchestrator, AgentTurnRequest, AgentTurnResponse, AttachmentInput, ChannelUiBridge,
     HttpLlmProvider, HttpServerGateway, LlmMessage, LlmProvider, LlmProviderConfig, LlmProviderKind,
     PendingUiActionHub, SecretStore, ServerGateway, build_signed_confirmation_approval,
-    challenge_signing_message,
+    challenge_signing_message, list_available_llm_models,
 };
 use countimo_types::{AuthPrincipal, CountimoError, PreparedChallenge, UiAction};
 use serde::{Deserialize, Serialize};
@@ -185,6 +185,16 @@ pub struct MaskedLlmProviderConfig {
     pub is_active: bool,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ScanLlmModelsInput {
+    pub kind: LlmProviderKind,
+    pub base_url: String,
+    #[serde(default)]
+    pub api_key: Option<String>,
+    #[serde(default)]
+    pub provider_id: Option<String>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct LlmTestResult {
     pub ok: bool,
@@ -303,6 +313,99 @@ pub fn save_llm_provider_config(
     load_llm_provider_config(state, pid)
 }
 
+fn masked_config_from_state(
+    state: &DesktopAgentState,
+    provider_id: String,
+    cfg: &LlmProviderConfig,
+    is_active: bool,
+) -> MaskedLlmProviderConfig {
+    let secret_opt = if let Some(ref kr) = cfg.key_ref {
+        state.secrets.get_zeroizing_secret(kr).ok().flatten()
+    } else {
+        None
+    };
+    let masked_key_hint = secret_opt
+        .as_deref()
+        .map(|s| s.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .map(mask_secret_hint);
+
+    MaskedLlmProviderConfig {
+        provider_id,
+        kind: cfg.kind,
+        base_url: cfg.base_url.clone(),
+        model: cfg.model.clone(),
+        has_api_key: masked_key_hint.is_some(),
+        masked_key_hint,
+        is_active,
+    }
+}
+
+#[tauri::command]
+pub fn list_llm_provider_configs(
+    state: State<'_, DesktopAgentState>,
+) -> Result<Vec<MaskedLlmProviderConfig>, String> {
+    let mut entries: Vec<(String, LlmProviderConfig)> = {
+        let map = state.configs.lock().map_err(|_| "config lock poisoned")?;
+        map.iter()
+            .map(|(pid, cfg)| (pid.clone(), cfg.clone()))
+            .collect()
+    };
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    let active_id = state
+        .active_provider_id
+        .lock()
+        .map(|a| a.clone())
+        .unwrap_or_default();
+
+    Ok(entries
+        .into_iter()
+        .map(|(provider_id, cfg)| {
+            let is_active = provider_id == active_id;
+            masked_config_from_state(&state, provider_id, &cfg, is_active)
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub async fn scan_llm_models(
+    state: State<'_, DesktopAgentState>,
+    input: ScanLlmModelsInput,
+) -> Result<Vec<String>, String> {
+    let inline_key = input
+        .api_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|key| !key.is_empty())
+        .map(|key| zeroize::Zeroizing::new(key.to_owned()));
+    let api_key = if let Some(key) = inline_key {
+        Some(key)
+    } else if let Some(ref pid) = input.provider_id {
+        let pid = pid.trim();
+        if pid.is_empty() {
+            None
+        } else {
+            let key_ref = format!("llm_api_key:{pid}");
+            state
+                .secrets
+                .get_zeroizing_secret(&key_ref)
+                .ok()
+                .flatten()
+                .filter(|secret| !secret.trim().is_empty())
+        }
+    } else {
+        None
+    };
+
+    list_available_llm_models(
+        input.kind,
+        &input.base_url,
+        api_key.as_deref().map(|secret| secret.as_str()),
+    )
+    .await
+    .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn load_llm_provider_config(
     state: State<'_, DesktopAgentState>,
@@ -320,26 +423,7 @@ pub fn load_llm_provider_config(
         .map(|a| *a == provider_id)
         .unwrap_or(false);
 
-    let secret_opt = if let Some(ref kr) = cfg.key_ref {
-        state.secrets.get_zeroizing_secret(kr).ok().flatten()
-    } else {
-        None
-    };
-    let masked_key_hint = secret_opt
-        .as_deref()
-        .map(|s| s.as_str())
-        .filter(|s| !s.trim().is_empty())
-        .map(mask_secret_hint);
-
-    Ok(MaskedLlmProviderConfig {
-        provider_id,
-        kind: cfg.kind,
-        base_url: cfg.base_url,
-        model: cfg.model,
-        has_api_key: masked_key_hint.is_some(),
-        masked_key_hint,
-        is_active,
-    })
+    Ok(masked_config_from_state(&state, provider_id, &cfg, is_active))
 }
 
 #[tauri::command]

@@ -240,6 +240,212 @@ describe("Sub-Milestone 1C — Zero-Trust AI UI & SemanticActionRegistry (S1C-3)
     setItemSpy.mockRestore();
   });
 
+  it("DeepSeek preset fills the official endpoint and saves through save_llm_provider_config", async () => {
+    const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
+    const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "list_llm_provider_configs") return [];
+      if (cmd === "load_llm_provider_config") {
+        throw new Error("konfigurasi LLM belum tersimpan");
+      }
+      if (cmd === "save_llm_provider_config") {
+        const inp = args?.input as {
+          provider_id: string;
+          kind: MaskedLlmProviderConfig["kind"];
+          base_url: string;
+          model: string;
+        };
+        return {
+          provider_id: inp.provider_id,
+          kind: inp.kind,
+          base_url: inp.base_url,
+          model: inp.model,
+          has_api_key: true,
+          masked_key_hint: "••••4321",
+          is_active: true,
+        } satisfies MaskedLlmProviderConfig;
+      }
+      return {};
+    });
+
+    render(
+      <LlmSettingsModal
+        open={true}
+        onClose={vi.fn()}
+        invokeFn={invokeMock as <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("llm-preset-deepseek"));
+    await waitFor(() => {
+      expect((screen.getByTestId("llm-base-url-input") as HTMLInputElement).value).toBe(
+        "https://api.deepseek.com/v1",
+      );
+    });
+    expect((screen.getByTestId("llm-model-input") as HTMLInputElement).value).toBe("deepseek-chat");
+
+    fireEvent.change(screen.getByTestId("llm-api-key-input"), {
+      target: { value: "sk-deepseek-secret-4321" },
+    });
+    fireEvent.click(screen.getByTestId("llm-save-btn"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("llm-settings-status")).toBeInTheDocument();
+    });
+
+    const saveCall = invokeMock.mock.calls.find(([cmd]) => cmd === "save_llm_provider_config");
+    expect(saveCall).toBeDefined();
+    expect(saveCall?.[1]?.input).toMatchObject({
+      provider_id: "deepseek",
+      kind: "open_ai_compat",
+      base_url: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      set_active: true,
+    });
+    expect((screen.getByTestId("llm-api-key-input") as HTMLInputElement).value).toBe("");
+    expect(setItemSpy).not.toHaveBeenCalled();
+    setItemSpy.mockRestore();
+  });
+
+  it("Ollama Lokal tab scans local models via scan_llm_models and lets the user pick one", async () => {
+    const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "list_llm_provider_configs") return [];
+      if (cmd === "load_llm_provider_config") {
+        throw new Error("belum ada konfigurasi tersimpan");
+      }
+      if (cmd === "scan_llm_models") {
+        expect(args?.input).toMatchObject({
+          kind: "ollama",
+          base_url: "http://127.0.0.1:11434",
+        });
+        return ["qwen2.5:7b", "llama3.1:8b"];
+      }
+      if (cmd === "save_llm_provider_config") {
+        const inp = args?.input as {
+          provider_id: string;
+          kind: MaskedLlmProviderConfig["kind"];
+          base_url: string;
+          model: string;
+        };
+        return {
+          provider_id: inp.provider_id,
+          kind: inp.kind,
+          base_url: inp.base_url,
+          model: inp.model,
+          has_api_key: false,
+          masked_key_hint: null,
+          is_active: true,
+        } satisfies MaskedLlmProviderConfig;
+      }
+      return {};
+    });
+
+    render(
+      <LlmSettingsModal
+        open={true}
+        onClose={vi.fn()}
+        invokeFn={invokeMock as <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("llm-provider-tab-ollama"));
+    expect((screen.getByTestId("llm-base-url-input") as HTMLInputElement).value).toBe(
+      "http://127.0.0.1:11434",
+    );
+    fireEvent.click(screen.getByTestId("llm-scan-btn"));
+
+    const option = await screen.findByTestId("llm-model-option-llama3.1:8b");
+    fireEvent.click(option);
+    expect((screen.getByTestId("llm-model-input") as HTMLInputElement).value).toBe("llama3.1:8b");
+
+    fireEvent.click(screen.getByTestId("llm-save-btn"));
+    await waitFor(() => {
+      expect(screen.getByTestId("llm-settings-status")).toBeInTheDocument();
+    });
+    const saveCall = invokeMock.mock.calls.find(([cmd]) => cmd === "save_llm_provider_config");
+    expect(saveCall?.[1]?.input).toMatchObject({
+      provider_id: "ollama",
+      kind: "ollama",
+      base_url: "http://127.0.0.1:11434",
+      model: "llama3.1:8b",
+    });
+  });
+
+  it("Custom Provider tab supports optional API key, model scan, and saving a custom provider", async () => {
+    const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "list_llm_provider_configs") return [];
+      if (cmd === "load_llm_provider_config") {
+        throw new Error("belum ada konfigurasi tersimpan");
+      }
+      if (cmd === "scan_llm_models") {
+        expect(args?.input).toMatchObject({
+          kind: "open_ai_compat",
+          base_url: "https://hunyuan.example.com/v1",
+          api_key: "sk-custom-123456",
+          provider_id: "tencent_hunyuan",
+        });
+        return ["hunyuan-lite", "hunyuan-turbo"];
+      }
+      if (cmd === "save_llm_provider_config") {
+        const inp = args?.input as {
+          provider_id: string;
+          kind: MaskedLlmProviderConfig["kind"];
+          base_url: string;
+          model: string;
+        };
+        return {
+          provider_id: inp.provider_id,
+          kind: inp.kind,
+          base_url: inp.base_url,
+          model: inp.model,
+          has_api_key: true,
+          masked_key_hint: "••••3456",
+          is_active: true,
+        } satisfies MaskedLlmProviderConfig;
+      }
+      return {};
+    });
+
+    render(
+      <LlmSettingsModal
+        open={true}
+        onClose={vi.fn()}
+        invokeFn={invokeMock as <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("llm-mode-tab-custom"));
+    fireEvent.change(screen.getByTestId("llm-provider-id-input"), {
+      target: { value: "tencent_hunyuan" },
+    });
+    fireEvent.change(screen.getByTestId("llm-base-url-input"), {
+      target: { value: "https://hunyuan.example.com/v1" },
+    });
+    fireEvent.change(screen.getByTestId("llm-api-key-input"), {
+      target: { value: "sk-custom-123456" },
+    });
+
+    fireEvent.click(screen.getByTestId("llm-scan-btn"));
+    const option = await screen.findByTestId("llm-model-option-hunyuan-turbo");
+    fireEvent.click(option);
+    expect((screen.getByTestId("llm-model-input") as HTMLInputElement).value).toBe(
+      "hunyuan-turbo",
+    );
+
+    fireEvent.click(screen.getByTestId("llm-save-btn"));
+    await waitFor(() => {
+      expect(screen.getByTestId("llm-settings-status")).toBeInTheDocument();
+    });
+    const saveCall = invokeMock.mock.calls.find(([cmd]) => cmd === "save_llm_provider_config");
+    expect(saveCall?.[1]?.input).toMatchObject({
+      provider_id: "tencent_hunyuan",
+      kind: "open_ai_compat",
+      base_url: "https://hunyuan.example.com/v1",
+      model: "hunyuan-turbo",
+      api_key: "sk-custom-123456",
+      set_active: true,
+    });
+  });
+
   it("TC-UI-03 & AiPanelOverlay: displays citations, UI action feed, confirmation dialog, and hides Right Insight Card on <1360px", async () => {
     const siSchema = salesInvoiceFixture as unknown as UiDoctypeSchema;
     const onSendTurn = vi.fn(async () => ({

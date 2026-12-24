@@ -11,6 +11,8 @@ pub fn run() {
             commands::device_key::sign_device_challenge,
             commands::agent::save_llm_provider_config,
             commands::agent::load_llm_provider_config,
+            commands::agent::list_llm_provider_configs,
+            commands::agent::scan_llm_models,
             commands::agent::test_llm_provider_config,
             commands::agent::ai_send_turn,
             commands::agent::ai_submit_ui_action_result,

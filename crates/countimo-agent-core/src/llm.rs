@@ -511,6 +511,202 @@ impl LlmProvider for HttpLlmProvider {
     }
 }
 
+/// Lists available model names from a provider's models endpoint (or curated defaults for
+/// Anthropic/Gemini when their live endpoint is unavailable). Never logs API keys.
+pub async fn list_available_llm_models(
+    kind: LlmProviderKind,
+    base_url: &str,
+    api_key: Option<&str>,
+) -> Result<Vec<String>, CountimoError> {
+    const TIMEOUT_SECS: u64 = 10;
+    let trimmed = base_url.trim().trim_end_matches('/');
+    let base = if trimmed.is_empty() {
+        kind.default_base_url()
+    } else {
+        trimmed
+    };
+    let mut builder = Client::builder().timeout(Duration::from_secs(TIMEOUT_SECS));
+    let lower = base.to_ascii_lowercase();
+    if kind == LlmProviderKind::Ollama
+        || lower.contains("127.0.0.1")
+        || lower.contains("localhost")
+        || lower.contains("[::1]")
+    {
+        builder = builder.no_proxy();
+    }
+    let client = builder.build().map_err(|e| {
+        CountimoError::ValidationFailed(format!("gagal menyiapkan koneksi ke provider: {e}"))
+    })?;
+    let key = api_key.map(str::trim).filter(|value| !value.is_empty());
+
+    match kind {
+        LlmProviderKind::Ollama => {
+            let url = format!("{base}/api/tags");
+            let resp = client.get(&url).send().await.map_err(|e| {
+                CountimoError::ValidationFailed(format!(
+                    "gagal menghubungi Ollama lokal di {base}. Pastikan aplikasi Ollama sudah berjalan. ({e})"
+                ))
+            })?;
+            let status = resp.status();
+            let raw: Value = resp.json().await.map_err(|e| {
+                CountimoError::ValidationFailed(format!(
+                    "respons Ollama tidak valid (bukan JSON): {e}"
+                ))
+            })?;
+            if !status.is_success() {
+                return Err(CountimoError::ValidationFailed(format!(
+                    "Ollama mengembalikan HTTP {status}. Periksa kembali alamat server Ollama."
+                )));
+            }
+            let models: Vec<String> = raw["models"]
+                .as_array()
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| {
+                            item["name"]
+                                .as_str()
+                                .or_else(|| item["model"].as_str())
+                                .map(str::trim)
+                                .filter(|name| !name.is_empty())
+                                .map(str::to_owned)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            if models.is_empty() {
+                return Err(CountimoError::ValidationFailed(
+                    "Tidak ada model Ollama yang terinstal. Jalankan 'ollama pull <nama-model>' lalu coba lagi."
+                        .to_owned(),
+                ));
+            }
+            Ok(models)
+        }
+        LlmProviderKind::OpenAiCompat => {
+            let url = format!("{base}/models");
+            let mut req = client.get(&url);
+            if let Some(key) = key {
+                req = req.bearer_auth(key);
+            }
+            let resp = req.send().await.map_err(|e| {
+                CountimoError::ValidationFailed(format!(
+                    "gagal menghubungi endpoint model di {base}: {e}"
+                ))
+            })?;
+            let status = resp.status();
+            let raw: Value = resp.json().await.map_err(|e| {
+                CountimoError::ValidationFailed(format!(
+                    "respons daftar model tidak valid (bukan JSON): {e}"
+                ))
+            })?;
+            if !status.is_success() {
+                return Err(CountimoError::ValidationFailed(format!(
+                    "provider menolak permintaan daftar model (HTTP {status}). Periksa API Key dan Base URL."
+                )));
+            }
+            let models: Vec<String> = raw["data"]
+                .as_array()
+                .or_else(|| raw["models"].as_array())
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| {
+                            item["id"]
+                                .as_str()
+                                .or_else(|| item["name"].as_str())
+                                .map(str::trim)
+                                .filter(|id| !id.is_empty())
+                                .map(str::to_owned)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            if models.is_empty() {
+                return Err(CountimoError::ValidationFailed(
+                    "Provider tidak mengembalikan daftar model. Anda tetap bisa mengetik nama model secara manual."
+                        .to_owned(),
+                ));
+            }
+            Ok(models)
+        }
+        LlmProviderKind::Anthropic => {
+            if let Some(key) = key {
+                let url = format!("{base}/models");
+                if let Ok(resp) = client
+                    .get(&url)
+                    .header("x-api-key", key)
+                    .header("anthropic-version", "2023-06-01")
+                    .send()
+                    .await
+                    && resp.status().is_success()
+                    && let Ok(raw) = resp.json::<Value>().await
+                {
+                    let models: Vec<String> = raw["data"]
+                        .as_array()
+                        .map(|items| {
+                            items
+                                .iter()
+                                .filter_map(|item| item["id"].as_str())
+                                .map(str::trim)
+                                .filter(|id| !id.is_empty())
+                                .map(str::to_owned)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    if !models.is_empty() {
+                        return Ok(models);
+                    }
+                }
+            }
+            Ok(curated_anthropic_models())
+        }
+        LlmProviderKind::Gemini => {
+            if let Some(key) = key {
+                let url = format!("{base}/models");
+                if let Ok(resp) = client.get(&url).header("x-goog-api-key", key).send().await
+                    && resp.status().is_success()
+                    && let Ok(raw) = resp.json::<Value>().await
+                {
+                    let models: Vec<String> = raw["models"]
+                        .as_array()
+                        .map(|items| {
+                            items
+                                .iter()
+                                .filter_map(|item| item["name"].as_str())
+                                .map(|name| {
+                                    name.trim().strip_prefix("models/").unwrap_or(name.trim())
+                                })
+                                .filter(|id| !id.is_empty())
+                                .map(str::to_owned)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    if !models.is_empty() {
+                        return Ok(models);
+                    }
+                }
+            }
+            Ok(curated_gemini_models())
+        }
+    }
+}
+
+fn curated_anthropic_models() -> Vec<String> {
+    vec![
+        "claude-3-7-sonnet-latest".to_owned(),
+        "claude-3-5-sonnet-latest".to_owned(),
+        "claude-3-5-haiku-latest".to_owned(),
+    ]
+}
+
+fn curated_gemini_models() -> Vec<String> {
+    vec![
+        "gemini-2.5-flash".to_owned(),
+        "gemini-2.5-pro".to_owned(),
+        "gemini-2.0-flash".to_owned(),
+    ]
+}
+
 pub fn build_llm_provider(
     config: LlmProviderConfig,
     secrets: Arc<dyn SecretStore>,

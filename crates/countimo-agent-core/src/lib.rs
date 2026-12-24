@@ -31,7 +31,7 @@ pub use extractors::{AttachmentExtractor, ExtractedAttachment, SUPPORTED_ATTACHM
 pub use fence::{FencedContent, TaintTracker, UntrustedDataFence};
 pub use llm::{
     HttpLlmProvider, LlmMessage, LlmProvider, LlmProviderConfig, LlmProviderKind, LlmResponse,
-    LlmToolCall, ScriptedTestLlm, build_llm_provider,
+    LlmToolCall, ScriptedTestLlm, build_llm_provider, list_available_llm_models,
 };
 pub use orchestrator::{
     AgentOrchestrator, AgentTurnRequest, AgentTurnResponse, AttachmentInput, HttpServerGateway,

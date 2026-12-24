@@ -2740,6 +2740,7 @@ mod tests {
             user_id: "kasir@umkm.id".to_owned(),
             username: "kasir".to_owned(),
             password_hash,
+            security_pin_hash: None,
             tier: UserTier::Tier3Staff,
             totp_secret_enc: Some(enrollment.secret_base32.clone()),
             totp_enabled: true,
