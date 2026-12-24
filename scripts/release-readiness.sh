@@ -11,6 +11,12 @@ cd "$ROOT_DIR"
 
 FAILURES=0
 SKIPS=0
+ALLOW_SKIP=0
+for arg in "$@"; do
+  if [ "$arg" = "--allow-skip" ]; then
+    ALLOW_SKIP=1
+  fi
+done
 LOG_DIR="$(mktemp -d)"
 trap 'rm -rf "$LOG_DIR"' EXIT
 
@@ -63,6 +69,10 @@ echo "Gagal : ${FAILURES}"
 echo "Skip  : ${SKIPS}"
 if [ "$FAILURES" -gt 0 ]; then
   echo "STATUS: BELUM SIAP RILIS (perbaiki kegagalan di atas)"
+  exit 1
+fi
+if [ "$SKIPS" -gt 0 ] && [ "$ALLOW_SKIP" -eq 0 ]; then
+  echo "STATUS: BELUM SIAP RILIS (ada ${SKIPS} gerbang di-skip; set DATABASE_URL atau gunakan --allow-skip)"
   exit 1
 fi
 echo "STATUS: GERBANG OTOMATIS LULUS"

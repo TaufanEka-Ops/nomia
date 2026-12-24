@@ -1,21 +1,24 @@
 # Countimo — Aplikasi ERP Desktop UMKM Indonesia
 
-**Countimo** adalah sistem ERP desktop berbasis **Rust (Tauri v2 + Axum + PostgreSQL 16)** dan **React/TypeScript** bergaya visual *Botanical Sage & Warm Alabaster*, dirancang khusus untuk **UMKM Indonesia** (prioritas manufaktur/produksi, dagang, jasa, serta kepatuhan pajak DJP CoreTax) dengan antarmuka **100% Bahasa Indonesia** dan **AI Agent Per-Desktop Zero-Trust**.
+**Countimo** adalah sistem ERP desktop berbasis **Rust (Tauri v2 + Axum + PostgreSQL 16)** dan **React/TypeScript** dengan sistem desain **TailAdmin React v2** (`Outfit` + `recharts`, mode terang & gelap), dirancang khusus untuk **UMKM Indonesia** (manufaktur/produksi, dagang, jasa, serta kepatuhan pajak DJP CoreTax) dengan antarmuka **100% Bahasa Indonesia** dan **AI Agent Per-Desktop Zero-Trust**.
+
+> **Panduan Kontributor / Agent**: Lihat [`AGENTS.md`](./AGENTS.md) untuk perintah harian, aturan clean-room, dan arsitektur singkat.
 
 > **Kepatuhan Clean-Room (`ADR-008`)**: Seluruh spesifikasi di `specs/`, crate Rust di `crates/`, dan antarmuka desktop di `apps/desktop/` ditulis baru dari nol tanpa menyalin kode sumber berlisensi GPL/AGPL. Audit lisensi dependensi Rust ditegakkan lewat [`deny.toml`](./deny.toml).
 
 ---
 
-## Arsitektur Monorepo (Status: Fase 2 Gap-Closure Increment — `v0.3.1-phase-2-gap-closure`)
+## Arsitektur Monorepo (Status: Fase 4 QA Hardening — `v0.1.0`)
 
-> **Cakupan Fase 2 (jujur):** dari 61 Submittable Fase 2, **4/61** terbukti menempuh lifecycle generik create → submit → cancel (`delivery_note`, `purchase_receipt`, `stock_entry`, `stock_reconciliation`). DocType lain dicakup lewat rute khusus (POS, mapper O2C/P2P, voucher stok) bila disebut; **57 sisanya adalah backlog yang dilacak untuk Fase 3**. Label rilis ini adalah *increment penutupan gap*, bukan pernyataan bahwa seluruh Fase 2 selesai operasional.
+- **UI/UX**: Shell **TailAdmin React v2** (`AppSidebar` collapsible + `AppHeader` sticky + `BerandaDashboard` berbasis `recharts`, ekspor CSV laporan dengan UTF-8 BOM & proteksi formula).
+- **Autentikasi & Pairing PC Klien**: Admin Server (Tier 0) menerbitkan **Kode Registrasi berkuota (`CT-XXXX-XXXX`)**; komputer klien mendaftar sekali (mengikat *Ed25519 Device Key* secara atomik), lalu login harian cukup **Username & Password** (2FA TOTP hanya bila diaktifkan per akun).
 
 ```text
 countimo/
 ├── GLOSSARY.md                     # Kamus domain & terminologi terkunci
 ├── docs/                           # 12 dokumen SDLC + docs/adr/0001..0003
 ├── specs/                          # 826 DocType aktif + index.json, rbac/ (52 Role, 5 Role Profile, Custom DocPerm, Tier Presets), navigation/ (24 Sidebar, 26 Workspace), i18n/ (71 glosarium ID)
-├── migrations/                     # 34 migrasi PostgreSQL 16 deterministik (0001..0003 + 0010..0040_mod_*.sql)
+├── migrations/                     # Migrasi PostgreSQL 16 deterministik (0001..0043)
 ├── crates/
 │   ├── countimo-types/             # Money/Quantity/Percent (rust_decimal), DocStatus, DoctypeSlug
 │   ├── countimo-metadata/          # 41 FieldType, SafeExpr AST (tanpa eval()), MetadataRegistry
@@ -29,7 +32,7 @@ countimo/
 │   ├── countimo-coretax/           # Engine pajak, alokasi NSFP, export & validasi XML V1 DJP
 │   └── countimo-print/             # Pipeline cetak pure-Rust (PDF, ESC/POS, XLSX/CSV, HTML)
 └── apps/
-    └── desktop/                    # Tauri v2 + OS Keyring + Rust countimo-agent-core bridge + React 19 Botanical Sage (Auth/Bootstrap, Admin Server Console, AI Computer Use)
+    └── desktop/                    # Tauri v2 + OS Keyring + Rust countimo-agent-core bridge + React 19 TailAdmin v2 (Auth/Registrasi Kode, Admin Server Console, Dashboard, AI Computer Use)
 ```
 
 Untuk peta lengkap arsitektur, roadmap Fase 0–4, dan sistem desain visual, lihat [docs/README.md](./docs/README.md).

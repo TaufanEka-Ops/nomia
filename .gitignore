@@ -22,3 +22,6 @@ apps/desktop/src-tauri/target/
 
 # Kunci privat signing lokal (jangan pernah di-commit)
 /.secrets/
+
+# Local DB backups (jangan pernah di-commit)
+/backups/
