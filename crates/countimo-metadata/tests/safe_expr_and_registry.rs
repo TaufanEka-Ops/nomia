@@ -139,7 +139,7 @@ fn registry_loads_all_826_active_doctypes_navigation_and_glossary() {
     );
 
     let total_perms: usize = reg.doctypes().map(|d| d.permissions.len()).sum();
-    assert_eq!(total_perms, 1_514, "total DocPerm aktif harus 1.514");
+    assert_eq!(total_perms, 1_529, "total DocPerm aktif harus 1.529");
 
     let mut fetch_from_total = 0usize;
     let mut fetch_from_intra_doc = 0usize;

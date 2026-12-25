@@ -222,9 +222,13 @@ pub fn apply_delta(
         });
     }
 
-    let name = format!(
-        "{voucher_type}-{voucher_no}-{}-{item_code}-{warehouse}-{seq}",
-        voucher_detail_no.as_deref().unwrap_or("0")
+    let name = format_sle_name(
+        voucher_type,
+        voucher_no,
+        voucher_detail_no.as_deref().unwrap_or("0"),
+        item_code,
+        warehouse,
+        seq,
     );
 
     Ok(StockLedgerEntry {
@@ -333,9 +337,13 @@ pub fn apply_value_adjustment(
     bin.queue = queue.clone();
 
     Ok(StockLedgerEntry {
-        name: format!(
-            "{voucher_type}-{voucher_no}-{}-{item_code}-{warehouse}-{seq}",
-            voucher_detail_no.as_deref().unwrap_or("0")
+        name: format_sle_name(
+            voucher_type,
+            voucher_no,
+            voucher_detail_no.as_deref().unwrap_or("0"),
+            item_code,
+            warehouse,
+            seq,
         ),
         company: ctx.company.clone(),
         item_code: item_code.to_owned(),
@@ -419,6 +427,30 @@ pub fn delta_gl_lines(
     use countimo_ledger::LedgerEngine;
 
     Ok(LedgerEngine.plan_delta_gl(old, new, repost_ref, &ctx.ledger)?)
+}
+
+fn format_sle_name(
+    voucher_type: &str,
+    voucher_no: &str,
+    voucher_detail_no: &str,
+    item_code: &str,
+    warehouse: &str,
+    seq: u64,
+) -> String {
+    const MAX_SLE_NAME_CHARS: usize = 140;
+    const PREFIX_CHARS: usize = 123; // 123 + '-' + 16 hex chars = 140
+    let raw =
+        format!("{voucher_type}-{voucher_no}-{voucher_detail_no}-{item_code}-{warehouse}-{seq}");
+    if raw.chars().count() <= MAX_SLE_NAME_CHARS {
+        return raw;
+    }
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in raw.as_bytes() {
+        hash ^= *byte as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    let prefix: String = raw.chars().take(PREFIX_CHARS).collect();
+    format!("{prefix}-{hash:016x}")
 }
 
 /// Convenience: empty state constructor (kept here so callers do not build a raw `BTreeMap`).

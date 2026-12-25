@@ -560,3 +560,33 @@ fn batch_no_is_stamped_on_sle_and_carried_by_transfer() {
         assert_eq!(entry.batch_no.as_deref(), Some("BATCH-01"));
     }
 }
+
+#[test]
+fn long_sle_names_are_bounded_to_140_chars_and_stay_unique() {
+    let ctx = test_ctx(ValuationMethod::Fifo);
+    let long_item_a = "KERTAS-ROLL-IVORY-230GSM-LEBAR-2875CM-FLEXO-1766652291123456789-A";
+    let long_item_b = "KERTAS-ROLL-IVORY-230GSM-LEBAR-2875CM-FLEXO-1766652291123456789-B";
+    let long_wh = "Gudang Bahan Baku Utama - PT Kemasan Prima Nusantara Demo -1766652291123456789";
+
+    let mut line_a = StockMovementLine::new(long_item_a, Decimal::from(10));
+    line_a.target_warehouse = Some(long_wh.to_owned());
+    line_a.incoming_rate = Money::new(Decimal::from(13_500));
+    line_a.detail_no = Some("MAT-PRE-2026-00001-row-2".to_owned());
+
+    let mut line_b = line_a.clone();
+    line_b.item_code = long_item_b.to_owned();
+
+    let voucher = StockVoucherInput::PurchaseReceipt(PurchaseReceiptVoucher {
+        voucher_no: "MAT-PRE-2026-00001".to_owned(),
+        posting_date: posting_date(),
+        lines: vec![line_a, line_b],
+    });
+    let plan = StockEngine
+        .plan_submit(&voucher, &ctx, &empty_state())
+        .unwrap();
+    let name_a = &plan.stock_ledger_entries[0].name;
+    let name_b = &plan.stock_ledger_entries[1].name;
+    assert_eq!(name_a.chars().count(), 140);
+    assert_eq!(name_b.chars().count(), 140);
+    assert_ne!(name_a, name_b);
+}
