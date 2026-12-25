@@ -125,6 +125,100 @@ export interface WorkspaceSpec {
   links: WorkspaceLinkSpec[];
 }
 
+/** Custom document numbering rule from `numbering_rules_json[slug]`. */
+export interface DocumentNumberingRule {
+  pattern: string;
+  allow_manual: boolean;
+  reset_period?: "yearly" | "monthly" | "never";
+  example?: string;
+}
+
+/** Per-document form configuration from Company Setup Studio. */
+export interface DocFormBlueprintConfig {
+  visible_header_fields?: string[];
+  optional_fields?: string[];
+  required_fields?: string[];
+  summary_fields?: string[];
+  hide_prices?: boolean;
+  require_supplier_delivery_note?: boolean;
+  enable_roll_calculator?: boolean;
+}
+
+export interface WorkflowProductionStage {
+  name: string;
+  sub_processes: string[];
+}
+
+export interface WorkflowBlueprintRules {
+  sales_flow: string[];
+  purchase_flow: string[];
+  default_payment_terms_days: number;
+  approval_threshold_amount: string;
+  require_delivery_note_before_invoice: boolean;
+  production_stages: WorkflowProductionStage[];
+  /** Optional UI state for disabled workflow steps (`sales:<step>` / `purchase:<step>`). */
+  disabled_flow_steps?: string[];
+  [key: string]: unknown;
+}
+
+export interface CompanyProfileBlueprint {
+  company_name?: string;
+  npwp?: string;
+  tax_enabled?: boolean;
+  ppn_rate?: number;
+  [key: string]: unknown;
+}
+
+export interface CompanyBlueprint {
+  company: string;
+  preset_id: string;
+  company_profile_json: CompanyProfileBlueprint;
+  enabled_areas_json: string[];
+  enabled_dashboard_tabs_json: string[];
+  numbering_rules_json: Record<string, DocumentNumberingRule>;
+  form_config_json: Record<string, DocFormBlueprintConfig>;
+  workflow_rules_json: WorkflowBlueprintRules;
+  version?: number;
+  setup_completed?: boolean;
+  updated_by?: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface CompanyBlueprintPreset {
+  preset_id: string;
+  label: string;
+  description: string;
+  company_profile_json: CompanyProfileBlueprint;
+  enabled_areas_json: string[];
+  enabled_dashboard_tabs_json: string[];
+  numbering_rules_json: Record<string, DocumentNumberingRule>;
+  form_config_json: Record<string, DocFormBlueprintConfig>;
+  workflow_rules_json: WorkflowBlueprintRules;
+}
+
+export interface BlueprintSnapshotItem {
+  id: string;
+  company: string;
+  version: number;
+  summary: string;
+  created_by: string;
+  created_at: string;
+}
+
+export interface SaveCompanyBlueprintPayload {
+  company: string;
+  preset_id: string;
+  company_profile_json: CompanyProfileBlueprint;
+  enabled_areas_json: string[];
+  enabled_dashboard_tabs_json: string[];
+  numbering_rules_json: Record<string, DocumentNumberingRule>;
+  form_config_json: Record<string, DocFormBlueprintConfig>;
+  workflow_rules_json: WorkflowBlueprintRules;
+  setup_completed?: boolean;
+  apply_production_stages?: boolean;
+}
+
 /** Server-driven `GET /api/v1/boot` payload (1B). */
 export interface BootPayload {
   principal: AuthPrincipal;
@@ -134,6 +228,7 @@ export interface BootPayload {
   workspaces: WorkspaceSpec[];
   allowed_modules: string[];
   kill_switch: KillSwitchState;
+  company_blueprint?: CompanyBlueprint | null;
 }
 
 /** Mirrors `countimo_types::auth::FieldDiffPreview` */

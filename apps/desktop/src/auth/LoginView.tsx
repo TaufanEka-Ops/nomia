@@ -13,10 +13,14 @@ export function LoginView({
   onSuccess,
   initialTab = "login",
   onSwitchRole,
+  onClientRegistered,
 }: {
   onSuccess?: () => void;
   initialTab?: AuthTab;
   onSwitchRole?: () => void;
+  onClientRegistered?: (principal: {
+    allowed_companies?: string[];
+  } | null) => void;
 }) {
   const { login, registerWithCode, refreshBootstrapStatus } = useAuth();
   const [tab, setTab] = useState<AuthTab>(initialTab);
@@ -99,12 +103,13 @@ export function LoginView({
     try {
       const normalized = setConfiguredServerUrl(serverUrl);
       setServerUrl(normalized);
-      await registerWithCode({
+      const registered = await registerWithCode({
         registrationCode: registrationCode.trim().toUpperCase(),
         deviceName: deviceName.trim(),
         username: username.trim(),
         password,
       });
+      onClientRegistered?.(registered?.principal ?? null);
       onSuccess?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Pendaftaran komputer gagal");

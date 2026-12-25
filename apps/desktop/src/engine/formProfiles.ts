@@ -1,3 +1,4 @@
+import type { CompanyBlueprint } from "./contracts";
 import type { UiFieldSchema } from "./types";
 
 export interface IndonesianFormProfile {
@@ -15,6 +16,8 @@ export interface IndonesianFormProfile {
   enableRollCalculator?: boolean;
   /** Short Indonesian workflow note shown in the form mode banner. */
   workflowNote?: string;
+  /** Extra mandatory fields sourced from Company Setup Studio (e.g. supplier_delivery_note). */
+  requiredOverrides?: string[];
 }
 
 const COMMON_LABEL_OVERRIDES: Record<string, string> = {
@@ -340,4 +343,96 @@ export function getFriendlyFieldLabel(
     profile?.fieldLabelOverrides?.[field.fieldname] ??
     COMMON_LABEL_OVERRIDES[field.fieldname];
   return override ?? field.label_id;
+}
+
+const PRICE_SUMMARY_FIELDS = [
+  "taxes_and_charges",
+  "taxes",
+  "total",
+  "total_taxes_and_charges",
+  "grand_total",
+  "base_total",
+  "base_total_taxes_and_charges",
+  "base_grand_total",
+];
+
+const PRICE_COLUMNS = ["rate", "amount", "basic_rate", "base_rate", "base_amount"];
+
+/**
+ * Merges the company setup blueprint's per-document form checklist into the compact
+ * Indonesian form profile. Keeps existing defaults when the blueprint/slug is absent.
+ */
+export function mergeBlueprintIntoProfile(
+  slug: string,
+  baseProfile: IndonesianFormProfile | null,
+  blueprint?: CompanyBlueprint | null,
+): IndonesianFormProfile | null {
+  if (!blueprint) return baseProfile;
+  const cfg = blueprint.form_config_json?.[slug];
+  const seed = baseProfile ?? INDONESIAN_FORM_PROFILES[slug] ?? null;
+  if (!cfg && !seed) return baseProfile;
+  const base: IndonesianFormProfile = seed
+    ? {
+        ...seed,
+        childVisibleColumns: seed.childVisibleColumns
+          ? Object.fromEntries(
+              Object.entries(seed.childVisibleColumns).map(([key, cols]) => [key, [...cols]]),
+            )
+          : undefined,
+        fieldLabelOverrides: seed.fieldLabelOverrides
+          ? { ...seed.fieldLabelOverrides }
+          : undefined,
+      }
+    : { headerFields: [], primaryTables: ["items"], summaryFields: [] };
+  if (!cfg) return base;
+
+  if (Array.isArray(cfg.visible_header_fields) && cfg.visible_header_fields.length > 0) {
+    base.headerFields = [...cfg.visible_header_fields];
+  }
+  if (Array.isArray(cfg.summary_fields)) {
+    base.summaryFields = [...cfg.summary_fields];
+  }
+  if (typeof cfg.enable_roll_calculator === "boolean") {
+    base.enableRollCalculator = cfg.enable_roll_calculator;
+  }
+  const required = new Set(cfg.required_fields ?? []);
+  if (cfg.require_supplier_delivery_note) {
+    required.add("supplier_delivery_note");
+  }
+  base.requiredOverrides = Array.from(required);
+
+  if (slug === "delivery_note" || typeof cfg.hide_prices === "boolean") {
+    const hidePrices = cfg.hide_prices ?? (slug === "delivery_note");
+    if (slug === "delivery_note") {
+      const currentCols =
+        base.childVisibleColumns?.items ??
+        ["item_code", "item_name", "qty", "uom", "warehouse"];
+      const withoutPrice = currentCols.filter((col) => !PRICE_COLUMNS.includes(col));
+      base.childVisibleColumns = {
+        ...(base.childVisibleColumns ?? {}),
+        items: hidePrices ? withoutPrice : [...withoutPrice, "rate", "amount"],
+      };
+      if (hidePrices) {
+        base.summaryFields = base.summaryFields.filter(
+          (field) => !PRICE_SUMMARY_FIELDS.includes(field),
+        );
+        base.workflowNote =
+          "Mode Surat Jalan Operasional · Harga & pajak disembunyikan sesuai Setup Perusahaan.";
+      } else {
+        base.summaryFields = Array.from(
+          new Set([
+            ...base.summaryFields,
+            "taxes_and_charges",
+            "taxes",
+            "total",
+            "total_taxes_and_charges",
+            "grand_total",
+          ]),
+        );
+        base.workflowNote =
+          "Mode Surat Jalan Operasional · Harga & pajak ditampilkan sesuai Setup Perusahaan.";
+      }
+    }
+  }
+  return base;
 }

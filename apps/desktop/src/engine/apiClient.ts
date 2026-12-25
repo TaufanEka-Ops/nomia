@@ -1,10 +1,14 @@
 import type {
   AiAccountPolicy,
   AuthPrincipal,
+  BlueprintSnapshotItem,
   BootPayload,
+  CompanyBlueprint,
+  CompanyBlueprintPreset,
   DevicePublicKeyInfo,
   KillSwitchState,
   PreparedChallenge,
+  SaveCompanyBlueprintPayload,
   UserTier,
 } from "./contracts";
 import type { UiDoctypeSchema } from "./types";
@@ -1816,6 +1820,38 @@ export const apiClient = {
     },
     getPromptContext(): Promise<{ skill_summaries: string[]; approved_memories: string[] }> {
       return requestJson("/api/v1/agent-hub/prompt-context");
+    },
+  },
+
+  setupBlueprint: {
+    getPresets(): Promise<{ items: CompanyBlueprintPreset[]; total: number }> {
+      return requestJson("/api/v1/setup/blueprint/presets");
+    },
+    get(company?: string): Promise<{ item: CompanyBlueprint }> {
+      const qs = company?.trim() ? `?company=${encodeURIComponent(company.trim())}` : "";
+      return requestJson(`/api/v1/setup/blueprint${qs}`);
+    },
+    save(payload: SaveCompanyBlueprintPayload): Promise<{ item: CompanyBlueprint }> {
+      return requestJson("/api/v1/setup/blueprint", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+    },
+    previewNumbering(pattern: string, counter = 1): Promise<{ preview: string }> {
+      return requestJson("/api/v1/setup/blueprint/preview-numbering", {
+        method: "POST",
+        body: JSON.stringify({ pattern, sample_counter: counter }),
+      });
+    },
+    listSnapshots(company?: string): Promise<{ items: BlueprintSnapshotItem[]; total: number }> {
+      const qs = company?.trim() ? `?company=${encodeURIComponent(company.trim())}` : "";
+      return requestJson(`/api/v1/setup/blueprint/snapshots${qs}`);
+    },
+    rollback(snapshotId: string): Promise<{ item: CompanyBlueprint }> {
+      return requestJson(
+        `/api/v1/setup/blueprint/rollback/${encodeURIComponent(snapshotId)}`,
+        { method: "POST" },
+      );
     },
   },
 };

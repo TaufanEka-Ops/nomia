@@ -7,6 +7,7 @@ import { SemanticActionRegistry } from "./ai/SemanticActionRegistry";
 import {
   AuthProvider,
   BootstrapWizard,
+  ClientConfigSyncOverlay,
   LoginView,
   SetupRoleWizard,
   getStoredDeviceProfile,
@@ -56,6 +57,7 @@ import { CommandPalette } from "./shell/CommandPalette";
 import { DocTabRow } from "./shell/DocTabRow";
 import { NAV_AREAS, type NavSubTab } from "./shell/navConfig";
 import { BerandaDashboard } from "./components/BerandaDashboard";
+import { CompanySetupStudio } from "./components/CompanySetupStudio";
 import { ThemeProvider, useTheme } from "./theme/ThemeProvider";
 
 interface ActiveFormState {
@@ -86,7 +88,8 @@ export type ShellViewKind =
   | "messaging"
   | "contacts"
   | "analytics"
-  | "knowledge";
+  | "knowledge"
+  | "company_setup";
 
 /** Maps a navigation tab to the shell view that renders it. */
 export function resolveTabViewKind(tab: NavSubTab): ShellViewKind {
@@ -129,6 +132,8 @@ export function resolveTabViewKind(tab: NavSubTab): ShellViewKind {
       return "analytics";
     case "knowledge":
       return "knowledge";
+    case "company_setup":
+      return "company_setup";
     default:
       return "doctype";
   }
@@ -372,8 +377,14 @@ function OverviewWorkspace({
   );
 }
 
-export function CountimoShell() {
+export function CountimoShell({
+  onBootSynced,
+}: {
+  onBootSynced?: (boot: BootPayload | null) => void;
+} = {}) {
   const { session, logout } = useAuth();
+  const onBootSyncedRef = useRef(onBootSynced);
+  onBootSyncedRef.current = onBootSynced;
   const [activeAreaId, setActiveAreaId] = useState<AreaNavId>("beranda");
   const [activeTabId, setActiveTabId] = useState<string>("dasbor");
   const [activeDoctypeSlug, setActiveDoctypeSlug] = useState<string | null>(null);
@@ -431,20 +442,30 @@ export function CountimoShell() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  useEffect(() => {
-    apiClient
-      .getBoot()
-      .then((boot) => {
-        setBootPayload(boot);
+  const refreshBoot = useCallback(async (): Promise<BootPayload | null> => {
+    try {
+      const boot = await apiClient.getBoot();
+      setBootPayload(boot);
+      setServerOnline(true);
+      onBootSyncedRef.current?.(boot);
+      return boot;
+    } catch {
+      try {
+        await apiClient.checkHealth();
         setServerOnline(true);
-      })
-      .catch(() => {
-        apiClient
-          .checkHealth()
-          .then(() => setServerOnline(true))
-          .catch(() => setServerOnline(false));
-      });
+      } catch {
+        setServerOnline(false);
+      }
+      onBootSyncedRef.current?.(null);
+      return null;
+    }
   }, []);
+
+  useEffect(() => {
+    void refreshBoot();
+  }, [refreshBoot]);
+
+  const companyBlueprint = bootPayload?.company_blueprint ?? null;
 
   const activeManifest = useMemo(
     () => bootPayload?.manifest ?? MANIFEST,
@@ -1144,6 +1165,7 @@ export function CountimoShell() {
         onSelectArea={handleSelectArea}
         onSelectTab={handleSelectSidebarTab}
         onToggleAi={() => setAiOpen((v) => !v)}
+        enabledAreas={companyBlueprint?.enabled_areas_json}
       />
 
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
@@ -1241,6 +1263,7 @@ export function CountimoShell() {
                 onCancelDoc={handleCancelFormDoc}
                 onAmendDoc={handleAmendFormDoc}
                 onAskAi={() => setAiOpen(true)}
+                companyBlueprint={companyBlueprint}
               />
             ) : viewKind === "admin_server" && isTier0 ? (
               <div className="flex-1 min-h-0">
@@ -1288,6 +1311,21 @@ export function CountimoShell() {
               <ExperienceSettingsView />
             ) : viewKind === "llm_settings" ? (
               <AiHubView />
+            ) : viewKind === "company_setup" ? (
+              <CompanySetupStudio
+                company={fallbackCompany || companyBlueprint?.company}
+                tier={session.principal?.tier ?? null}
+                onBlueprintChanged={async () => {
+                  await refreshBoot();
+                }}
+                onOpenPrintDesigner={() => {
+                  setActiveAreaId("setelan");
+                  setActiveTabId("format_dokumen");
+                  setActiveDoctypeSlug(null);
+                  setActiveForm(null);
+                  setViewKind("print_designer");
+                }}
+              />
             ) : viewKind === "doctype" && currentSchema && treeMode && currentSchema.kind === "tree" ? (
               <MetadataTreeView
                 schema={currentSchema}
@@ -1343,6 +1381,7 @@ export function CountimoShell() {
                 glossaryCount={activeGlossary.length}
                 manifestItems={activeManifest}
                 serverOnline={serverOnline}
+                enabledDashboardTabs={companyBlueprint?.enabled_dashboard_tabs_json}
                 onSelectDoctype={navigateToDoctype}
                 onOpenCatalog={() => setCatalogOpen(true)}
               />
@@ -1417,6 +1456,7 @@ export function CountimoShell() {
             onCancelDoc={handleCancelFormDoc}
             onAmendDoc={handleAmendFormDoc}
             onAskAi={() => setAiOpen(true)}
+            companyBlueprint={companyBlueprint}
           />
         )}
       </AnimatePresence>
@@ -1555,6 +1595,26 @@ function AuthBrandPanel() {
 function AuthGate() {
   const { session, refreshBootstrapStatus } = useAuth();
   const [machineRole, setMachineRole] = useState<MachineRole | null>(() => getStoredMachineRole());
+  const [clientSync, setClientSync] = useState<{
+    companyName: string;
+    bootDone: boolean;
+  } | null>(null);
+  const handleBootSynced = useCallback((boot: BootPayload | null) => {
+    setClientSync((prev) => {
+      if (!prev) return prev;
+      const blueprint = boot?.company_blueprint;
+      const profileName =
+        typeof blueprint?.company_profile_json?.company_name === "string"
+          ? blueprint.company_profile_json.company_name
+          : "";
+      const companyName =
+        profileName ||
+        blueprint?.company ||
+        boot?.principal?.allowed_companies?.[0] ||
+        prev.companyName;
+      return { ...prev, bootDone: true, companyName };
+    });
+  }, []);
 
   useEffect(() => {
     void refreshBootstrapStatus().catch(() => {
@@ -1579,7 +1639,18 @@ function AuthGate() {
   }, []);
 
   if (session.status === "authenticated") {
-    return <CountimoShell />;
+    return (
+      <>
+        <CountimoShell onBootSynced={handleBootSynced} />
+        {clientSync && (
+          <ClientConfigSyncOverlay
+            bootDone={clientSync.bootDone}
+            companyName={clientSync.companyName}
+            onFinished={() => setClientSync(null)}
+          />
+        )}
+      </>
+    );
   }
 
   const wrap = (content: React.ReactNode) => (
@@ -1609,6 +1680,12 @@ function AuthGate() {
       key={`${machineRole}:${clientDefaultTab}`}
       initialTab={clientDefaultTab}
       onSwitchRole={handleSwitchRole}
+      onClientRegistered={(principal) =>
+        setClientSync({
+          companyName: principal?.allowed_companies?.[0] ?? "",
+          bootDone: false,
+        })
+      }
     />,
   );
 }

@@ -24,7 +24,8 @@ export interface NavSubTab {
     | "messaging"
     | "contacts"
     | "analytics"
-    | "knowledge";
+    | "knowledge"
+    | "company_setup";
   slug?: string;
   /** Hide technical tabs from the default business sidebar while keeping the route testable */
   hidden?: boolean;
@@ -266,6 +267,7 @@ export const NAV_AREAS: NavAreaConfig[] = [
     group: "SISTEM",
     icon: "settings",
     tabs: [
+      { id: "setup_perusahaan", label: "Setup Perusahaan", targetType: "company_setup" },
       { id: "experience", label: "Experience", targetType: "experience" },
       { id: "format_dokumen", label: "Format Dokumen", targetType: "print_designer" },
       { id: "integrasi_email", label: "Integrasi & Email", targetType: "messaging" },

@@ -22,8 +22,14 @@ import {
   subtractDecimal,
 } from "../components/domainViewUtils";
 import { apiClient } from "./apiClient";
+import type { CompanyBlueprint } from "./contracts";
 import { EditableChildGrid } from "./EditableChildGrid";
-import { getFriendlyFieldLabel, resolveIndonesianFormProfile } from "./formProfiles";
+import {
+  getFriendlyFieldLabel,
+  mergeBlueprintIntoProfile,
+  resolveIndonesianFormProfile,
+} from "./formProfiles";
+import { previewNumberingPattern } from "./numberingPreview";
 import { LinkSearchInput } from "./LinkSearchInput";
 import { evaluateSafeExpr, type EvalContext } from "./safeExpr";
 import { TermHint } from "./TermHint";
@@ -124,6 +130,7 @@ interface MetadataFormViewProps {
   onCancelDoc?: () => Promise<void>;
   onAmendDoc?: () => Promise<void>;
   onAskAi: (topic: string) => void;
+  companyBlueprint?: CompanyBlueprint | null;
   onResolveFetch?: (
     doctype: string,
     doc: Record<string, unknown>,
@@ -145,6 +152,7 @@ export function MetadataFormView({
   onCancelDoc,
   onAmendDoc,
   onAskAi,
+  companyBlueprint,
   onResolveFetch,
 }: MetadataFormViewProps) {
   const auth = useOptionalAuth();
@@ -154,6 +162,7 @@ export function MetadataFormView({
   );
   const [fullMode, setFullMode] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
   const resolveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const schemaFieldMap = useMemo(() => {
@@ -171,10 +180,20 @@ export function MetadataFormView({
   }, [schema]);
 
   const activeProfile = useMemo(
-    () => resolveIndonesianFormProfile(schema.slug, schemaFieldMap.size),
-    [schema.slug, schemaFieldMap.size],
+    () =>
+      mergeBlueprintIntoProfile(
+        schema.slug,
+        resolveIndonesianFormProfile(schema.slug, schemaFieldMap.size),
+        companyBlueprint,
+      ),
+    [schema.slug, schemaFieldMap.size, companyBlueprint],
   );
   const compactActive = Boolean(activeProfile && !fullMode);
+  const numberingRule = companyBlueprint?.numbering_rules_json?.[schema.slug];
+  const numberingPreview = numberingRule
+    ? previewNumberingPattern(numberingRule.pattern, 1)
+    : null;
+  const allowManualNumber = Boolean(numberingRule?.allow_manual);
 
   const knownFieldNames = useMemo(() => {
     const names = new Set<string>(schemaFieldMap.keys());
@@ -262,6 +281,30 @@ export function MetadataFormView({
 
   const currentTab =
     visibleTabs.find((t) => t.id === activeTabId) ?? visibleTabs[0];
+
+  const validateBeforeSave = (): boolean => {
+    const required = activeProfile?.requiredOverrides ?? [];
+    for (const fieldname of required) {
+      if (!schemaFieldMap.has(fieldname)) continue;
+      const value = formDoc[fieldname];
+      const present =
+        value != null &&
+        (typeof value !== "string" || value.trim().length > 0) &&
+        (!Array.isArray(value) || value.length > 0);
+      if (!present) {
+        const label = getFriendlyFieldLabel(
+          schemaFieldMap.get(fieldname)!,
+          activeProfile,
+        );
+        setValidationError(
+          `Kolom wajib "${label}" belum diisi sesuai Setup Perusahaan.`,
+        );
+        return false;
+      }
+    }
+    setValidationError(null);
+    return true;
+  };
 
   const updateField = (fieldname: string, val: unknown) => {
     setFormDoc((prev) => {
@@ -443,7 +486,8 @@ export function MetadataFormView({
       (field.permlevel ?? 0) > maxWritablePermlevel;
     const isMandatory =
       field.reqd ||
-      evaluateSafeExpr(field.mandatory_depends_on, "mandatory", evalCtx);
+      evaluateSafeExpr(field.mandatory_depends_on, "mandatory", evalCtx) ||
+      Boolean(activeProfile?.requiredOverrides?.includes(field.fieldname));
     const isReadOnly =
       permRestricted ||
       (docstatus >= 1 && !field.allow_on_submit) ||
@@ -704,6 +748,19 @@ export function MetadataFormView({
                   <span>{defaultCompany}</span>
                 </span>
               )}
+              {isNew && numberingPreview && (
+                <span
+                  data-testid="active-numbering-badge"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-medium font-mono"
+                  style={{
+                    backgroundColor: "var(--status-info-soft)",
+                    color: "var(--status-info)",
+                    border: "1px solid var(--border-hairline)",
+                  }}
+                >
+                  Nomor otomatis: {numberingPreview}
+                </span>
+              )}
             </div>
             <div style={{ fontSize: "var(--fs-hint)", color: "var(--text-muted)" }}>
               {compactActive && activeProfile?.workflowNote
@@ -798,6 +855,46 @@ export function MetadataFormView({
             }}
           >
             {error}
+          </div>
+        )}
+        {validationError && (
+          <div
+            role="alert"
+            data-testid="form-blueprint-validation-error"
+            className="px-3.5 py-2.5 rounded-[10px] text-[12px]"
+            style={{
+              backgroundColor: "var(--status-danger-soft)",
+              color: "var(--status-danger)",
+            }}
+          >
+            {validationError}
+          </div>
+        )}
+        {allowManualNumber && (isNew || docstatus === 0) && (
+          <div
+            className="rounded-xl border p-3.5"
+            style={{
+              borderColor: "var(--border-default)",
+              backgroundColor: "var(--bg-subtle)",
+            }}
+          >
+            <label
+              className="block text-[12px] font-medium"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              Nomor Dokumen Manual (opsional)
+              <input
+                type="text"
+                data-testid="manual-doc-number-input"
+                value={String(formDoc.name ?? "")}
+                onChange={(e) => updateField("name", e.target.value)}
+                placeholder={numberingPreview ?? "Contoh: SJ-KHUSUS-001"}
+                className="countimo-input mt-1 w-full h-10 px-3 font-mono text-[12.5px]"
+              />
+            </label>
+            <p className="m-0 mt-1 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+              Kosongkan untuk memakai nomor otomatis sesuai pola Setup Perusahaan.
+            </p>
           </div>
         )}
 
@@ -929,7 +1026,9 @@ export function MetadataFormView({
               type="button"
               disabled={saving}
               data-countimo-action={`save_${schema.slug}`}
-              onClick={() => void onSave(formDoc, false)}
+              onClick={() => {
+                if (validateBeforeSave()) void onSave(formDoc, false);
+              }}
               className="countimo-btn-primary flex items-center gap-1.5 px-4 py-1.5 border-0 cursor-pointer"
             >
               <Save size={14} />
@@ -950,7 +1049,9 @@ export function MetadataFormView({
               type="button"
               disabled={saving}
               data-countimo-action={`submit_${schema.slug}`}
-              onClick={() => void onSave(formDoc, true)}
+              onClick={() => {
+                if (validateBeforeSave()) void onSave(formDoc, true);
+              }}
               className="flex items-center gap-1.5 px-4 py-1.5 rounded-full border-0 cursor-pointer text-[12px] font-semibold"
               style={{
                 backgroundColor: "var(--accent-emerald)",

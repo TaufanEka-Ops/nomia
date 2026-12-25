@@ -8,6 +8,7 @@ export {
   type MachineRole,
 } from "./AuthContext";
 export { BootstrapWizard } from "./BootstrapWizard";
+export { ClientConfigSyncOverlay } from "./ClientConfigSyncOverlay";
 export { LoginView } from "./LoginView";
 export { SetupRoleWizard } from "./SetupRoleWizard";
 export {

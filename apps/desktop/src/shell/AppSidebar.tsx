@@ -44,6 +44,7 @@ interface AppSidebarProps {
   onSelectArea: (area: AreaNavId) => void;
   onSelectTab: (areaId: AreaNavId, tab: NavSubTab, overrideSlug?: string) => void;
   onToggleAi?: () => void;
+  enabledAreas?: string[];
 }
 
 export function CountimoLogoMark({ size = 34 }: { size?: number }) {
@@ -81,9 +82,14 @@ export function AppSidebar({
   onSelectArea,
   onSelectTab,
   onToggleAi,
+  enabledAreas,
 }: AppSidebarProps) {
   const [expandedArea, setExpandedArea] = useState<AreaNavId | null>(activeArea);
   const [expandedDropdownTab, setExpandedDropdownTab] = useState<string | null>(null);
+  const enabledAreaSet =
+    enabledAreas && enabledAreas.length > 0
+      ? new Set(["beranda", "setelan", ...enabledAreas])
+      : null;
 
   useEffect(() => {
     setExpandedArea(activeArea);
@@ -145,7 +151,14 @@ export function AppSidebar({
         className="flex-1 min-h-0 overflow-y-auto px-3 py-4 space-y-5"
       >
         {NAV_GROUPS.map((group) => {
-          const items = NAV_AREAS.filter((a) => a.group === group);
+          const items = NAV_AREAS.filter(
+            (a) =>
+              a.group === group &&
+              (!enabledAreaSet ||
+                enabledAreaSet.has(a.id) ||
+                a.id === "beranda" ||
+                a.id === "setelan"),
+          );
           if (items.length === 0) return null;
           return (
             <div key={group}>

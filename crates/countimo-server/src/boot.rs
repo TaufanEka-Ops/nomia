@@ -20,6 +20,7 @@ use sqlx::{Postgres, QueryBuilder, Row};
 use crate::AppState;
 use crate::auth_routes::ApiV1Principal;
 use crate::authz;
+use crate::blueprint_routes;
 use crate::error::ServerError;
 
 pub fn router() -> Router<AppState> {
@@ -192,6 +193,9 @@ impl BootService {
             .cloned()
             .collect();
 
+        let company_blueprint =
+            blueprint_routes::load_boot_blueprint(&state.pool, principal).await?;
+
         Ok(json!({
             "principal": principal,
             "manifest": manifest,
@@ -200,6 +204,7 @@ impl BootService {
             "workspaces": workspaces,
             "allowed_modules": allowed_modules,
             "kill_switch": kill_switch,
+            "company_blueprint": company_blueprint,
         }))
     }
 

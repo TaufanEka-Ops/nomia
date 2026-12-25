@@ -34,6 +34,7 @@ interface BerandaDashboardProps {
   glossaryCount: number;
   manifestItems: UiManifestEntry[];
   serverOnline: boolean | null;
+  enabledDashboardTabs?: string[];
   onSelectDoctype: (slug: string) => void;
   onOpenCatalog?: () => void;
 }
@@ -375,12 +376,33 @@ export function BerandaDashboard({
   glossaryCount,
   manifestItems,
   serverOnline,
+  enabledDashboardTabs,
   onSelectDoctype,
   onOpenCatalog,
 }: BerandaDashboardProps) {
   const { theme } = useTheme();
   const isDark = theme === "dark";
+  const visibleTabs = useMemo(() => {
+    if (!enabledDashboardTabs || enabledDashboardTabs.length === 0) {
+      return BERANDA_TABS;
+    }
+    const allowed = new Set(["ringkasan", ...enabledDashboardTabs]);
+    return BERANDA_TABS.filter((tab) => {
+      const blueprintId: Record<BerandaTabId, string> = {
+        summary: "ringkasan",
+        sales: "penjualan",
+        purchase: "pembelian",
+        inventory: "persediaan",
+      };
+      return allowed.has(blueprintId[tab.id]);
+    });
+  }, [enabledDashboardTabs]);
   const [dashboardTab, setDashboardTab] = useState<BerandaTabId>("summary");
+  useEffect(() => {
+    if (!visibleTabs.some((tab) => tab.id === dashboardTab)) {
+      setDashboardTab("summary");
+    }
+  }, [visibleTabs, dashboardTab]);
   const [chartTab, setChartTab] = useState<"overview" | "sales" | "purchase">("overview");
   const [refreshTick, setRefreshTick] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -569,7 +591,7 @@ export function BerandaDashboard({
           aria-label="Tab Dashboard Beranda"
           className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-gray-100 dark:bg-gray-800/80 border border-gray-200/70 dark:border-gray-700/60"
         >
-          {BERANDA_TABS.map((tab) => {
+          {visibleTabs.map((tab) => {
             const active = dashboardTab === tab.id;
             return (
               <button

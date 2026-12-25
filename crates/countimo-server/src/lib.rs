@@ -15,6 +15,7 @@ pub mod authz;
 pub mod automation_runner;
 pub mod autoname;
 pub mod backup;
+pub mod blueprint_routes;
 pub mod boot;
 pub mod coretax_routes;
 pub mod crud;
@@ -157,6 +158,7 @@ pub fn build_app_with_state(state: AppState) -> Router {
         .merge(admin_routes::router())
         .merge(analytics_onboarding_routes::router())
         .merge(boot::router())
+        .merge(blueprint_routes::router())
         .merge(tree::router())
         .merge(fetch_from::router())
         .merge(ai_gate::router())
