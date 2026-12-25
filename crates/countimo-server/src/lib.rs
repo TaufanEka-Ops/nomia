@@ -6,6 +6,7 @@
 //! - Worker 1C: `ai_gate`, `domain_provider`
 
 pub mod admin_routes;
+pub mod agent_hub_routes;
 pub mod ai_gate;
 pub mod analytics_onboarding_routes;
 pub mod assets_lifecycle_routes;
@@ -33,6 +34,7 @@ pub mod operational_extra_routes;
 pub mod operational_lifecycle_routes;
 pub mod pos_routes;
 pub mod print_routes;
+pub mod production_tracking_routes;
 pub mod quality_management_routes;
 pub mod report_engine;
 pub mod reports_routes;
@@ -158,6 +160,7 @@ pub fn build_app_with_state(state: AppState) -> Router {
         .merge(tree::router())
         .merge(fetch_from::router())
         .merge(ai_gate::router())
+        .merge(agent_hub_routes::router())
         .merge(repost_worker::router())
         .merge(lifecycle::router())
         .merge(knowledge_base_routes::router())
@@ -166,6 +169,7 @@ pub fn build_app_with_state(state: AppState) -> Router {
         .merge(mappers_routes::router())
         .merge(messaging_routes::router())
         .merge(print_routes::router())
+        .merge(production_tracking_routes::router())
         .merge(quality_management_routes::router())
         .merge(reports_routes::router())
         .merge(coretax_routes::router())

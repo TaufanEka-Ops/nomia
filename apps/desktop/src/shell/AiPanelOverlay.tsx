@@ -1,1 +1,7 @@
-export { AiPanelOverlay, type AiChatEntry, type AiPanelTurnResult } from "../components/AiPanelOverlay";
+export {
+  AiPanelOverlay,
+  type AiChatEntry,
+  type AiPanelTurnResult,
+  type AiSendTurnOptions,
+  type ThinkingEffort,
+} from "../components/AiPanelOverlay";

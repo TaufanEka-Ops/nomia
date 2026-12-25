@@ -7,8 +7,9 @@ use std::time::Instant;
 use countimo_agent_core::{
     AgentOrchestrator, AgentTurnRequest, AgentTurnResponse, AttachmentInput, ChannelUiBridge,
     HttpLlmProvider, HttpServerGateway, LlmMessage, LlmProvider, LlmProviderConfig, LlmProviderKind,
-    PendingUiActionHub, SecretStore, ServerGateway, build_signed_confirmation_approval,
-    challenge_signing_message, list_available_llm_models,
+    PendingUiActionHub, SecretStore, ServerGateway, ThinkingEffort,
+    build_signed_confirmation_approval, challenge_signing_message, list_available_llm_models,
+    pull_ollama_model,
 };
 use countimo_types::{AuthPrincipal, CountimoError, PreparedChallenge, UiAction};
 use serde::{Deserialize, Serialize};
@@ -123,6 +124,7 @@ impl Default for DesktopAgentState {
                 base_url: LlmProviderKind::OpenAiCompat.default_base_url().to_owned(),
                 model: "gpt-4o-mini".to_owned(),
                 key_ref: Some("llm_api_key:open_ai_compat".to_owned()),
+                thinking_effort: None,
             },
         );
         configs.insert(
@@ -132,6 +134,7 @@ impl Default for DesktopAgentState {
                 base_url: LlmProviderKind::Gemini.default_base_url().to_owned(),
                 model: "gemini-2.5-flash".to_owned(),
                 key_ref: Some("llm_api_key:gemini".to_owned()),
+                thinking_effort: None,
             },
         );
         configs.insert(
@@ -141,6 +144,7 @@ impl Default for DesktopAgentState {
                 base_url: LlmProviderKind::Anthropic.default_base_url().to_owned(),
                 model: "claude-3-7-sonnet-latest".to_owned(),
                 key_ref: Some("llm_api_key:anthropic".to_owned()),
+                thinking_effort: None,
             },
         );
         configs.insert(
@@ -150,6 +154,7 @@ impl Default for DesktopAgentState {
                 base_url: LlmProviderKind::Ollama.default_base_url().to_owned(),
                 model: "qwen2.5:7b".to_owned(),
                 key_ref: None,
+                thinking_effort: None,
             },
         );
 
@@ -210,6 +215,10 @@ pub struct AiSendTurnInput {
     #[serde(default)]
     pub provider_id: Option<String>,
     #[serde(default)]
+    pub model_override: Option<String>,
+    #[serde(default)]
+    pub thinking_effort: Option<ThinkingEffort>,
+    #[serde(default)]
     pub server_base_url: String,
     #[serde(default)]
     pub access_token: String,
@@ -219,6 +228,23 @@ pub struct AiSendTurnInput {
     pub attachments: Vec<AttachmentInput>,
     #[serde(default)]
     pub history: Vec<LlmMessage>,
+}
+
+fn apply_llm_turn_overrides(
+    cfg: &mut LlmProviderConfig,
+    model_override: Option<String>,
+    thinking_effort: Option<ThinkingEffort>,
+) {
+    if let Some(model) = model_override
+        .as_deref()
+        .map(str::trim)
+        .filter(|model| !model.is_empty())
+    {
+        cfg.model = model.to_owned();
+    }
+    if thinking_effort.is_some() {
+        cfg.thinking_effort = thinking_effort;
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -296,6 +322,7 @@ pub fn save_llm_provider_config(
         },
         model: input.model.trim().to_owned(),
         key_ref: stored_key_ref,
+        thinking_effort: None,
     };
 
     {
@@ -477,12 +504,13 @@ pub async fn ai_send_turn(
             .map_err(|_| "active provider lock poisoned")?
             .clone(),
     };
-    let cfg = {
+    let mut cfg = {
         let map = state.configs.lock().map_err(|_| "config lock poisoned")?;
         map.get(&pid)
             .cloned()
             .ok_or_else(|| format!("konfigurasi LLM '{pid}' tidak ditemukan"))?
     };
+    apply_llm_turn_overrides(&mut cfg, request.model_override, request.thinking_effort);
 
     let llm = Arc::new(
         HttpLlmProvider::new(cfg, Arc::clone(&state.secrets) as Arc<dyn SecretStore>)
@@ -522,6 +550,8 @@ pub async fn ai_send_turn(
             history: request.history,
             principal: request.principal,
             max_iterations: None,
+            skill_summaries: Vec::new(),
+            approved_memories: Vec::new(),
         })
         .await
         .map_err(|e| e.to_string())
@@ -577,6 +607,508 @@ pub async fn ai_confirm_challenge(
         .map_err(|e| e.to_string())
 }
 
+// ---------------------------------------------------------------------------
+// Local Hardware Scanner, Auto-Install & Ranked Ollama Model Recommendations
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize)]
+pub struct OllamaModelRecommendation {
+    pub model: String,
+    pub label: String,
+    pub tier: String,
+    pub est_ram_gb: f32,
+    pub intelligence_score: u8,
+    pub installed: bool,
+    pub reason: String,
+    pub warning: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LocalHardwareScanResult {
+    pub total_ram_gb: f32,
+    pub available_ram_gb: f32,
+    pub cpu_name: String,
+    pub cpu_cores: usize,
+    pub gpu_name: Option<String>,
+    pub vram_gb: Option<f32>,
+    pub ollama_installed: bool,
+    pub ollama_running: bool,
+    pub installed_models: Vec<String>,
+    pub stability_warning: String,
+    pub recommendations: Vec<OllamaModelRecommendation>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct OllamaInstallResult {
+    pub ok: bool,
+    pub installed: bool,
+    pub running: bool,
+    pub message: String,
+    pub manual_command: Option<String>,
+}
+
+fn detect_ram_gb() -> (f32, f32) {
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(content) = std::fs::read_to_string("/proc/meminfo") {
+            let mut total_kb = 0_f64;
+            let mut avail_kb = 0_f64;
+            for line in content.lines() {
+                if let Some(rest) = line.strip_prefix("MemTotal:") {
+                    total_kb = rest
+                        .split_whitespace()
+                        .next()
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(0.0);
+                } else if let Some(rest) = line.strip_prefix("MemAvailable:") {
+                    avail_kb = rest
+                        .split_whitespace()
+                        .next()
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(0.0);
+                }
+            }
+            if total_kb > 0.0 {
+                let total = (total_kb / 1_048_576.0) as f32;
+                let avail = if avail_kb > 0.0 {
+                    (avail_kb / 1_048_576.0) as f32
+                } else {
+                    total * 0.55
+                };
+                return ((total * 10.0).round() / 10.0, (avail * 10.0).round() / 10.0);
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(out) = std::process::Command::new("sysctl")
+            .args(["-n", "hw.memsize"])
+            .output()
+            && let Ok(text) = String::from_utf8(out.stdout)
+            && let Ok(bytes) = text.trim().parse::<f64>()
+        {
+            let total = (bytes / 1_073_741_824.0) as f32;
+            return ((total * 10.0).round() / 10.0, (total * 6.0).round() / 10.0);
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(out) = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-Command",
+                "$os=Get-CimInstance Win32_OperatingSystem; Write-Output ($os.TotalVisibleMemorySize.ToString()+' '+$os.FreePhysicalMemory.ToString())",
+            ])
+            .output()
+            && let Ok(text) = String::from_utf8(out.stdout)
+        {
+            let mut parts = text.split_whitespace();
+            let total_kb: f64 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+            let free_kb: f64 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+            if total_kb > 0.0 {
+                let total = (total_kb / 1_048_576.0) as f32;
+                let avail = (free_kb / 1_048_576.0) as f32;
+                return ((total * 10.0).round() / 10.0, (avail * 10.0).round() / 10.0);
+            }
+        }
+    }
+    (8.0, 4.5)
+}
+
+fn detect_cpu_info() -> (String, usize) {
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(content) = std::fs::read_to_string("/proc/cpuinfo") {
+            for line in content.lines() {
+                if let Some(rest) = line.strip_prefix("model name")
+                    && let Some((_, name)) = rest.split_once(':')
+                {
+                    let trimmed = name.trim();
+                    if !trimmed.is_empty() {
+                        return (trimmed.to_owned(), cores);
+                    }
+                }
+            }
+        }
+    }
+    (format!("CPU {cores} core"), cores)
+}
+
+fn detect_gpu_info() -> (Option<String>, Option<f32>) {
+    if let Ok(out) = std::process::Command::new("nvidia-smi")
+        .args([
+            "--query-gpu=name,memory.total",
+            "--format=csv,noheader,nounits",
+        ])
+        .output()
+        && out.status.success()
+        && let Ok(text) = String::from_utf8(out.stdout)
+        && let Some(first_line) = text.lines().next()
+        && let Some((name, mem_mb)) = first_line.split_once(',')
+        && let Ok(mb) = mem_mb.trim().parse::<f32>()
+    {
+        let gb = (mb / 1024.0 * 10.0).round() / 10.0;
+        return (Some(name.trim().to_owned()), Some(gb));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(entries) = std::fs::read_dir("/sys/class/drm") {
+            for entry in entries.flatten() {
+                let path = entry.path().join("device/mem_info_vram_total");
+                if let Ok(raw) = std::fs::read_to_string(&path)
+                    && let Ok(bytes) = raw.trim().parse::<f64>()
+                    && bytes > 1_000_000_000.0
+                {
+                    let gb = (bytes / 1_073_741_824.0 * 10.0).round() as f32 / 10.0;
+                    return (Some("GPU AMD/DRM".to_owned()), Some(gb));
+                }
+            }
+        }
+    }
+    (None, None)
+}
+
+fn is_ollama_binary_installed() -> bool {
+    let check = if cfg!(target_os = "windows") {
+        std::process::Command::new("where").arg("ollama").output()
+    } else {
+        std::process::Command::new("which").arg("ollama").output()
+    };
+    check.map(|o| o.status.success()).unwrap_or(false)
+}
+
+fn rank_ollama_models(
+    total_ram_gb: f32,
+    available_ram_gb: f32,
+    vram_gb: Option<f32>,
+    installed_models: &[String],
+) -> Vec<OllamaModelRecommendation> {
+    struct Candidate {
+        model: &'static str,
+        est_ram_gb: f32,
+        intelligence: u8,
+        note: &'static str,
+    }
+    const CATALOG: &[Candidate] = &[
+        Candidate {
+            model: "qwen2.5:14b",
+            est_ram_gb: 10.5,
+            intelligence: 94,
+            note: "Sangat kuat untuk analisa akuntansi, pajak & bahasa Indonesia.",
+        },
+        Candidate {
+            model: "deepseek-r1:14b",
+            est_ram_gb: 10.5,
+            intelligence: 92,
+            note: "Unggul untuk penalaran bertahap & audit jurnal.",
+        },
+        Candidate {
+            model: "qwen2.5:7b",
+            est_ram_gb: 5.5,
+            intelligence: 84,
+            note: "Seimbang antara kecerdasan, bahasa Indonesia & kecepatan.",
+        },
+        Candidate {
+            model: "llama3.1:8b",
+            est_ram_gb: 5.8,
+            intelligence: 82,
+            note: "Stabil untuk instruksi umum & ringkasan dokumen.",
+        },
+        Candidate {
+            model: "deepseek-r1:7b",
+            est_ram_gb: 5.5,
+            intelligence: 80,
+            note: "Baik untuk logika hitungan dengan ukuran menengah.",
+        },
+        Candidate {
+            model: "phi3.5:3.8b",
+            est_ram_gb: 3.0,
+            intelligence: 70,
+            note: "Hemat RAM dan responsif di laptop standar.",
+        },
+        Candidate {
+            model: "qwen2.5:3b",
+            est_ram_gb: 2.5,
+            intelligence: 68,
+            note: "Cepat di CPU & cocok untuk RAM 8 GB.",
+        },
+        Candidate {
+            model: "llama3.2:3b",
+            est_ram_gb: 2.5,
+            intelligence: 65,
+            note: "Ringan untuk tanya jawab & draf singkat.",
+        },
+        Candidate {
+            model: "qwen2.5:1.5b",
+            est_ram_gb: 1.4,
+            intelligence: 52,
+            note: "Paling ringan untuk PC RAM terbatas (4–6 GB).",
+        },
+    ];
+
+    let installed_lc: Vec<String> = installed_models
+        .iter()
+        .map(|m| m.trim().to_ascii_lowercase())
+        .collect();
+    let safe_ram = (total_ram_gb - 3.5).max(1.5);
+    let effective_budget = match vram_gb {
+        Some(v) if v >= 4.0 => (v * 0.9).max(safe_ram * 0.85),
+        _ => safe_ram,
+    };
+
+    let mut fitting: Vec<&Candidate> = CATALOG
+        .iter()
+        .filter(|c| c.est_ram_gb <= effective_budget)
+        .collect();
+    fitting.sort_by(|a, b| {
+        b.intelligence
+            .cmp(&a.intelligence)
+            .then_with(|| a.est_ram_gb.total_cmp(&b.est_ram_gb))
+    });
+
+    let mut heavy: Vec<&Candidate> = CATALOG
+        .iter()
+        .filter(|c| c.est_ram_gb > effective_budget)
+        .collect();
+    heavy.sort_by(|a, b| a.est_ram_gb.total_cmp(&b.est_ram_gb));
+
+    let mut picked: Vec<&Candidate> = fitting.into_iter().take(4).collect();
+    if let Some(first_heavy) = heavy.first()
+        && picked.len() < 5
+    {
+        picked.push(first_heavy);
+    }
+    if picked.is_empty() {
+        picked.extend(CATALOG.iter().rev().take(3));
+    }
+
+    picked
+        .into_iter()
+        .take(5)
+        .enumerate()
+        .map(|(idx, c)| {
+            let fits_tight = c.est_ram_gb <= effective_budget;
+            let fits_smoothly = c.est_ram_gb <= effective_budget * 0.82;
+            let ram_tight = c.est_ram_gb > (available_ram_gb - 1.5).max(1.0);
+            let model_lc = c.model.to_ascii_lowercase();
+            let installed = installed_lc
+                .iter()
+                .any(|m| m == &model_lc || m == &format!("{model_lc}:latest"));
+
+            let (tier, label) = if !fits_tight {
+                ("kurang_baik", "Kurang Baik")
+            } else if idx == 0 && fits_smoothly {
+                ("terbaik", "Terbaik")
+            } else if fits_smoothly && idx <= 2 && c.intelligence >= 68 {
+                ("menengah", "Menengah")
+            } else {
+                ("cukup", "Cukup")
+            };
+
+            let warning = if !fits_tight {
+                Some(format!(
+                    "Membutuhkan ~{} GB; berisiko stuttering/crash di perangkat ini.",
+                    c.est_ram_gb
+                ))
+            } else if ram_tight {
+                Some(format!(
+                    "RAM tersedia saat ini ({available_ram_gb:.1} GB) cukup sempit. Tutup tab browser / aplikasi berat dulu."
+                ))
+            } else {
+                None
+            };
+
+            OllamaModelRecommendation {
+                model: c.model.to_owned(),
+                label: label.to_owned(),
+                tier: tier.to_owned(),
+                est_ram_gb: c.est_ram_gb,
+                intelligence_score: c.intelligence,
+                installed,
+                reason: c.note.to_owned(),
+                warning,
+            }
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub async fn scan_local_hardware_for_ollama(
+    base_url: Option<String>,
+) -> Result<LocalHardwareScanResult, String> {
+    let url = base_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("http://127.0.0.1:11434")
+        .to_owned();
+    let (total_ram_gb, available_ram_gb) = detect_ram_gb();
+    let (cpu_name, cpu_cores) = detect_cpu_info();
+    let (gpu_name, vram_gb) = detect_gpu_info();
+    let ollama_installed = is_ollama_binary_installed();
+
+    let (ollama_running, installed_models) =
+        match list_available_llm_models(LlmProviderKind::Ollama, &url, None).await {
+            Ok(models) => (true, models),
+            Err(_) => (false, Vec::new()),
+        };
+
+    let recommendations =
+        rank_ollama_models(total_ram_gb, available_ram_gb, vram_gb, &installed_models);
+
+    Ok(LocalHardwareScanResult {
+        total_ram_gb,
+        available_ram_gb,
+        cpu_name,
+        cpu_cores,
+        gpu_name,
+        vram_gb,
+        ollama_installed: ollama_installed || ollama_running,
+        ollama_running,
+        installed_models,
+        stability_warning: "Model AI lokal memakai RAM/VRAM besar. Kurangi aplikasi berat dan terlalu banyak tab browser saat AI lokal aktif untuk mencegah stuttering atau crash (Out-of-Memory).".to_owned(),
+        recommendations,
+    })
+}
+
+#[tauri::command]
+pub async fn install_and_connect_ollama(
+    state: State<'_, DesktopAgentState>,
+    base_url: Option<String>,
+) -> Result<OllamaInstallResult, String> {
+    let url = base_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("http://127.0.0.1:11434")
+        .to_owned();
+    let mut installed = is_ollama_binary_installed();
+
+    let manual_cmd = if cfg!(target_os = "windows") {
+        "winget install --id Ollama.Ollama -e"
+    } else if cfg!(target_os = "macos") {
+        "brew install ollama"
+    } else {
+        "curl -fsSL https://ollama.com/install.sh | sh"
+    };
+
+    if !installed {
+        let status = if cfg!(target_os = "windows") {
+            std::process::Command::new("winget")
+                .args([
+                    "install",
+                    "--id",
+                    "Ollama.Ollama",
+                    "-e",
+                    "--accept-package-agreements",
+                    "--accept-source-agreements",
+                ])
+                .status()
+        } else if cfg!(target_os = "macos") {
+            std::process::Command::new("brew")
+                .args(["install", "ollama"])
+                .status()
+        } else {
+            std::process::Command::new("sh")
+                .args(["-c", "curl -fsSL https://ollama.com/install.sh | sh"])
+                .status()
+        };
+        match status {
+            Ok(s) if s.success() => installed = true,
+            _ => {
+                return Ok(OllamaInstallResult {
+                    ok: false,
+                    installed: false,
+                    running: false,
+                    message: "Instalasi otomatis memerlukan izin administrator/internet. Jalankan perintah berikut di terminal Anda lalu klik Scan Hardware lagi.".to_owned(),
+                    manual_command: Some(manual_cmd.to_owned()),
+                });
+            }
+        }
+    }
+
+    // Try launching `ollama serve` if not responding yet
+    let mut running = list_available_llm_models(LlmProviderKind::Ollama, &url, None)
+        .await
+        .is_ok();
+    if installed && !running {
+        let _ = std::process::Command::new("ollama")
+            .arg("serve")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        running = list_available_llm_models(LlmProviderKind::Ollama, &url, None)
+            .await
+            .is_ok();
+    }
+
+    // Auto-connect Ollama provider in Nomia state
+    if let Ok(mut map) = state.configs.lock() {
+        map.insert(
+            "ollama".to_owned(),
+            LlmProviderConfig {
+                kind: LlmProviderKind::Ollama,
+                base_url: url,
+                model: "qwen2.5:7b".to_owned(),
+                key_ref: None,
+                thinking_effort: None,
+            },
+        );
+    }
+    if let Ok(mut active) = state.active_provider_id.lock() {
+        *active = "ollama".to_owned();
+    }
+
+    Ok(OllamaInstallResult {
+        ok: installed,
+        installed,
+        running,
+        message: if running {
+            "Ollama berhasil terpasang, berjalan, dan otomatis terhubung ke Nomia!".to_owned()
+        } else {
+            "Ollama sudah terpasang dan terhubung. Jalankan `ollama serve` atau buka aplikasi Ollama lalu tarik model rekomendasi.".to_owned()
+        },
+        manual_command: None,
+    })
+}
+
+#[tauri::command]
+pub async fn pull_and_use_ollama_model(
+    state: State<'_, DesktopAgentState>,
+    base_url: String,
+    model: String,
+) -> Result<MaskedLlmProviderConfig, String> {
+    pull_ollama_model(&base_url, &model)
+        .await
+        .map_err(|e| e.to_string())?;
+    let trimmed_url = if base_url.trim().is_empty() {
+        "http://127.0.0.1:11434".to_owned()
+    } else {
+        base_url.trim().to_owned()
+    };
+    let cfg = LlmProviderConfig {
+        kind: LlmProviderKind::Ollama,
+        base_url: trimmed_url,
+        model: model.trim().to_owned(),
+        key_ref: None,
+        thinking_effort: None,
+    };
+    state
+        .configs
+        .lock()
+        .map_err(|_| "config lock poisoned")?
+        .insert("ollama".to_owned(), cfg);
+    *state
+        .active_provider_id
+        .lock()
+        .map_err(|_| "active provider lock poisoned")? = "ollama".to_owned();
+    load_llm_provider_config(state, "ollama".to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use base64::Engine as _;
@@ -586,6 +1118,49 @@ mod tests {
 
     use super::*;
     use crate::commands::device_key::InMemoryDeviceKeyAdapter;
+
+    #[test]
+    fn ai_send_turn_input_accepts_optional_model_and_thinking_overrides() {
+        let req: AiSendTurnInput = serde_json::from_value(serde_json::json!({
+            "session_id": "sess-1",
+            "prompt": "Halo",
+            "model_override": "deepseek-reasoner",
+            "thinking_effort": "xhigh"
+        }))
+        .unwrap();
+        assert_eq!(req.model_override.as_deref(), Some("deepseek-reasoner"));
+        assert_eq!(req.thinking_effort, Some(ThinkingEffort::Xhigh));
+
+        let legacy: AiSendTurnInput = serde_json::from_value(serde_json::json!({
+            "session_id": "sess-1",
+            "prompt": "Halo"
+        }))
+        .unwrap();
+        assert_eq!(legacy.model_override, None);
+        assert_eq!(legacy.thinking_effort, None);
+    }
+
+    #[test]
+    fn llm_turn_overrides_apply_non_empty_model_and_thinking_effort() {
+        let mut cfg = LlmProviderConfig {
+            kind: LlmProviderKind::OpenAiCompat,
+            base_url: "https://api.example.com/v1".to_owned(),
+            model: "gpt-4o-mini".to_owned(),
+            key_ref: None,
+            thinking_effort: None,
+        };
+        apply_llm_turn_overrides(
+            &mut cfg,
+            Some("  deepseek-reasoner  ".to_owned()),
+            Some(ThinkingEffort::High),
+        );
+        assert_eq!(cfg.model, "deepseek-reasoner");
+        assert_eq!(cfg.thinking_effort, Some(ThinkingEffort::High));
+
+        apply_llm_turn_overrides(&mut cfg, Some("   ".to_owned()), None);
+        assert_eq!(cfg.model, "deepseek-reasoner");
+        assert_eq!(cfg.thinking_effort, Some(ThinkingEffort::High));
+    }
 
     #[test]
     fn device_key_and_agent_signer_share_identical_ed25519_keypair_and_device_id() {

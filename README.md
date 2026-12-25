@@ -1,6 +1,6 @@
-# Countimo — Aplikasi ERP Desktop UMKM Indonesia
+# Nomia — ERP Software for Your Business
 
-**Countimo** adalah sistem ERP desktop berbasis **Rust (Tauri v2 + Axum + PostgreSQL 16)** dan **React/TypeScript** dengan sistem desain **TailAdmin React v2** (`Outfit` + `recharts`, mode terang & gelap), dirancang khusus untuk **UMKM Indonesia** (manufaktur/produksi, dagang, jasa, serta kepatuhan pajak DJP CoreTax) dengan antarmuka **100% Bahasa Indonesia** dan **AI Agent Per-Desktop Zero-Trust**.
+**Nomia** adalah sistem ERP desktop berbasis **Rust (Tauri v2 + Axum + PostgreSQL 16)** dan **React/TypeScript** dengan sistem desain **TailAdmin React v2** (`Outfit` + `recharts`, mode terang & gelap), dirancang untuk berbagai skala bisnis (manufaktur/produksi, dagang, jasa, serta kepatuhan pajak DJP CoreTax) dengan antarmuka **100% Bahasa Indonesia** dan **AI Agent Per-Desktop Zero-Trust**.
 
 > **Panduan Kontributor / Agent**: Lihat [`AGENTS.md`](./AGENTS.md) untuk perintah harian, aturan clean-room, dan arsitektur singkat.
 
@@ -134,7 +134,7 @@ scripts/build-desktop-linux.sh
    ```
 3. **Jalankan server, bootstrap Tier 0 (inisialisasi pertama), & desktop client**:
    ```bash
-   # Terminal 1 — Countimo Server (127.0.0.1:8443)
+   # Terminal 1 — Nomia Server (127.0.0.1:8443)
    # Saat setup pertama pada loopback, gunakan wizard Bootstrap Tier 0 atau jalankan:
    # DATABASE_URL=postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev cargo run -p countimo-server -- bootstrap
    DATABASE_URL=postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev cargo run -p countimo-server

@@ -1056,7 +1056,7 @@
     {
       "fieldname": "basic_rate",
       "fieldtype": "Currency",
-      "label_id": "Basic Tarif/Harga as Per Stok Satuan",
+      "label_id": "Harga Pokok / Satuan",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,

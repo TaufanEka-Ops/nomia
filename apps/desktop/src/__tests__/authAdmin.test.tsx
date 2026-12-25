@@ -448,7 +448,7 @@ describe("Sub-Milestone 1A Auth, Device Key, & Admin Server Console (S1A-4)", ()
     );
 
     fireEvent.click(screen.getByRole("button", { name: /Pengaturan Alamat Server/i }));
-    fireEvent.change(screen.getByLabelText(/Alamat Server Countimo/i), {
+    fireEvent.change(screen.getByLabelText(/Alamat Server Nomia/i), {
       target: { value: "http://192.168.10.50:8443/" },
     });
     fireEvent.change(screen.getByLabelText(/Nama Pengguna/i), {

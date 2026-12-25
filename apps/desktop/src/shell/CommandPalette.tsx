@@ -174,7 +174,7 @@ export function CommandPalette({
                         {term.hint_awam}
                       </p>
                       <p className="text-[11px] m-0 italic" style={{ color: "var(--text-muted)" }}>
-                        Contoh UMKM: {term.contoh_umkm}
+                        Contoh: {term.contoh_umkm}
                       </p>
                     </div>
                   ))}

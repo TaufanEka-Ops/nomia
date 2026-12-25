@@ -1,6 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { ArrowLeft, Ban, Maximize2, RotateCcw, Save, Send, X } from "lucide-react";
+import {
+  ArrowLeft,
+  Ban,
+  Building2,
+  ChevronDown,
+  ChevronRight,
+  Maximize2,
+  RotateCcw,
+  Save,
+  Send,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
 import { useOptionalAuth } from "../auth";
 import {
   addDecimal,
@@ -10,8 +22,10 @@ import {
   subtractDecimal,
 } from "../components/domainViewUtils";
 import { apiClient } from "./apiClient";
-import { evaluateSafeExpr, type EvalContext } from "./safeExpr";
 import { EditableChildGrid } from "./EditableChildGrid";
+import { getFriendlyFieldLabel, resolveIndonesianFormProfile } from "./formProfiles";
+import { LinkSearchInput } from "./LinkSearchInput";
+import { evaluateSafeExpr, type EvalContext } from "./safeExpr";
 import { TermHint } from "./TermHint";
 import type { UiDoctypeSchema, UiFieldSchema } from "./types";
 
@@ -138,6 +152,8 @@ export function MetadataFormView({
   const [activeTabId, setActiveTabId] = useState<string>(
     schema.tabs[0]?.id ?? "tab_utama",
   );
+  const [fullMode, setFullMode] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const resolveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const schemaFieldMap = useMemo(() => {
@@ -153,6 +169,12 @@ export function MetadataFormView({
     }
     return map;
   }, [schema]);
+
+  const activeProfile = useMemo(
+    () => resolveIndonesianFormProfile(schema.slug, schemaFieldMap.size),
+    [schema.slug, schemaFieldMap.size],
+  );
+  const compactActive = Boolean(activeProfile && !fullMode);
 
   const knownFieldNames = useMemo(() => {
     const names = new Set<string>(schemaFieldMap.keys());
@@ -191,10 +213,17 @@ export function MetadataFormView({
 
   useEffect(() => {
     setFormDoc(initialDoc);
+    // Auto-open Advanced accordion if document already uses a foreign currency
+    const curr = String(initialDoc.currency ?? "").trim().toUpperCase();
+    if (curr && curr !== "IDR") {
+      setAdvancedOpen(true);
+    }
   }, [initialDoc]);
 
   useEffect(() => {
     setActiveTabId(schema.tabs[0]?.id ?? "tab_utama");
+    setFullMode(false);
+    setAdvancedOpen(false);
   }, [schema.slug, schema.tabs]);
 
   useEffect(() => {
@@ -336,9 +365,18 @@ export function MetadataFormView({
     });
   };
 
+  const defaultCompany = String(formDoc.company ?? "").trim() || undefined;
+  const defaultWarehouse =
+    String(formDoc.set_warehouse ?? formDoc.to_warehouse ?? formDoc.from_warehouse ?? "").trim() ||
+    undefined;
+  const defaultDeliveryDate =
+    String(formDoc.delivery_date ?? formDoc.schedule_date ?? "").trim() || undefined;
+
   const renderField = (field: UiFieldSchema) => {
     if (field.hidden || field.is_virtual) return null;
     if (!evaluateSafeExpr(field.depends_on, "visibility", evalCtx)) return null;
+
+    const displayLabel = getFriendlyFieldLabel(field, activeProfile);
 
     if (field.widget === "editable_grid" || field.widget === "multiselect_grid") {
       const rows = Array.isArray(formDoc[field.fieldname])
@@ -349,12 +387,20 @@ export function MetadataFormView({
           ? true
           : field.read_only ||
             evaluateSafeExpr(field.read_only_depends_on, "read_only", evalCtx);
+      const gridVisibleCols = compactActive
+        ? activeProfile?.childVisibleColumns?.[field.fieldname]
+        : undefined;
       return (
         <div key={field.fieldname} className="col-span-full">
           <EditableChildGrid
-            field={field}
+            field={{ ...field, label_id: displayLabel }}
             rows={rows}
             readOnly={isReadOnly}
+            visibleColumns={gridVisibleCols}
+            defaultCompany={defaultCompany}
+            defaultWarehouse={defaultWarehouse}
+            defaultDeliveryDate={defaultDeliveryDate}
+            enableRollCalculator={Boolean(activeProfile?.enableRollCalculator)}
             onChange={(nextRows) => updateField(field.fieldname, nextRows)}
           />
         </div>
@@ -368,7 +414,7 @@ export function MetadataFormView({
           className="text-[12.5px] font-semibold py-1"
           style={{ color: "var(--text-secondary)" }}
         >
-          {field.label_id}
+          {displayLabel}
         </div>
       );
     }
@@ -386,7 +432,7 @@ export function MetadataFormView({
               color: "var(--text-primary)",
             }}
           >
-            {field.label_id}
+            {displayLabel}
           </button>
         </div>
       );
@@ -423,7 +469,7 @@ export function MetadataFormView({
           />
           <div>
             <div className="flex items-center gap-1 text-[12.5px] font-medium">
-              <span>{field.label_id}</span>
+              <span>{displayLabel}</span>
               <TermHint
                 glossaryKey={field.glossary_key}
                 inlineText={field.hint_awam}
@@ -443,15 +489,26 @@ export function MetadataFormView({
     const isNumeric = ["currency", "decimal", "percent", "integer", "duration"].includes(
       field.widget,
     );
+    const isAutoFetch = Boolean(field.fetch_from) && isReadOnly;
 
     return (
       <div key={field.fieldname} className="flex flex-col gap-1">
         <label
           className="flex items-center gap-1 text-[12px] font-medium"
-          style={{ color: "var(--text-primary)" }}
+          style={{ color: isAutoFetch ? "var(--text-muted)" : "var(--text-primary)" }}
         >
-          <span>{field.label_id}</span>
-          {isMandatory && <span style={{ color: "var(--status-danger)" }}>*</span>}
+          <span>{displayLabel}</span>
+          {isMandatory && !isReadOnly && (
+            <span style={{ color: "var(--status-danger)" }}>*</span>
+          )}
+          {isAutoFetch && (
+            <span
+              className="text-[10px] font-normal px-1.5 py-0.2 rounded"
+              style={{ backgroundColor: "var(--bg-subtle)", color: "var(--text-muted)" }}
+            >
+              Otomatis
+            </span>
+          )}
           <TermHint
             glossaryKey={field.glossary_key}
             inlineText={field.hint_awam}
@@ -480,9 +537,21 @@ export function MetadataFormView({
             rows={3}
             value={typeof rawVal === "object" && rawVal !== null ? JSON.stringify(rawVal, null, 2) : strVal}
             disabled={isReadOnly}
+            placeholder={isAutoFetch ? "Terisi otomatis..." : ""}
             data-countimo-field={field.fieldname}
             onChange={(e) => updateField(field.fieldname, e.target.value)}
-            className="countimo-input px-3 py-2 text-[13.5px] resize-y"
+            className={`countimo-input px-3 py-2 text-[13.5px] resize-y ${
+              isAutoFetch ? "opacity-75 cursor-default" : ""
+            }`}
+          />
+        ) : field.options.link_target && !isReadOnly ? (
+          <LinkSearchInput
+            linkTarget={field.options.link_target}
+            value={strVal}
+            disabled={isReadOnly}
+            defaultCompany={defaultCompany}
+            dataField={field.fieldname}
+            onChange={(val) => updateField(field.fieldname, val)}
           />
         ) : (
           <input
@@ -495,18 +564,23 @@ export function MetadataFormView({
             }
             value={strVal}
             disabled={isReadOnly}
+            title={isAutoFetch ? "Terisi otomatis dari data referensi" : undefined}
             placeholder={
-              field.options.link_target
-                ? `Cari ${field.options.link_target}...`
-                : isNumeric
-                  ? "0"
-                  : ""
+              isAutoFetch
+                ? "Terisi otomatis..."
+                : field.options.link_target
+                  ? `Cari ${field.options.link_target}...`
+                  : isNumeric
+                    ? "0"
+                    : ""
             }
             data-countimo-field={field.fieldname}
             onChange={(e) => updateField(field.fieldname, e.target.value)}
-            className={`countimo-input px-3 py-2 text-[13.5px] disabled:opacity-60 ${
-              isNumeric ? "tabular-nums text-right" : ""
-            }`}
+            className={`countimo-input px-3 py-2 text-[13.5px] ${
+              isAutoFetch
+                ? "opacity-80 cursor-default border-dashed"
+                : "disabled:opacity-60"
+            } ${isNumeric ? "tabular-nums text-right" : ""}`}
           />
         )}
 
@@ -519,9 +593,55 @@ export function MetadataFormView({
     );
   };
 
+  // Build compact layout field buckets when activeProfile is engaged
+  const compactBuckets = useMemo(() => {
+    if (!compactActive || !activeProfile) return null;
+    const picked = new Set<string>();
+    const pickFields = (names: string[]) => {
+      const out: UiFieldSchema[] = [];
+      for (const n of names) {
+        const f = schemaFieldMap.get(n);
+        if (f && !f.hidden && !f.is_virtual) {
+          out.push(f);
+          picked.add(n);
+        }
+      }
+      return out;
+    };
+
+    const header = pickFields(activeProfile.headerFields);
+    const tables = pickFields(activeProfile.primaryTables);
+    const summary = pickFields(activeProfile.summaryFields);
+
+    // Remaining fields go into collapsible "Opsi Lanjutan"
+    const advanced: UiFieldSchema[] = [];
+    for (const tab of schema.tabs) {
+      if (tab.hidden) continue;
+      for (const sec of tab.sections) {
+        if (sec.hidden) continue;
+        for (const col of sec.columns) {
+          for (const f of col.fields) {
+            if (
+              !picked.has(f.fieldname) &&
+              !f.hidden &&
+              !f.is_virtual &&
+              f.widget !== "html_widget" &&
+              f.widget !== "heading" &&
+              f.widget !== "action_button"
+            ) {
+              advanced.push(f);
+            }
+          }
+        }
+      }
+    }
+    return { header, tables, summary, advanced };
+  }, [compactActive, activeProfile, schemaFieldMap, schema.tabs]);
+
   const formContent = (
     <div
       data-countimo-doctype={schema.slug}
+      data-countimo-form-mode={compactActive ? "compact" : "full"}
       className="flex flex-col h-full overflow-hidden"
       style={{
         backgroundColor: "var(--bg-surface)",
@@ -546,8 +666,8 @@ export function MetadataFormView({
               <ArrowLeft size={16} />
             </button>
           )}
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="m-0 font-semibold text-[15px]" style={{ color: "var(--text-primary)" }}>
                 {isNew
                   ? `Buat ${schema.label_id}`
@@ -570,14 +690,46 @@ export function MetadataFormView({
                   {docstatus === 1 ? "Disubmit" : docstatus === 2 ? "Dibatalkan" : "Draf"}
                 </span>
               )}
+              {defaultCompany && schemaFieldMap.has("company") && (
+                <span
+                  data-testid="form-company-badge"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-medium"
+                  style={{
+                    backgroundColor: "var(--bg-subtle)",
+                    color: "var(--text-secondary)",
+                    border: "1px solid var(--border-hairline)",
+                  }}
+                >
+                  <Building2 size={11} />
+                  <span>{defaultCompany}</span>
+                </span>
+              )}
             </div>
             <div style={{ fontSize: "var(--fs-hint)", color: "var(--text-muted)" }}>
-              {schema.name} • {schema.module}
+              {compactActive && activeProfile?.workflowNote
+                ? activeProfile.workflowNote
+                : `${schema.name} • ${schema.module}`}
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
+          {activeProfile && (
+            <button
+              type="button"
+              data-countimo-action="toggle_form_mode"
+              onClick={() => setFullMode((v) => !v)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11.5px] font-medium cursor-pointer"
+              style={{
+                backgroundColor: fullMode ? "var(--brand-primary-soft, #eef2ff)" : "var(--bg-subtle)",
+                border: "1px solid var(--border-default)",
+                color: fullMode ? "var(--brand-primary, #465fff)" : "var(--text-primary)",
+              }}
+            >
+              <SlidersHorizontal size={12} />
+              <span>{fullMode ? "Mode Ringkas" : "Semua Field"}</span>
+            </button>
+          )}
           {mode === "modal" && onExpandFullscreen && (
             <button
               type="button"
@@ -591,7 +743,7 @@ export function MetadataFormView({
               }}
             >
               <Maximize2 size={13} />
-              <span>Buka Layar Penuh</span>
+              <span>Layar Penuh</span>
             </button>
           )}
           <button
@@ -606,8 +758,8 @@ export function MetadataFormView({
         </div>
       </div>
 
-      {/* Form Sub-Tabs */}
-      {visibleTabs.length > 1 && (
+      {/* Form Sub-Tabs (shown in Full Mode when >1 tabs) */}
+      {!compactActive && visibleTabs.length > 1 && (
         <div
           className="flex items-center gap-1.5 px-5 py-2 overflow-x-auto shrink-0"
           style={{
@@ -649,42 +801,106 @@ export function MetadataFormView({
           </div>
         )}
 
-        {currentTab?.sections
-          .filter(
-            (sec) =>
-              !sec.hidden && evaluateSafeExpr(sec.depends_on, "visibility", evalCtx),
-          )
-          .map((sec) => {
-            const colCount = Math.min(Math.max(sec.columns.length, 1), 3);
-            return (
+        {compactActive && compactBuckets ? (
+          <div className="space-y-5" data-testid="indonesian-compact-form">
+            {/* Compact Header Grid */}
+            {compactBuckets.header.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {compactBuckets.header.map(renderField)}
+              </div>
+            )}
+
+            {/* Primary Tables Immediately Visible */}
+            {compactBuckets.tables.length > 0 && (
+              <div className="space-y-4">
+                {compactBuckets.tables.map(renderField)}
+              </div>
+            )}
+
+            {/* Compact Summary & Taxes */}
+            {compactBuckets.summary.length > 0 && (
               <div
-                key={sec.id}
-                className="pb-4 space-y-3"
-                style={{ borderBottom: "1px solid var(--border-hairline)" }}
+                className="pt-4 space-y-4"
+                style={{ borderTop: "1px solid var(--border-hairline)" }}
               >
-                {sec.label_id && (
-                  <h3
-                    className="m-0 font-semibold text-[13.5px]"
-                    style={{ color: "var(--text-primary)" }}
-                  >
-                    {sec.label_id}
-                  </h3>
-                )}
-                <div
-                  className="grid gap-4"
-                  style={{
-                    gridTemplateColumns: `repeat(${colCount}, minmax(0, 1fr))`,
-                  }}
-                >
-                  {sec.columns.map((col) => (
-                    <div key={col.id} className="space-y-3">
-                      {col.fields.map(renderField)}
-                    </div>
-                  ))}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {compactBuckets.summary.map(renderField)}
                 </div>
               </div>
-            );
-          })}
+            )}
+
+            {/* Collapsible Advanced Section */}
+            {compactBuckets.advanced.length > 0 && (
+              <div
+                className="rounded-xl overflow-hidden"
+                style={{ border: "1px solid var(--border-hairline)" }}
+              >
+                <button
+                  type="button"
+                  data-countimo-action="toggle_advanced_options"
+                  onClick={() => setAdvancedOpen((v) => !v)}
+                  className="w-full flex items-center justify-between px-4 py-2.5 border-0 cursor-pointer text-left"
+                  style={{
+                    backgroundColor: "var(--bg-subtle)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  <span className="flex items-center gap-2 text-[12.5px] font-semibold">
+                    {advancedOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                    <span>
+                      Opsi Lanjutan (Perusahaan, Mata Uang Asing, Alamat, Aturan Harga &amp; Lainnya)
+                    </span>
+                  </span>
+                  <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                    {advancedOpen ? "Sembunyikan" : `${compactBuckets.advanced.length} field`}
+                  </span>
+                </button>
+                {advancedOpen && (
+                  <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {compactBuckets.advanced.map(renderField)}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        ) : (
+          currentTab?.sections
+            .filter(
+              (sec) =>
+                !sec.hidden && evaluateSafeExpr(sec.depends_on, "visibility", evalCtx),
+            )
+            .map((sec) => {
+              const colCount = Math.min(Math.max(sec.columns.length, 1), 3);
+              return (
+                <div
+                  key={sec.id}
+                  className="pb-4 space-y-3"
+                  style={{ borderBottom: "1px solid var(--border-hairline)" }}
+                >
+                  {sec.label_id && (
+                    <h3
+                      className="m-0 font-semibold text-[13.5px]"
+                      style={{ color: "var(--text-primary)" }}
+                    >
+                      {sec.label_id}
+                    </h3>
+                  )}
+                  <div
+                    className="grid gap-4"
+                    style={{
+                      gridTemplateColumns: `repeat(${colCount}, minmax(0, 1fr))`,
+                    }}
+                  >
+                    {sec.columns.map((col) => (
+                      <div key={col.id} className="space-y-3">
+                        {col.fields.map(renderField)}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })
+        )}
       </div>
 
       {/* Form Footer */}
@@ -803,7 +1019,7 @@ export function MetadataFormView({
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0 }}
         transition={{ duration: 0.18, ease: [0, 0, 0.2, 1] }}
-        className="w-full max-w-[940px] h-[640px] max-h-[90vh]"
+        className="w-full max-w-[1040px] h-[680px] max-h-[90vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {formContent}

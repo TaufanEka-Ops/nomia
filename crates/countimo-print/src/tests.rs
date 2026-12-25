@@ -13,9 +13,10 @@ use crate::PrintEngine;
 use crate::image::{decode_image, rasterize_monochrome};
 use crate::layout::mm_to_pt;
 use crate::presets;
+use crate::template::{TemplateContext, resolve_placeholders, standard_field_catalog};
 use crate::types::{
-    Align, DocumentMeta, LetterHeadSpec, LineItem, MarginsMm, PrintDocument, PrintLayoutSpec,
-    SheetCell, SheetData, SignatureBlock, TableColumn,
+    Align, CanvasElement, CanvasElementKind, DocumentMeta, ElementLayer, LetterHeadSpec, LineItem,
+    MarginsMm, PrintDocument, PrintLayoutSpec, SheetCell, SheetData, SignatureBlock, TableColumn,
 };
 
 const ONE_PX_JPEG_BASE64: &str = "/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==";
@@ -356,7 +357,8 @@ fn html_preview_uses_page_size_and_escapes_xss() {
     let html = PrintEngine
         .render_html_preview(&doc, &sample_layout())
         .unwrap();
-    assert!(html.contains("@page { size: 210mm 297mm; margin: 12mm 12mm 12mm 12mm; }"));
+    assert!(html.contains("@page { size: 210mm 297mm; margin: 0; }"));
+    assert!(html.contains("padding:12mm 12mm 12mm 12mm;"));
     assert!(html.contains("&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;"));
     assert!(!html.contains("<script>alert"));
     assert!(html.contains("data:image/png;base64,"));
@@ -421,4 +423,244 @@ fn phase3_operational_presets_validate_and_render() {
         );
     }
     assert!(presets::phase3_layout("slug_tidak_dikenal").is_none());
+}
+
+#[test]
+fn template_placeholders_resolve_safely_without_recursion() {
+    let doc = sample_doc(1);
+    let mut ctx = TemplateContext::from_document(&doc);
+    ctx.set("company.name", "PT <b>Aman</b> {{doc.no}}");
+    ctx.set("user.name", "Budi Santoso");
+    let out = resolve_placeholders(
+        "Perusahaan: {{company.name}} | Oleh: {{user.name}} | Typo: {{unknown.field}}",
+        &ctx,
+    );
+    assert_eq!(
+        out,
+        "Perusahaan: PT <b>Aman</b> {{doc.no}} | Oleh: Budi Santoso | Typo: {{unknown.field}}"
+    );
+    assert!(!standard_field_catalog().is_empty());
+}
+
+#[test]
+fn html_and_pdf_render_canvas_layers_and_placeholders() {
+    let doc = sample_doc(2);
+    let mut ctx = TemplateContext::from_document(&doc);
+    ctx.set("company.name", "PT Maju Bersama");
+    ctx.set("user.name", "Rina Wijaya");
+    let mut layout = sample_layout();
+    layout.custom_title = Some("FAKTUR B2B — {{company.name}}".to_owned());
+    layout.letter_head.header_lines = vec!["Dicetak oleh {{user.name}}".to_owned()];
+    layout.canvas_elements = vec![
+        CanvasElement {
+            id: "wm-1".to_owned(),
+            kind: CanvasElementKind::Text,
+            layer: ElementLayer::BehindText,
+            x_mm: 20.0,
+            y_mm: 100.0,
+            width_mm: 170.0,
+            height_mm: 40.0,
+            opacity: 0.2,
+            rotation_deg: -30.0,
+            text: Some("DRAFT {{doc.no}}".to_owned()),
+            subtext: None,
+            checked: false,
+            font_size_pt: Some(42.0),
+            bold: true,
+            align: Align::Center,
+            color_hex: Some("#CC0000".to_owned()),
+            fill_hex: None,
+            border_width_mm: None,
+            image_base64: None,
+            repeat_on_all_pages: true,
+        },
+        CanvasElement {
+            id: "stamp-1".to_owned(),
+            kind: CanvasElementKind::Image,
+            layer: ElementLayer::InFront,
+            x_mm: 140.0,
+            y_mm: 220.0,
+            width_mm: 30.0,
+            height_mm: 30.0,
+            opacity: 0.85,
+            rotation_deg: 5.0,
+            text: None,
+            subtext: None,
+            checked: false,
+            font_size_pt: None,
+            bold: false,
+            align: Align::Center,
+            color_hex: None,
+            fill_hex: None,
+            border_width_mm: None,
+            image_base64: Some(base64::engine::general_purpose::STANDARD.encode(rgba_png(4, 4))),
+            repeat_on_all_pages: false,
+        },
+    ];
+    layout.validate().unwrap();
+
+    let html = PrintEngine
+        .render_html_preview_with_context(&doc, &layout, &ctx)
+        .unwrap();
+    assert!(html.contains("FAKTUR B2B — PT Maju Bersama"));
+    assert!(html.contains("Dicetak oleh Rina Wijaya"));
+    assert!(html.contains("z-index:0;"));
+    assert!(html.contains("z-index:2;"));
+    assert!(html.contains("rotate(-30deg)"));
+    assert!(html.contains("opacity:0.2"));
+    assert!(html.contains(&format!("DRAFT {}", doc.meta.document_no)));
+
+    let pdf = PrintEngine
+        .render_pdf_with_context(&doc, &layout, &ctx)
+        .unwrap();
+    assert!(pdf.starts_with(b"%PDF"));
+    let pdf_text = String::from_utf8_lossy(&pdf);
+    assert!(pdf_text.contains("/ExtGState"));
+    assert!(pdf_text.contains("/GS0"));
+
+    // Invalid opacity rejected
+    let mut bad = layout;
+    bad.canvas_elements[0].opacity = 1.5;
+    assert!(bad.validate().is_err());
+}
+
+#[test]
+fn html_and_pdf_honor_core_block_layouts() {
+    let doc = sample_doc(1);
+    let mut layout = sample_layout();
+    layout.block_layouts.insert(
+        "title".to_owned(),
+        crate::BlockBoxMm {
+            x_mm: 25.0,
+            y_mm: 48.0,
+            width_mm: 120.0,
+            height_mm: Some(14.0),
+        },
+    );
+    layout.validate().unwrap();
+    let html = PrintEngine.render_html_preview(&doc, &layout).unwrap();
+    assert!(html.contains("data-block=\"title\""));
+    assert!(html.contains("left:25mm;top:48mm;width:120mm;height:14mm;"));
+    // Untouched blocks must also receive explicit non-overlapping absolute positions.
+    assert!(html.contains("data-block=\"items_table\" style=\"position:absolute;"));
+    let pdf = PrintEngine.render_pdf(&doc, &layout).unwrap();
+    assert!(pdf.starts_with(b"%PDF"));
+}
+
+#[test]
+fn html_preview_uses_plan_core_defaults_and_does_not_clip_abs_blocks() {
+    let doc = sample_doc(1);
+    let mut layout = sample_layout();
+    layout.block_layouts.insert(
+        "title".to_owned(),
+        crate::BlockBoxMm {
+            x_mm: 25.0,
+            y_mm: 48.0,
+            width_mm: 120.0,
+            height_mm: Some(14.0),
+        },
+    );
+    let html = PrintEngine.render_html_preview(&doc, &layout).unwrap();
+    assert!(html.contains(".page{position:relative;width:210mm;min-height:297mm;margin:0 auto;background:#fff;overflow:visible;"));
+    assert!(html.contains(
+        "data-block=\"header\" style=\"position:absolute;left:12mm;top:12mm;width:186mm;height:22mm;"
+    ));
+    assert!(html.contains(
+        "data-block=\"meta\" style=\"position:absolute;left:12mm;top:52mm;width:186mm;height:20mm;"
+    ));
+    assert!(html.contains(
+        "data-block=\"items_table\" style=\"position:absolute;left:12mm;top:76mm;width:186mm;height:60mm;"
+    ));
+    assert!(html.contains(
+        "data-block=\"totals\" style=\"position:absolute;left:116mm;top:140mm;width:82mm;height:28mm;"
+    ));
+    assert!(html.contains(
+        "data-block=\"signatures\" style=\"position:absolute;left:12mm;top:176mm;width:186mm;height:30mm;"
+    ));
+    assert!(html.contains(
+        "data-block=\"footer\" style=\"position:absolute;left:12mm;top:279mm;width:186mm;height:10mm;"
+    ));
+}
+
+#[test]
+fn html_and_pdf_render_textbox_checkbox_and_signature_box() {
+    let doc = sample_doc(1);
+    let mut layout = sample_layout();
+    layout.canvas_elements = vec![
+        CanvasElement {
+            id: "tb-1".to_owned(),
+            kind: CanvasElementKind::Textbox,
+            layer: ElementLayer::InFront,
+            x_mm: 14.0,
+            y_mm: 150.0,
+            width_mm: 70.0,
+            height_mm: 18.0,
+            opacity: 1.0,
+            rotation_deg: 0.0,
+            text: Some("No. Polisi".to_owned()),
+            subtext: Some("B 1234 XYZ".to_owned()),
+            checked: false,
+            font_size_pt: Some(9.5),
+            bold: false,
+            align: Align::Left,
+            color_hex: Some("#1C1C1C".to_owned()),
+            fill_hex: None,
+            border_width_mm: None,
+            image_base64: None,
+            repeat_on_all_pages: false,
+        },
+        CanvasElement {
+            id: "chk-1".to_owned(),
+            kind: CanvasElementKind::Checkbox,
+            layer: ElementLayer::InFront,
+            x_mm: 14.0,
+            y_mm: 174.0,
+            width_mm: 45.0,
+            height_mm: 8.0,
+            opacity: 1.0,
+            rotation_deg: 0.0,
+            text: Some("QC Lolos".to_owned()),
+            subtext: None,
+            checked: true,
+            font_size_pt: Some(9.5),
+            bold: true,
+            align: Align::Left,
+            color_hex: Some("#1C1C1C".to_owned()),
+            fill_hex: None,
+            border_width_mm: None,
+            image_base64: None,
+            repeat_on_all_pages: false,
+        },
+        CanvasElement {
+            id: "sig-1".to_owned(),
+            kind: CanvasElementKind::SignatureBox,
+            layer: ElementLayer::InFront,
+            x_mm: 14.0,
+            y_mm: 210.0,
+            width_mm: 42.0,
+            height_mm: 28.0,
+            opacity: 1.0,
+            rotation_deg: 0.0,
+            text: Some("Admin Accounting".to_owned()),
+            subtext: Some("Siti Rahma".to_owned()),
+            checked: false,
+            font_size_pt: Some(9.0),
+            bold: true,
+            align: Align::Center,
+            color_hex: Some("#1C1C1C".to_owned()),
+            fill_hex: None,
+            border_width_mm: None,
+            image_base64: None,
+            repeat_on_all_pages: false,
+        },
+    ];
+    layout.validate().unwrap();
+    let html = PrintEngine.render_html_preview(&doc, &layout).unwrap();
+    assert!(html.contains("No. Polisi"));
+    assert!(html.contains("B 1234 XYZ"));
+    assert!(html.contains("QC Lolos"));
+    assert!(html.contains("Admin Accounting"));
+    assert!(html.contains("Siti Rahma"));
+    let pdf = PrintEngine.render_pdf(&doc, &layout).unwrap();
+    assert!(pdf.starts_with(b"%PDF"));
 }

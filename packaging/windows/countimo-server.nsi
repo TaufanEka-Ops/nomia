@@ -16,7 +16,7 @@ Unicode True
   !define PACKAGING "."
 !endif
 
-Name "Countimo Server"
+Name "Nomia Server"
 OutFile "${OUTFILE}"
 InstallDir "$PROGRAMFILES64\Countimo Server"
 RequestExecutionLevel admin
@@ -25,7 +25,7 @@ SetCompressor /SOLID lzma
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
 !define MUI_FINISHPAGE_RUN_PARAMETERS "-NoProfile -ExecutionPolicy Bypass -NoExit -File $\"$INSTDIR\setup-wizard.ps1$\" -InstallDir $\"$INSTDIR$\""
-!define MUI_FINISHPAGE_RUN_TEXT "Jalankan Wizard Setup Countimo Server (PostgreSQL, Service, Token Admin & Tunnel)"
+!define MUI_FINISHPAGE_RUN_TEXT "Jalankan Wizard Setup Nomia Server (PostgreSQL, Service, Token Admin & Tunnel)"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -33,7 +33,7 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "Indonesian"
 
-Section "Countimo Server" SecMain
+Section "Nomia Server" SecMain
   SetOutPath "$INSTDIR"
   File "${SOURCE_ROOT}\target\release\countimo-server.exe"
   File "${PACKAGING}\countimo.env.example"
@@ -44,9 +44,9 @@ Section "Countimo Server" SecMain
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\CountimoServer" "DisplayName" "Countimo Server"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\CountimoServer" "DisplayName" "Nomia Server"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\CountimoServer" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\CountimoServer" "Publisher" "Countimo"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\CountimoServer" "Publisher" "Nomia"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\CountimoServer" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\CountimoServer" "UninstallString" "$INSTDIR\uninstall.exe"
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\CountimoServer" "NoModify" 1
@@ -65,5 +65,5 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\specs"
   RMDir "$INSTDIR"
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\CountimoServer"
-  MessageBox MB_OK "Countimo Server telah dihapus. Data konfigurasi dan backup di C:\ProgramData\Countimo dipertahankan."
+  MessageBox MB_OK "Nomia Server telah dihapus. Data konfigurasi dan backup di C:\ProgramData\Countimo dipertahankan."
 SectionEnd

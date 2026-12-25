@@ -18,9 +18,10 @@ const TABS = [
   { id: "edi", label: "EDI" },
 ];
 
-export function Phase3ContactsView() {
+export function Phase3ContactsView({ isTier0 = false }: { isTier0?: boolean } = {}) {
   const { companies, company, setCompany } = useCompanyOptions();
   const [tab, setTab] = useState("contacts");
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [contacts, setContacts] = useState<Record<string, unknown>[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [fullName, setFullName] = useState("");
@@ -189,7 +190,29 @@ export function Phase3ContactsView() {
         subtitle="Cari/upsert kontak, ubah banyak dokumen sekaligus, dan kelola daftar kode EDI."
         loading={loading}
       />
-      <TabButtons tabs={TABS} active={tab} onSelect={setTab} />
+      <div className="flex flex-wrap items-center gap-2">
+        <TabButtons
+          tabs={
+            showAdvanced && isTier0 ? TABS : TABS.filter((item) => item.id !== "edi")
+          }
+          active={tab}
+          onSelect={setTab}
+        />
+        {isTier0 && (
+          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-[11.5px] text-gray-600 dark:text-gray-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={showAdvanced}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setShowAdvanced(checked);
+                if (!checked && tab === "edi") setTab("contacts");
+              }}
+            />
+            Mode Lanjutan (Admin Server)
+          </label>
+        )}
+      </div>
       <ErrorBanner message={error} />
       {notice && (
         <div className="countimo-card p-3 text-[12.5px]" style={{ color: "var(--accent-emerald)" }}>

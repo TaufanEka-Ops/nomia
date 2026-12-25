@@ -169,7 +169,7 @@
       "istilah_en": "Bank Reconciliation",
       "label_id": "Rekonsiliasi Bank",
       "kategori": "Kas & Bank",
-      "hint_awam": "Proses mencocokkan catatan transaksi bank di Countimo dengan mutasi rekening koran bank asli agar tidak ada selisih.",
+      "hint_awam": "Proses mencocokkan catatan transaksi bank di Nomia dengan mutasi rekening koran bank asli agar tidak ada selisih.",
       "contoh_umkm": "Mencocokkan mutasi rekening koran BCA akhir bulan dengan bukti pembayaran di sistem.",
       "posisi_default": "Tooltip (?) + Subjudul Halaman"
     },
@@ -529,7 +529,7 @@
       "istilah_en": "CoreTax / XML e-Faktur",
       "label_id": "CoreTax DJP (XML)",
       "kategori": "Pajak Indonesia",
-      "hint_awam": "Sistem perpajakan resmi Direktorat Jenderal Pajak (DJP); Countimo mengekspor data faktur menjadi file .xml siap unggah ke CoreTax.",
+      "hint_awam": "Sistem perpajakan resmi Direktorat Jenderal Pajak (DJP); Nomia mengekspor data faktur menjadi file .xml siap unggah ke CoreTax.",
       "contoh_umkm": "Ekspor 30 Faktur Penjualan bulan ini menjadi 1 file XML untuk lapor PPN.",
       "posisi_default": "Tooltip (?) + Inline Helper + Subjudul"
     },
@@ -628,7 +628,7 @@
       "istilah_en": "In-App Computer Use",
       "label_id": "Asistensi Layar Dalam Aplikasi",
       "kategori": "AI Agent",
-      "hint_awam": "Kemampuan AI Agent membantu membuka menu dan mengisi kolom formulir langsung di depan mata Anda di dalam jendela Countimo saja (tidak menyentuh aplikasi lain di komputer).",
+      "hint_awam": "Kemampuan AI Agent membantu membuka menu dan mengisi kolom formulir langsung di depan mata Anda di dalam jendela Nomia saja (tidak menyentuh aplikasi lain di komputer).",
       "contoh_umkm": "Unggah foto nota supplier -> AI membuka form Faktur Pembelian dan mengisikan seluruh baris barang untuk Anda periksa.",
       "posisi_default": "Tooltip (?) di Panel AI Agent"
     },

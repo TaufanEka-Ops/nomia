@@ -49,7 +49,7 @@ export function UpdaterPanel({ invokeFn = defaultInvoke }: { invokeFn?: UpdaterI
     if (!update) return;
     setInstalling(true);
     setError(null);
-    setMessage(`Mengunduh & memasang Countimo ${update.version}...`);
+    setMessage(`Mengunduh & memasang Nomia ${update.version}...`);
     try {
       await invokeFn<void>("install_desktop_update");
       setMessage("Pembaruan selesai dipasang. Memulai ulang aplikasi...");
@@ -69,7 +69,7 @@ export function UpdaterPanel({ invokeFn = defaultInvoke }: { invokeFn?: UpdaterI
             <span>Pembaruan Aplikasi (Bertanda Tangan)</span>
           </div>
           <div className="text-[12px]" style={{ color: "var(--text-secondary)" }}>
-            Periksa pembaruan resmi Countimo. Paket hanya dipasang bila tanda tangan digitalnya valid.
+            Periksa pembaruan resmi Nomia. Paket hanya dipasang bila tanda tangan digitalnya valid.
           </div>
         </div>
         <button

@@ -19,7 +19,7 @@ use tracing_subscriber::EnvFilter;
 #[command(
     name = "countimo-server",
     version,
-    about = "Server self-hosted Countimo ERP UMKM Indonesia"
+    about = "Server self-hosted Nomia — ERP Software for Your Business"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -199,7 +199,7 @@ struct BootstrapArgs {
 }
 
 async fn run_doctor(config: &RuntimeConfig) -> Result<(), Box<dyn std::error::Error>> {
-    println!("Countimo Server {}", env!("CARGO_PKG_VERSION"));
+    println!("Nomia Server {}", env!("CARGO_PKG_VERSION"));
     println!("Konfigurasi: {}", config.config_file_display());
     let mut healthy = true;
 
@@ -388,7 +388,7 @@ async fn run_serve(config: &RuntimeConfig) -> Result<(), Box<dyn std::error::Err
         doctypes = registry.len(),
         bind = %config.bind_addr,
         config = %config.config_file_display(),
-        "Countimo Server siap melayani"
+        "Nomia Server siap melayani"
     );
     let scheduler = countimo_server::automation_runner::spawn_scheduler_with_interval(
         state.pool.clone(),

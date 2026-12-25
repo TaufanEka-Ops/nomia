@@ -205,7 +205,7 @@ describe("Domain desktop views (P4)", () => {
     );
     fireEvent.click(screen.getByTestId("choose-role-server"));
     await waitFor(() =>
-      expect(screen.getByRole("heading", { name: /Masuk ke Countimo/i })).toBeInTheDocument(),
+      expect(screen.getByRole("heading", { name: /Masuk ke Nomia/i })).toBeInTheDocument(),
     );
     fireEvent.change(screen.getByLabelText(/Nama Pengguna/i), {
       target: { value: "admin_server" },
@@ -416,7 +416,7 @@ describe("Domain desktop views (P4)", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const { container } = render(<PrintPreview />);
-    await screen.findByText(/Struk Kasir 80/);
+    await screen.findAllByText(/Struk Kasir 80/);
     fireEvent.change(screen.getByLabelText("Nomor Dokumen"), {
       target: { value: "POS-0001" },
     });

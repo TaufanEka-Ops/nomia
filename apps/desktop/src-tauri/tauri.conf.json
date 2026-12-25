@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Countimo",
+  "productName": "Nomia",
   "version": "0.1.0",
   "identifier": "id.countimo.desktop",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Countimo — ERP Desktop UMKM Indonesia",
+        "title": "Nomia — ERP Software for Your Business",
         "width": 1366,
         "height": 840,
         "minWidth": 1280,
@@ -29,10 +29,10 @@
     "targets": ["deb", "appimage"],
     "createUpdaterArtifacts": true,
     "category": "Business",
-    "shortDescription": "ERP Desktop UMKM Indonesia",
-    "longDescription": "Countimo adalah ERP desktop UMKM Indonesia untuk akuntansi, persediaan, manufaktur, penjualan/pembelian, CoreTax, aset, proyek, dan otomasi dengan antarmuka Bahasa Indonesia.",
-    "publisher": "Countimo",
-    "copyright": "Copyright © 2026 Countimo",
+    "shortDescription": "ERP Software for Your Business",
+    "longDescription": "Nomia adalah ERP Software for Your Business untuk akuntansi, persediaan, manufaktur, penjualan/pembelian, CoreTax, aset, proyek, dan otomasi dengan antarmuka Bahasa Indonesia.",
+    "publisher": "Nomia",
+    "copyright": "Copyright © 2026 Nomia",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

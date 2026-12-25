@@ -227,7 +227,7 @@ export class SemanticActionRegistry implements SemanticActionBridge {
           rute.startsWith("https://") ||
           rute.startsWith("javascript:")
         ) {
-          throw new Error("Navigasi eksternal di luar aplikasi Countimo diblokir.");
+          throw new Error("Navigasi eksternal di luar aplikasi Nomia diblokir.");
         }
         if (this.handlers.onNavigate) {
           await this.handlers.onNavigate(rute);

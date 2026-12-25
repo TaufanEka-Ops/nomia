@@ -773,7 +773,7 @@
     {
       "fieldname": "ignore_pricing_rule",
       "fieldtype": "Check",
-      "label_id": "Ignore Pricing Aturan",
+      "label_id": "Abaikan Aturan Harga",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -1137,7 +1137,7 @@
     {
       "fieldname": "base_total",
       "fieldtype": "Currency",
-      "label_id": "Total Perusahaan Mata Uang",
+      "label_id": "Subtotal (IDR)",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -1657,7 +1657,7 @@
     {
       "fieldname": "in_words",
       "fieldtype": "Data",
-      "label_id": "Dalam Words",
+      "label_id": "Terbilang",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -1849,7 +1849,7 @@
     {
       "fieldname": "base_in_words",
       "fieldtype": "Data",
-      "label_id": "Dalam Words",
+      "label_id": "Terbilang",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -2186,7 +2186,7 @@
     {
       "fieldname": "sec_tax_breakup",
       "fieldtype": "Section Break",
-      "label_id": "Pajak Breakup",
+      "label_id": "Rincian Pajak",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -2441,7 +2441,7 @@
     {
       "fieldname": "customer_address",
       "fieldtype": "Link",
-      "label_id": "Pelanggan Alamat",
+      "label_id": "Alamat Pelanggan",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -2641,7 +2641,7 @@
     {
       "fieldname": "contact_mobile",
       "fieldtype": "Small Text",
-      "label_id": "HP Nomor",
+      "label_id": "Nomor HP",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -2689,7 +2689,7 @@
     {
       "fieldname": "shipping_address_column",
       "fieldtype": "Section Break",
-      "label_id": "Pengiriman Alamat",
+      "label_id": "Alamat Pengiriman",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -2713,7 +2713,7 @@
     {
       "fieldname": "shipping_address_name",
       "fieldtype": "Link",
-      "label_id": "Pengiriman Alamat Nama",
+      "label_id": "Nama Alamat Pengiriman",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -2739,7 +2739,7 @@
     {
       "fieldname": "shipping_address",
       "fieldtype": "Text Editor",
-      "label_id": "Pengiriman Alamat",
+      "label_id": "Alamat Pengiriman",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -2843,7 +2843,7 @@
     {
       "fieldname": "col_break46",
       "fieldtype": "Section Break",
-      "label_id": "Perusahaan Alamat",
+      "label_id": "Alamat Perusahaan",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -2893,7 +2893,7 @@
     {
       "fieldname": "company_address_display",
       "fieldtype": "Text Editor",
-      "label_id": "Perusahaan Alamat",
+      "label_id": "Alamat Perusahaan",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -2941,7 +2941,7 @@
     {
       "fieldname": "company_contact_person",
       "fieldtype": "Link",
-      "label_id": "Perusahaan Kontak Person",
+      "label_id": "Kontak Perusahaan",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,

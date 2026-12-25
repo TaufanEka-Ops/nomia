@@ -34,7 +34,7 @@
       "import": false,
       "print": true,
       "email": true,
-      "select": false,
+      "select": true,
       "share": true
     },
     {
@@ -53,7 +53,7 @@
       "import": false,
       "print": true,
       "email": true,
-      "select": false,
+      "select": true,
       "share": true
     },
     {
@@ -169,6 +169,25 @@
       "email": false,
       "select": true,
       "share": false
+    },
+    {
+      "role": "Pajak Admin",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true,
+      "write": true,
+      "create": true,
+      "delete": true,
+      "submit": false,
+      "cancel": false,
+      "amend": false,
+      "report": true,
+      "export": true,
+      "import": false,
+      "print": true,
+      "email": true,
+      "select": true,
+      "share": true
     }
   ],
   "fields": [

@@ -48,7 +48,7 @@ fn totp_code_at(secret_b32: &str, username: &str, ts: i64) -> String {
         1,
         30,
         bytes,
-        Some("Countimo".to_owned()),
+        Some("Nomia".to_owned()),
         username.to_owned(),
     )
     .unwrap();
@@ -1338,4 +1338,214 @@ async fn s1a_4_pin_bootstrap_login_without_totp_and_pin_verification() {
             .unwrap_err(),
         RbacError::TooManyRequests(_)
     ));
+}
+
+fn tier1_roles_after_0048() -> Vec<String> {
+    [
+        "System Manager",
+        "Workspace Manager",
+        "All",
+        "Analytics",
+        "Desk User",
+        "Employee",
+        "Flow User",
+        "Prepared Report User",
+        "Accounts Manager",
+        "Stock Manager",
+        "Sales Manager",
+        "Purchase Manager",
+        "Manufacturing Manager",
+        "Projects Manager",
+        "Pajak Admin",
+        "HR Manager",
+        "Quality Manager",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect()
+}
+
+fn principal_with_roles(tier: UserTier, roles: Vec<String>) -> AuthPrincipal {
+    AuthPrincipal {
+        auth_account_id: format!("acc-{tier:?}"),
+        user_id: "user@umkm.id".into(),
+        username: "user".into(),
+        tier,
+        device_id: "dev-1".into(),
+        session_id: "sess-1".into(),
+        roles,
+        module_profile: None,
+        allowed_companies: vec!["PT Demo".into()],
+        ai_policy: AiAccountPolicy::default(),
+    }
+}
+
+#[test]
+fn tier1_operational_preset_grants_asset_project_and_child_table_access() {
+    let migration = include_str!("../../../migrations/0048_rbac_tier1_operational_roles.sql");
+    for role in [
+        "Accounts Manager",
+        "Stock Manager",
+        "Sales Manager",
+        "Purchase Manager",
+        "Manufacturing Manager",
+        "Projects Manager",
+        "Pajak Admin",
+        "HR Manager",
+        "Quality Manager",
+    ] {
+        assert!(
+            migration.contains(role),
+            "0048 migration missing role {role}"
+        );
+    }
+    let asset: DoctypeSpec =
+        serde_json::from_str(include_str!("../../../specs/doctypes/asset.json")).unwrap();
+    let project: DoctypeSpec =
+        serde_json::from_str(include_str!("../../../specs/doctypes/project.json")).unwrap();
+    let journal_row: DoctypeSpec = serde_json::from_str(include_str!(
+        "../../../specs/doctypes/journal_entry_account.json"
+    ))
+    .unwrap();
+    assert_eq!(journal_row.kind, EntityKind::ChildTable);
+
+    let tier1 = principal_with_roles(UserTier::Tier1AdminOps, tier1_roles_after_0048());
+    for spec in [&asset, &project, &journal_row] {
+        for action in [PermissionAction::Read, PermissionAction::Write] {
+            let decision = PolicyGate::evaluate_doctype(&tier1, spec, action).unwrap();
+            assert!(
+                decision.allowed,
+                "Tier 1 must be allowed {action:?} on {}",
+                spec.name
+            );
+        }
+    }
+    let child_create =
+        PolicyGate::evaluate_doctype(&tier1, &journal_row, PermissionAction::Create).unwrap();
+    let child_delete =
+        PolicyGate::evaluate_doctype(&tier1, &journal_row, PermissionAction::Delete).unwrap();
+    assert!(child_create.allowed);
+    assert!(child_delete.allowed);
+}
+
+#[test]
+fn tier0_bypasses_and_tier1_is_forbidden_on_tier0_governance() {
+    let spec: DoctypeSpec =
+        serde_json::from_str(include_str!("../../../specs/doctypes/asset.json")).unwrap();
+    let tier0 = principal_with_roles(
+        UserTier::Tier0AdminServer,
+        vec!["Administrator".into(), "System Manager".into()],
+    );
+    let tier1 = principal_with_roles(UserTier::Tier1AdminOps, tier1_roles_after_0048());
+
+    assert!(PolicyGate::require_tier0(&tier0).is_ok());
+    assert!(matches!(
+        PolicyGate::require_tier0(&tier1),
+        Err(RbacError::Forbidden(_))
+    ));
+    let dec0 = PolicyGate::evaluate_doctype(&tier0, &spec, PermissionAction::Delete).unwrap();
+    assert!(dec0.allowed && dec0.bypass_rls);
+}
+
+#[test]
+fn tier4_auditor_is_read_only_on_child_tables() {
+    let journal_row: DoctypeSpec = serde_json::from_str(include_str!(
+        "../../../specs/doctypes/journal_entry_account.json"
+    ))
+    .unwrap();
+    let auditor = principal_with_roles(
+        UserTier::Tier4Auditor,
+        [
+            "All",
+            "Analytics",
+            "Desk User",
+            "Employee",
+            "Flow User",
+            "Prepared Report User",
+            "Auditor",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect(),
+    );
+
+    let read =
+        PolicyGate::evaluate_doctype(&auditor, &journal_row, PermissionAction::Read).unwrap();
+    assert!(read.allowed, "Tier 4 auditor may read child table rows");
+    for action in [
+        PermissionAction::Write,
+        PermissionAction::Create,
+        PermissionAction::Delete,
+    ] {
+        let decision = PolicyGate::evaluate_doctype(&auditor, &journal_row, action).unwrap();
+        assert!(
+            !decision.allowed,
+            "Tier 4 auditor must not be allowed {action:?} on child table"
+        );
+    }
+}
+
+#[test]
+fn tax_doctypes_are_accessible_to_tier0_tier1_pajak_admin_and_accounts_manager() {
+    let specs: Vec<DoctypeSpec> = [
+        include_str!("../../../specs/doctypes/coretax_xml_exporter.json"),
+        include_str!("../../../specs/doctypes/vat_output_metadata.json"),
+        include_str!("../../../specs/doctypes/coretax_importer.json"),
+        include_str!("../../../specs/doctypes/tax_invoice_number.json"),
+        include_str!("../../../specs/doctypes/tax_withholding_category.json"),
+        include_str!("../../../specs/doctypes/sales_taxes_and_charges_template.json"),
+        include_str!("../../../specs/doctypes/purchase_taxes_and_charges_template.json"),
+        include_str!("../../../specs/doctypes/item_tax_template.json"),
+        include_str!("../../../specs/doctypes/tax_category.json"),
+        include_str!("../../../specs/doctypes/indonesia_localisation_settings.json"),
+    ]
+    .into_iter()
+    .map(|raw| serde_json::from_str(raw).expect("valid tax doctype spec"))
+    .collect();
+    assert_eq!(specs.len(), 10);
+
+    let principals: Vec<(&str, AuthPrincipal)> = vec![
+        (
+            "Admin Server (Tier 0)",
+            principal_with_roles(
+                UserTier::Tier0AdminServer,
+                vec!["Administrator".into(), "System Manager".into()],
+            ),
+        ),
+        (
+            "Admin Operasional (Tier 1)",
+            principal_with_roles(UserTier::Tier1AdminOps, tier1_roles_after_0048()),
+        ),
+        (
+            "Pajak Admin",
+            principal_with_roles(
+                UserTier::Tier2Head,
+                vec!["All".into(), "Desk User".into(), "Pajak Admin".into()],
+            ),
+        ),
+        (
+            "Accounts Manager",
+            principal_with_roles(
+                UserTier::Tier2Head,
+                vec!["All".into(), "Desk User".into(), "Accounts Manager".into()],
+            ),
+        ),
+    ];
+
+    for (label, principal) in &principals {
+        for spec in &specs {
+            for action in [
+                PermissionAction::Read,
+                PermissionAction::Write,
+                PermissionAction::Create,
+            ] {
+                let decision = PolicyGate::evaluate_doctype(principal, spec, action).unwrap();
+                assert!(
+                    decision.allowed,
+                    "{label} must be allowed {action:?} on tax DocType {}",
+                    spec.name
+                );
+            }
+        }
+    }
 }

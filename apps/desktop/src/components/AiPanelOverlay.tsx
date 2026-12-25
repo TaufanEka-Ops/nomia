@@ -1,6 +1,9 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
+  Brain,
   FileText,
+  Maximize2,
+  Minimize2,
   Paperclip,
   Send,
   Settings2,
@@ -9,8 +12,18 @@ import {
   X,
 } from "lucide-react";
 import { AiConfirmationDialog } from "../ai/AiConfirmationDialog";
-import { LlmSettingsModal } from "../ai/LlmSettingsModal";
+import { LlmSettingsModal, type MaskedLlmProviderConfig } from "../ai/LlmSettingsModal";
 import type { PreparedChallenge, UiAction } from "../engine/contracts";
+
+export type ThinkingEffort = "low" | "medium" | "high" | "xhigh";
+
+export interface AiSendTurnOptions {
+  providerId?: string;
+  modelOverride?: string;
+  thinkingEffort: ThinkingEffort;
+}
+
+type PanelInvokeFn = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 
 export interface AiChatEntry {
   id: string;
@@ -36,9 +49,11 @@ interface AiPanelOverlayProps {
   onClose: () => void;
   isNarrowViewport?: boolean;
   initialMessages?: AiChatEntry[];
+  invokeFn?: PanelInvokeFn;
   onSendTurn?: (
     prompt: string,
     attachments: File[],
+    options?: AiSendTurnOptions,
   ) => Promise<AiPanelTurnResult>;
   onConfirmChallenge?: (
     challenge: PreparedChallenge,
@@ -50,12 +65,107 @@ interface AiPanelOverlayProps {
 const ACCEPTED_EXTENSIONS =
   ".bmp,.csv,.docx,.gif,.htm,.html,.jpeg,.jpg,.json,.log,.markdown,.md,.pdf,.png,.rst,.text,.tif,.tiff,.tsv,.txt,.webp,.xlsx,.yaml,.yml";
 
+const AI_PANEL_WIDTH_STORAGE_KEY = "nomia_ai_panel_width";
+const AI_THINKING_EFFORT_STORAGE_KEY = "nomia_ai_thinking_effort";
+const THINKING_EFFORT_VALUES: readonly ThinkingEffort[] = ["low", "medium", "high", "xhigh"];
+const THINKING_EFFORT_LABELS: Record<ThinkingEffort, string> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "Extra High",
+};
+
+async function defaultPanelInvoke<T>(
+  cmd: string,
+  args?: Record<string, unknown>,
+): Promise<T> {
+  const win = window as unknown as { __TAURI_INTERNALS__?: unknown };
+  if (!win.__TAURI_INTERNALS__) {
+    throw new Error("Tauri runtime tidak tersedia");
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<T>(cmd, args);
+}
+
+function readStoredThinkingEffort(): ThinkingEffort {
+  try {
+    const raw = window.localStorage?.getItem(AI_THINKING_EFFORT_STORAGE_KEY);
+    if (raw && (THINKING_EFFORT_VALUES as readonly string[]).includes(raw)) {
+      return raw as ThinkingEffort;
+    }
+  } catch {
+    // Ignore storage failures; default effort remains active.
+  }
+  return "medium";
+}
+
+function persistThinkingEffort(effort: ThinkingEffort): void {
+  try {
+    window.localStorage?.setItem(AI_THINKING_EFFORT_STORAGE_KEY, effort);
+  } catch {
+    // Ignore storage failures; selection still applies for this session.
+  }
+}
+
+function providerDisplayName(cfg: MaskedLlmProviderConfig): string {
+  const pid = cfg.provider_id.toLowerCase();
+  const baseUrl = cfg.base_url.toLowerCase();
+  if (pid.includes("deepseek") || baseUrl.includes("deepseek")) return "DeepSeek";
+  if (pid.includes("openrouter") || baseUrl.includes("openrouter")) return "OpenRouter";
+  if (cfg.kind === "gemini" || pid.includes("gemini")) return "Gemini";
+  if (cfg.kind === "anthropic" || pid.includes("anthropic") || pid.includes("claude")) {
+    return "Anthropic";
+  }
+  if (cfg.kind === "ollama" || pid.includes("ollama")) return "Ollama";
+  if (cfg.kind === "open_ai_compat") {
+    return pid === "open_ai_compat" ? "OpenAI" : pid.replace(/[_-]+/g, " ");
+  }
+  return cfg.provider_id;
+}
+const AI_PANEL_DEFAULT_WIDTH = 360;
+const AI_PANEL_NARROW_WIDTH = 300;
+const AI_PANEL_MIN_WIDTH = 300;
+const AI_PANEL_MAX_WIDTH = 640;
+
+function panelMaxWidth(): number {
+  const viewport =
+    typeof window !== "undefined" && window.innerWidth > 0 ? window.innerWidth : 1280;
+  return Math.max(
+    AI_PANEL_MIN_WIDTH,
+    Math.min(AI_PANEL_MAX_WIDTH, Math.floor(viewport * 0.5)),
+  );
+}
+
+function clampPanelWidth(width: number): number {
+  return Math.min(panelMaxWidth(), Math.max(AI_PANEL_MIN_WIDTH, width));
+}
+
+function readStoredPanelWidth(fallback: number): number {
+  try {
+    const raw = window.localStorage?.getItem(AI_PANEL_WIDTH_STORAGE_KEY);
+    const parsed = raw ? Number(raw) : Number.NaN;
+    if (Number.isFinite(parsed)) return clampPanelWidth(parsed);
+  } catch {
+    // localStorage may be unavailable in hardened WebViews.
+  }
+  return clampPanelWidth(fallback);
+}
+
+function persistPanelWidth(width: number): void {
+  try {
+    window.localStorage?.setItem(AI_PANEL_WIDTH_STORAGE_KEY, String(Math.round(width)));
+  } catch {
+    // Ignore storage failures; resize still works for the current session.
+  }
+}
+
 export function AiPanelOverlay({
   open,
   activeLabel,
   onClose,
   isNarrowViewport = false,
   initialMessages = [],
+  invokeFn = defaultPanelInvoke,
   onSendTurn,
   onConfirmChallenge,
 }: AiPanelOverlayProps) {
@@ -65,12 +175,118 @@ export function AiPanelOverlay({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [providers, setProviders] = useState<MaskedLlmProviderConfig[]>([]);
+  const [providersRefreshTick, setProvidersRefreshTick] = useState(0);
+  const [selectedProviderId, setSelectedProviderId] = useState("");
+  const [thinkingEffort, setThinkingEffort] = useState<ThinkingEffort>(() =>
+    readStoredThinkingEffort(),
+  );
   const [pendingChallenge, setPendingChallenge] = useState<PreparedChallenge | null>(null);
   const [pendingArgs, setPendingArgs] = useState<Record<string, unknown>>({});
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [panelWidth, setPanelWidth] = useState<number>(() =>
+    readStoredPanelWidth(isNarrowViewport ? AI_PANEL_NARROW_WIDTH : AI_PANEL_DEFAULT_WIDTH),
+  );
+  const [panelMaximized, setPanelMaximized] = useState(false);
+  const panelWidthRef = useRef(panelWidth);
+  panelWidthRef.current = panelWidth;
+  const preMaximizeWidthRef = useRef(AI_PANEL_DEFAULT_WIDTH);
+  const panelResizeRef = useRef<{ startX: number; startWidth: number } | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    if (
+      invokeFn === defaultPanelInvoke &&
+      !(window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
+    ) {
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const list = await invokeFn<MaskedLlmProviderConfig[]>("list_llm_provider_configs");
+        if (cancelled) return;
+        const valid = Array.isArray(list) ? list : [];
+        setProviders(valid);
+        setSelectedProviderId((prev) => {
+          if (prev && valid.some((p) => p.provider_id === prev)) return prev;
+          return (valid.find((p) => p.is_active) ?? valid[0])?.provider_id ?? "";
+        });
+      } catch {
+        if (!cancelled) setProviders([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, providersRefreshTick, invokeFn]);
+
+  useEffect(() => {
+    const onResize = () => {
+      const clamped = clampPanelWidth(panelWidthRef.current);
+      panelWidthRef.current = clamped;
+      setPanelWidth(clamped);
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      const drag = panelResizeRef.current;
+      if (!drag) return;
+      const next = clampPanelWidth(drag.startWidth + (drag.startX - e.clientX));
+      panelWidthRef.current = next;
+      setPanelWidth(next);
+    };
+    const onUp = () => {
+      if (!panelResizeRef.current) return;
+      panelResizeRef.current = null;
+      persistPanelWidth(panelWidthRef.current);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+  }, []);
 
   if (!open) return null;
+
+  const startPanelResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    panelResizeRef.current = { startX: e.clientX, startWidth: panelWidthRef.current };
+    setPanelMaximized(false);
+  };
+
+  const resetPanelWidth = () => {
+    panelResizeRef.current = null;
+    setPanelMaximized(false);
+    panelWidthRef.current = AI_PANEL_DEFAULT_WIDTH;
+    setPanelWidth(AI_PANEL_DEFAULT_WIDTH);
+    persistPanelWidth(AI_PANEL_DEFAULT_WIDTH);
+  };
+
+  const togglePanelMaximize = () => {
+    let next: number;
+    if (panelMaximized) {
+      next = clampPanelWidth(preMaximizeWidthRef.current);
+      setPanelMaximized(false);
+    } else {
+      preMaximizeWidthRef.current = panelWidthRef.current;
+      next = panelMaxWidth();
+      setPanelMaximized(true);
+    }
+    panelWidthRef.current = next;
+    setPanelWidth(next);
+    persistPanelWidth(next);
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -89,7 +305,13 @@ export function AiPanelOverlay({
 
     try {
       if (onSendTurn) {
-        const res = await onSendTurn(trimmed, attachments);
+        const selectedProvider = providers.find((p) => p.provider_id === selectedProviderId);
+        const sendOptions: AiSendTurnOptions = { thinkingEffort };
+        if (selectedProvider) {
+          sendOptions.providerId = selectedProvider.provider_id;
+          sendOptions.modelOverride = selectedProvider.model;
+        }
+        const res = await onSendTurn(trimmed, attachments, sendOptions);
         setMessages((prev) => [
           ...prev,
           {
@@ -152,21 +374,41 @@ export function AiPanelOverlay({
   return (
     <>
       <aside
-        aria-label="Panel Asisten AI Countimo"
+        aria-label="Panel Asisten AI Nomia"
         data-testid="panel-ai"
         data-narrow={isNarrowViewport ? "true" : "false"}
-        className={`${isNarrowViewport ? "w-[290px]" : "w-[340px]"} shrink-0 flex flex-col justify-between p-4 gap-3 bg-white dark:bg-gray-900 border-l border-gray-200 dark:border-gray-800`}
+        style={{ width: `${panelWidth}px` }}
+        className="relative shrink-0 flex flex-col justify-between p-4 gap-3 bg-white dark:bg-gray-900 border-l border-gray-200 dark:border-gray-800"
       >
+        <div
+          data-testid="ai-panel-resize-handle"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Ubah lebar Panel Asisten AI"
+          title="Seret untuk mengubah lebar panel; klik dua kali untuk mengatur ulang"
+          onPointerDown={startPanelResize}
+          onDoubleClick={resetPanelWidth}
+          className="absolute left-0 top-0 bottom-0 w-1.5 z-10 cursor-col-resize touch-none hover:bg-brand-500/40 active:bg-brand-500"
+        />
         <div className="flex items-center justify-between gap-2 pb-3 border-b border-gray-100 dark:border-gray-800">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-brand-50 dark:bg-brand-500/15 text-brand-500 dark:text-brand-400 flex items-center justify-center shrink-0">
               <Sparkles size={16} />
             </div>
             <span className="font-semibold text-[15px] truncate text-gray-900 dark:text-white">
-              Asisten AI Countimo
+              Asisten AI Nomia
             </span>
           </div>
           <div className="flex items-center gap-1">
+            <button
+              type="button"
+              aria-label={panelMaximized ? "Normalkan ukuran panel AI" : "Perlebar panel AI"}
+              title={panelMaximized ? "Kembalikan ukuran panel" : "Perlebar panel"}
+              onClick={togglePanelMaximize}
+              className="w-8 h-8 rounded-lg border-0 bg-transparent text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800 dark:hover:text-gray-200 flex items-center justify-center cursor-pointer"
+            >
+              {panelMaximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+            </button>
             <button
               type="button"
               aria-label="Setelan LLM"
@@ -334,9 +576,91 @@ export function AiPanelOverlay({
             </button>
           </div>
         </form>
+
+        <div
+          data-testid="ai-panel-toolbar"
+          className="flex items-center gap-1.5 text-[11.5px]"
+        >
+          <select
+            data-testid="ai-provider-select"
+            aria-label="Provider dan model AI"
+            value={selectedProviderId}
+            onChange={(e) => setSelectedProviderId(e.target.value)}
+            title="Pilih provider dan model AI"
+            className="flex-1 min-w-0 h-7 px-2 rounded-lg text-[11.5px] cursor-pointer truncate"
+            style={{
+              backgroundColor: "var(--bg-subtle)",
+              border: "1px solid var(--border-default)",
+              color: "var(--text-primary)",
+            }}
+          >
+            {providers.length === 0 && (
+              <option value="">Belum ada provider tersimpan</option>
+            )}
+            {providers.map((cfg) => (
+              <option key={cfg.provider_id} value={cfg.provider_id}>
+                {providerDisplayName(cfg)} • {cfg.model}
+                {cfg.is_active ? " (aktif)" : ""}
+              </option>
+            ))}
+          </select>
+
+          <label
+            className="inline-flex items-center gap-1 h-7 px-1.5 rounded-lg shrink-0"
+            style={{
+              backgroundColor: "var(--bg-subtle)",
+              border: "1px solid var(--border-default)",
+              color: "var(--text-secondary)",
+            }}
+            title="Tingkat thinking effort"
+          >
+            <Brain size={12} aria-hidden="true" />
+            <select
+              data-testid="ai-thinking-effort-select"
+              aria-label="Tingkat thinking effort AI"
+              value={thinkingEffort}
+              onChange={(e) => {
+                const next = e.target.value as ThinkingEffort;
+                setThinkingEffort(next);
+                persistThinkingEffort(next);
+              }}
+              className="h-6 bg-transparent border-0 outline-none text-[11.5px] cursor-pointer"
+              style={{ color: "var(--text-primary)" }}
+            >
+              {THINKING_EFFORT_VALUES.map((effort) => (
+                <option key={effort} value={effort}>
+                  {THINKING_EFFORT_LABELS[effort]}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <button
+            type="button"
+            aria-label="Tambah / Atur Provider..."
+            title="Tambah / Atur Provider..."
+            onClick={() => setSettingsOpen(true)}
+            className="h-7 px-2 rounded-lg border-0 text-[10.5px] font-medium cursor-pointer shrink-0 whitespace-nowrap"
+            style={{
+              backgroundColor: "var(--bg-subtle)",
+              border: "1px solid var(--border-default)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            + Provider
+          </button>
+        </div>
       </aside>
 
-      <LlmSettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <LlmSettingsModal
+        open={settingsOpen}
+        invokeFn={invokeFn}
+        onSaved={() => setProvidersRefreshTick((t) => t + 1)}
+        onClose={() => {
+          setSettingsOpen(false);
+          setProvidersRefreshTick((t) => t + 1);
+        }}
+      />
 
       <AiConfirmationDialog
         challenge={pendingChallenge}

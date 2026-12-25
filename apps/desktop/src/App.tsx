@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence } from "framer-motion";
 import { CheckCircle2, Layers, X } from "lucide-react";
 import { AdminServerConsole } from "./admin-server";
-import { LlmProviderPanel } from "./ai/LlmSettingsModal";
+import { AiHubView } from "./ai/AiHubView";
 import { SemanticActionRegistry } from "./ai/SemanticActionRegistry";
 import {
   AuthProvider,
@@ -20,8 +20,10 @@ import { MetadataTreeView } from "./components/MetadataTreeView";
 import { WorkspaceRenderer } from "./components/WorkspaceRenderer";
 import { ReportViewer } from "./components/ReportViewer";
 import { PrintPreview } from "./components/PrintPreview";
+import { PrintFormatDesigner } from "./components/PrintFormatDesigner";
 import { BankReconcileView } from "./components/BankReconcileView";
 import { ManufacturingProgressView } from "./components/ManufacturingProgressView";
+import { ProductionTrackingView } from "./components/ProductionTrackingView";
 import { PosView } from "./components/PosView";
 import { UpdaterPanel } from "./components/UpdaterPanel";
 import { Phase3AssetsView } from "./components/phase3/Phase3AssetsView";
@@ -43,7 +45,11 @@ import type { BootPayload, PreparedChallenge, UiAction, WorkspaceSpec } from "./
 import { MetadataListView } from "./engine/MetadataListView";
 import { GLOSSARY, MANIFEST, fetchSchema, getSchema } from "./engine/schemaLoader";
 import type { AreaNavId, OpenDocChip, UiDoctypeSchema } from "./engine/types";
-import { AiPanelOverlay, type AiPanelTurnResult } from "./shell/AiPanelOverlay";
+import {
+  AiPanelOverlay,
+  type AiPanelTurnResult,
+  type AiSendTurnOptions,
+} from "./shell/AiPanelOverlay";
 import { AppHeader } from "./shell/AppHeader";
 import { AppSidebar, CountimoLogoMark } from "./shell/AppSidebar";
 import { CommandPalette } from "./shell/CommandPalette";
@@ -67,8 +73,10 @@ export type ShellViewKind =
   | "admin_server"
   | "report"
   | "print"
+  | "print_designer"
   | "bank_reconcile"
   | "manufacturing"
+  | "production_tracking"
   | "pos"
   | "assets"
   | "subcontracting"
@@ -93,10 +101,14 @@ export function resolveTabViewKind(tab: NavSubTab): ShellViewKind {
       return "report";
     case "print":
       return "print";
+    case "print_designer":
+      return "print_designer";
     case "bank_reconcile":
       return "bank_reconcile";
     case "manufacturing":
       return "manufacturing";
+    case "production_tracking":
+      return "production_tracking";
     case "pos":
       return "pos";
     case "assets":
@@ -169,7 +181,7 @@ function ExperienceSettingsView() {
             Pengaturan Tampilan &amp; Pengalaman
           </h1>
           <p className="m-0 mt-1 text-[13.5px] text-gray-500 dark:text-gray-400">
-            Atur tema terang/gelap, kepadatan tipografi, dan optimasi animasi antarmuka TailAdmin Countimo.
+            Atur tema terang/gelap, kepadatan tipografi, dan optimasi animasi antarmuka TailAdmin Nomia.
           </p>
         </div>
         <nav aria-label="breadcrumb" className="text-[13px] text-gray-500 dark:text-gray-400">
@@ -283,7 +295,7 @@ function OverviewWorkspace({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="m-0 font-semibold" style={{ fontSize: "var(--fs-h1)" }}>
-            {areaLabel === "Beranda" ? "Ringkasan Operasional Countimo" : areaLabel}
+            {areaLabel === "Beranda" ? "Ringkasan Operasional Nomia" : areaLabel}
           </h1>
           <p className="m-0 mt-0.5" style={{ fontSize: "var(--fs-hint)", color: "var(--text-secondary)" }}>
             Platform Metadata &amp; Generator Penuh: {manifestCount} DocType aktif dimuat dinamis (lazy LRU) dengan PostgreSQL 16 RLS.
@@ -296,7 +308,7 @@ function OverviewWorkspace({
           { label: "DocType Aktif", val: `${manifestCount}`, note: "Lazy loader LRU 64" },
           { label: "Tabel Fisik & Virtual", val: "760 + 62 + 4", note: "Migrasi 31 modul" },
           { label: "Kamus Istilah Awam", val: `${glossaryCount}`, note: "4 posisi hint aktif" },
-          { label: "Tema Visual", val: "Botanical Sage", note: "Light & Dark Mode" },
+          { label: "Desain Antarmuka", val: "TailAdmin v2", note: "Mode Terang & Gelap" },
         ].map((card) => (
           <div key={card.label} className="countimo-card p-4">
             <div style={{ fontSize: "var(--fs-hint)", color: "var(--text-muted)" }}>
@@ -579,10 +591,37 @@ export function CountimoShell() {
     }
   };
 
+  const [fallbackCompany, setFallbackCompany] = useState<string>("");
+
+  useEffect(() => {
+    if (session.principal?.allowed_companies?.length) {
+      setFallbackCompany(session.principal.allowed_companies[0]);
+      return;
+    }
+    let cancelled = false;
+    void apiClient
+      .listDocs("company", "", 5)
+      .then((res) => {
+        if (cancelled) return;
+        const first = res.items?.[0]?.name;
+        if (typeof first === "string" && first.trim()) {
+          setFallbackCompany(first.trim());
+        }
+      })
+      .catch(() => {
+        // Ignore when offline or before company setup
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session.principal?.allowed_companies]);
+
   const buildNewFormDefaults = useCallback(
     (schema: UiDoctypeSchema): Record<string, unknown> => {
       const defaults: Record<string, unknown> = {};
       const fieldNames = new Set<string>();
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const nowTime = new Date().toTimeString().slice(0, 8);
       for (const tab of schema.tabs) {
         for (const sec of tab.sections) {
           for (const col of sec.columns) {
@@ -592,7 +631,7 @@ export function CountimoShell() {
                 if (f.widget === "checkbox") {
                   defaults[f.fieldname] = f.default_value === "1" || f.default_value === "true";
                 } else if (f.default_value === "Today") {
-                  defaults[f.fieldname] = new Date().toISOString().slice(0, 10);
+                  defaults[f.fieldname] = todayIso;
                 } else {
                   defaults[f.fieldname] = f.default_value;
                 }
@@ -601,9 +640,24 @@ export function CountimoShell() {
           }
         }
       }
-      const defaultCompany = session.principal?.allowed_companies?.[0];
+      const defaultCompany = session.principal?.allowed_companies?.[0] || fallbackCompany;
       if (defaultCompany && fieldNames.has("company") && !defaults.company) {
         defaults.company = defaultCompany;
+      }
+      if (fieldNames.has("transaction_date") && !defaults.transaction_date) {
+        defaults.transaction_date = todayIso;
+      }
+      if (fieldNames.has("posting_date") && !defaults.posting_date) {
+        defaults.posting_date = todayIso;
+      }
+      if (fieldNames.has("posting_time") && !defaults.posting_time) {
+        defaults.posting_time = nowTime;
+      }
+      if (fieldNames.has("order_type") && !defaults.order_type) {
+        defaults.order_type = "Sales";
+      }
+      if (fieldNames.has("status") && !defaults.status && schema.kind === "submittable") {
+        defaults.status = "Draft";
       }
       if (fieldNames.has("currency") && !defaults.currency) defaults.currency = "IDR";
       if (fieldNames.has("price_list_currency") && !defaults.price_list_currency) {
@@ -623,7 +677,7 @@ export function CountimoShell() {
       }
       return defaults;
     },
-    [session.principal?.allowed_companies],
+    [session.principal?.allowed_companies, fallbackCompany],
   );
 
   const hydrateCompanyDefaults = useCallback(
@@ -989,7 +1043,11 @@ export function CountimoShell() {
   }, []);
 
   const handleAiSendTurn = useCallback(
-    async (promptText: string, files: File[]): Promise<AiPanelTurnResult> => {
+    async (
+      promptText: string,
+      files: File[],
+      options?: AiSendTurnOptions,
+    ): Promise<AiPanelTurnResult> => {
       const win = window as unknown as { __TAURI_INTERNALS__?: unknown };
       if (!win.__TAURI_INTERNALS__) {
         return {
@@ -1016,6 +1074,9 @@ export function CountimoShell() {
         request: {
           session_id: sessionId,
           prompt: promptText,
+          provider_id: options?.providerId ?? null,
+          model_override: options?.modelOverride ?? null,
+          thinking_effort: options?.thinkingEffort ?? null,
           server_base_url: serverBaseUrl,
           access_token: accessToken,
           principal: session.principal,
@@ -1091,6 +1152,7 @@ export function CountimoShell() {
           aiOpen={aiOpen}
           serverOnline={serverOnline}
           isTier0={isTier0}
+          tier={session.principal?.tier ?? null}
           adminOpen={viewKind === "admin_server"}
           username={session.principal?.username ?? null}
           userRole={session.principal?.roles?.[0] ?? null}
@@ -1128,11 +1190,17 @@ export function CountimoShell() {
             setActiveDoctypeSlug(found.slug);
             setViewKind("doctype");
             if (found.docName === "__new__") {
-              setActiveForm({
-                slug: found.slug,
-                docName: "__new__",
-                initialDoc: {},
-                mode: "fullscreen",
+              void ensureSchema(found.slug).then((schema) => {
+                const defaults = schema ? buildNewFormDefaults(schema) : {};
+                setActiveForm({
+                  slug: found.slug,
+                  docName: "__new__",
+                  initialDoc: defaults,
+                  mode: "fullscreen",
+                });
+                if (schema && typeof defaults.company === "string" && defaults.company) {
+                  hydrateCompanyDefaults(found.slug, schema, defaults.company);
+                }
               });
             } else {
               void apiClient.getDoc(found.slug, found.docName).then((doc) => {
@@ -1181,11 +1249,21 @@ export function CountimoShell() {
             ) : viewKind === "report" ? (
               <ReportViewer />
             ) : viewKind === "print" ? (
-              <PrintPreview />
+              <PrintPreview
+                onOpenDesigner={() => {
+                  setActiveAreaId("setelan");
+                  setActiveTabId("format_dokumen");
+                  setActiveDoctypeSlug(null);
+                }}
+              />
+            ) : viewKind === "print_designer" ? (
+              <PrintFormatDesigner />
             ) : viewKind === "bank_reconcile" ? (
               <BankReconcileView />
             ) : viewKind === "manufacturing" ? (
               <ManufacturingProgressView />
+            ) : viewKind === "production_tracking" ? (
+              <ProductionTrackingView />
             ) : viewKind === "pos" ? (
               <PosView />
             ) : viewKind === "assets" ? (
@@ -1199,9 +1277,9 @@ export function CountimoShell() {
             ) : viewKind === "automation" ? (
               <Phase3AutomationView />
             ) : viewKind === "messaging" ? (
-              <Phase3MessagingView />
+              <Phase3MessagingView isTier0={isTier0} />
             ) : viewKind === "contacts" ? (
-              <Phase3ContactsView />
+              <Phase3ContactsView isTier0={isTier0} />
             ) : viewKind === "analytics" ? (
               <Phase3AnalyticsView />
             ) : viewKind === "knowledge" ? (
@@ -1209,7 +1287,7 @@ export function CountimoShell() {
             ) : viewKind === "experience" ? (
               <ExperienceSettingsView />
             ) : viewKind === "llm_settings" ? (
-              <LlmProviderPanel mode="page" />
+              <AiHubView />
             ) : viewKind === "doctype" && currentSchema && treeMode && currentSchema.kind === "tree" ? (
               <MetadataTreeView
                 schema={currentSchema}
@@ -1360,7 +1438,7 @@ export function CountimoShell() {
             >
               <div>
                 <div className="font-semibold text-[15px]">
-                  Katalog Lengkap {activeManifest.length} DocType Countimo
+                  Katalog Lengkap {activeManifest.length} DocType Nomia
                 </div>
                 <div className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
                   Dimuat secara lazy dari server (cache LRU 64 entitas) dan disaring sesuai izin peran Anda.
@@ -1454,10 +1532,10 @@ function AuthBrandPanel() {
       <div className="relative z-10 max-w-lg text-center space-y-5">
         <div className="flex items-center justify-center gap-3.5">
           <CountimoLogoMark size={46} />
-          <span className="text-[32px] font-bold tracking-tight">Countimo</span>
+          <span className="text-[32px] font-bold tracking-tight">Nomia</span>
         </div>
         <p className="m-0 text-[15px] leading-relaxed text-indigo-100/80 text-balance">
-          Platform ERP Desktop modern untuk UMKM Indonesia — Akuntansi, Persediaan, Manufaktur, Kasir (POS), CoreTax DJP &amp; Asisten AI Lokal.
+          ERP Software for Your Business — Akuntansi, Persediaan, Manufaktur, Kasir (POS), CoreTax DJP &amp; Asisten AI Lokal.
         </p>
         <div className="flex flex-wrap justify-center gap-2 pt-2">
           {["826 DocType", "PostgreSQL 16", "CoreTax Ready", "AI Lokal"].map((tag) => (

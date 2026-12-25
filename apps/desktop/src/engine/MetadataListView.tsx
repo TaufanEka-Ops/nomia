@@ -188,7 +188,7 @@ export function MetadataListView({
               className="countimo-btn-secondary inline-flex items-center gap-1.5 h-10 px-3.5 cursor-pointer"
             >
               <FolderTree size={15} className="text-gray-500 dark:text-gray-400" />
-              <span>Tampilan Pohon</span>
+              <span>Tampilan Struktur</span>
             </button>
           )}
           <button

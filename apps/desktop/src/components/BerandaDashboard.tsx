@@ -45,10 +45,40 @@ interface DashboardStats {
   invoicesTotal: number | null;
   ordersTotal: number | null;
   itemsTotal: number | null;
+  items: Record<string, unknown>[];
   recentInvoices: Record<string, unknown>[];
   purchaseInvoices: Record<string, unknown>[];
   loaded: boolean;
 }
+
+type BerandaTabId = "summary" | "sales" | "purchase" | "inventory";
+
+interface ExtraDashboardStats {
+  purchaseOrdersTotal: number | null;
+  suppliersTotal: number | null;
+  warehousesTotal: number | null;
+  stockEntriesTotal: number | null;
+  materialRequestsTotal: number | null;
+  stockEntries: Record<string, unknown>[];
+  loaded: boolean;
+}
+
+const EMPTY_EXTRA_STATS: ExtraDashboardStats = {
+  purchaseOrdersTotal: null,
+  suppliersTotal: null,
+  warehousesTotal: null,
+  stockEntriesTotal: null,
+  materialRequestsTotal: null,
+  stockEntries: [],
+  loaded: false,
+};
+
+const BERANDA_TABS: ReadonlyArray<{ id: BerandaTabId; label: string }> = [
+  { id: "summary", label: "Ringkasan" },
+  { id: "sales", label: "Penjualan (Pemasukan)" },
+  { id: "purchase", label: "Pembelian (Pengeluaran)" },
+  { id: "inventory", label: "Persediaan (Stok)" },
+];
 
 function formatRupiahCompact(value: number): string {
   if (!Number.isFinite(value)) return "Rp 0";
@@ -63,6 +93,11 @@ function formatRupiahFull(value: unknown): string {
   const num = Number(value ?? 0);
   if (!Number.isFinite(num)) return "—";
   return `Rp ${num.toLocaleString("id-ID", { maximumFractionDigits: 0 })}`;
+}
+
+function formatCount(value: number | null, serverOnline: boolean | null): string {
+  if (value != null) return value.toLocaleString("id-ID");
+  return serverOnline === false ? "—" : "0";
 }
 
 function statusPill(docstatus: unknown) {
@@ -85,6 +120,256 @@ function statusPill(docstatus: unknown) {
   };
 }
 
+function DashboardKpiCard({
+  label,
+  value,
+  note,
+  icon: Icon,
+  onClick,
+}: {
+  label: string;
+  value: string;
+  note: string;
+  icon: typeof Users;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="text-left rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-white/[0.03] p-5 md:p-6 hover:border-brand-300 dark:hover:border-brand-500/40 transition-colors cursor-pointer"
+    >
+      <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-white/90">
+        <Icon size={22} strokeWidth={1.8} />
+      </div>
+      <div className="mt-5">
+        <span className="text-[13.5px] text-gray-500 dark:text-gray-400">{label}</span>
+        <h4 className="m-0 mt-1.5 text-[24px] leading-tight font-bold tracking-tight tabular-nums text-gray-900 dark:text-white/90">
+          {value}
+        </h4>
+        <div className="mt-1.5 text-[12px] text-gray-500 dark:text-gray-400">{note}</div>
+      </div>
+    </button>
+  );
+}
+
+function MonthlyBarChartCard({
+  title,
+  subtitle,
+  data,
+  dataKey,
+  seriesLabel,
+  color,
+  hasSeries,
+  emptyTitle,
+  emptyText,
+  emptyCtaLabel,
+  onEmptyCta,
+  gridColor,
+  tickColor,
+  tooltipBg,
+  tooltipBorder,
+}: {
+  title: string;
+  subtitle: string;
+  data: Array<{ month: string; penjualan: number; pembelian: number }>;
+  dataKey: "penjualan" | "pembelian";
+  seriesLabel: string;
+  color: string;
+  hasSeries: boolean;
+  emptyTitle: string;
+  emptyText: string;
+  emptyCtaLabel: string;
+  onEmptyCta: () => void;
+  gridColor: string;
+  tickColor: string;
+  tooltipBg: string;
+  tooltipBorder: string;
+}) {
+  return (
+    <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-white/[0.03] p-5 md:p-6">
+      <div className="mb-4">
+        <h3 className="m-0 text-[18px] font-semibold text-gray-900 dark:text-white/90">
+          {title}
+        </h3>
+        <p className="m-0 mt-0.5 text-[12.5px] text-gray-500 dark:text-gray-400">
+          {subtitle}
+        </p>
+      </div>
+      <div className="h-[230px] w-full min-w-0">
+        {hasSeries ? (
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={data} margin={{ top: 8, right: 6, left: -12, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridColor} />
+              <XAxis
+                dataKey="month"
+                axisLine={false}
+                tickLine={false}
+                tick={{ fill: tickColor, fontSize: 12 }}
+              />
+              <YAxis
+                axisLine={false}
+                tickLine={false}
+                tick={{ fill: tickColor, fontSize: 11.5 }}
+                tickFormatter={(v) => formatRupiahCompact(Number(v)).replace("Rp ", "")}
+              />
+              <Tooltip
+                cursor={{ fill: "rgba(127,127,127,0.08)" }}
+                contentStyle={{
+                  backgroundColor: tooltipBg,
+                  border: `1px solid ${tooltipBorder}`,
+                  borderRadius: "10px",
+                  fontSize: "12.5px",
+                  boxShadow: "0 4px 12px rgba(16,24,40,0.08)",
+                }}
+                formatter={(val) => [formatRupiahFull(val), seriesLabel]}
+              />
+              <Bar dataKey={dataKey} fill={color} radius={[8, 8, 8, 8]} maxBarSize={28} />
+            </BarChart>
+          </ResponsiveContainer>
+        ) : (
+          <div className="h-full rounded-xl border border-dashed border-gray-200 dark:border-gray-800 flex flex-col items-center justify-center text-center px-6">
+            <Receipt size={26} className="text-gray-300 dark:text-gray-600 mb-2" />
+            <div className="text-[13.5px] font-medium text-gray-700 dark:text-gray-300">
+              {emptyTitle}
+            </div>
+            <p className="m-0 mt-1 text-[12px] text-gray-500 dark:text-gray-400 max-w-xs">
+              {emptyText}
+            </p>
+            <button
+              type="button"
+              onClick={onEmptyCta}
+              className="countimo-btn-primary mt-3 px-3.5 py-1.5 cursor-pointer"
+            >
+              {emptyCtaLabel}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function InvoiceHistoryTableCard({
+  title,
+  rows,
+  partyLabel,
+  emptyText,
+  onOpenRow,
+  onViewAll,
+  onReload,
+  loading,
+}: {
+  title: string;
+  rows: Record<string, unknown>[];
+  partyLabel: string;
+  emptyText: string;
+  onOpenRow: () => void;
+  onViewAll: () => void;
+  onReload: () => void;
+  loading: boolean;
+}) {
+  return (
+    <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-white/[0.03] overflow-hidden">
+      <div className="flex items-center justify-between gap-3 px-5 md:px-6 py-4 border-b border-gray-100 dark:border-gray-800">
+        <h3 className="m-0 text-[18px] font-semibold text-gray-900 dark:text-white/90">{title}</h3>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onReload}
+            aria-label={`Muat ulang ${title}`}
+            className="w-8 h-8 rounded-lg border-0 bg-transparent text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-200 flex items-center justify-center cursor-pointer"
+          >
+            <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+          </button>
+          <button
+            type="button"
+            onClick={onViewAll}
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-[12.5px] font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer"
+          >
+            <span>Lihat Semua</span>
+            <ArrowRight size={13} />
+          </button>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-left">
+          <thead>
+            <tr className="border-b border-gray-100 dark:border-gray-800 bg-gray-50/70 dark:bg-white/[0.02]">
+              <th className="py-3 px-5 text-[12px] font-medium text-gray-500 dark:text-gray-400">
+                No. Faktur
+              </th>
+              <th className="py-3 px-4 text-[12px] font-medium text-gray-500 dark:text-gray-400">
+                {partyLabel}
+              </th>
+              <th className="py-3 px-4 text-[12px] font-medium text-gray-500 dark:text-gray-400">
+                Tanggal
+              </th>
+              <th className="py-3 px-4 text-[12px] font-medium text-gray-500 dark:text-gray-400 text-right">
+                Total
+              </th>
+              <th className="py-3 px-5 text-[12px] font-medium text-gray-500 dark:text-gray-400 text-right">
+                Status
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+            {rows.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={5}
+                  className="py-10 px-5 text-center text-[13px] text-gray-500 dark:text-gray-400"
+                >
+                  {emptyText}
+                </td>
+              </tr>
+            ) : (
+              rows.slice(0, 6).map((row, idx) => {
+                const pill = statusPill(row.docstatus);
+                const id = String(row.name ?? `DOC-${idx + 1}`);
+                const party =
+                  row.customer_name ??
+                  row.customer ??
+                  row.supplier_name ??
+                  row.supplier ??
+                  "—";
+                return (
+                  <tr
+                    key={id}
+                    onClick={onOpenRow}
+                    className="hover:bg-gray-50 dark:hover:bg-white/[0.02] cursor-pointer transition-colors"
+                  >
+                    <td className="py-3.5 px-5 text-[13.5px] font-medium text-brand-500 dark:text-brand-400 whitespace-nowrap">
+                      {id}
+                    </td>
+                    <td className="py-3.5 px-4 text-[13.5px] text-gray-700 dark:text-gray-300 whitespace-nowrap">
+                      {String(party)}
+                    </td>
+                    <td className="py-3.5 px-4 text-[13px] text-gray-500 dark:text-gray-400 whitespace-nowrap tabular-nums">
+                      {String(row.posting_date ?? "—")}
+                    </td>
+                    <td className="py-3.5 px-4 text-[13.5px] font-medium text-gray-900 dark:text-white/90 text-right whitespace-nowrap tabular-nums">
+                      {formatRupiahFull(row.grand_total)}
+                    </td>
+                    <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                      <span
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11.5px] font-medium ${pill.cls}`}
+                      >
+                        {pill.label}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 export function BerandaDashboard({
   manifestCount,
   glossaryCount,
@@ -95,14 +380,18 @@ export function BerandaDashboard({
 }: BerandaDashboardProps) {
   const { theme } = useTheme();
   const isDark = theme === "dark";
+  const [dashboardTab, setDashboardTab] = useState<BerandaTabId>("summary");
   const [chartTab, setChartTab] = useState<"overview" | "sales" | "purchase">("overview");
   const [refreshTick, setRefreshTick] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [extraLoading, setExtraLoading] = useState(false);
+  const [extraStats, setExtraStats] = useState<ExtraDashboardStats>(EMPTY_EXTRA_STATS);
   const [stats, setStats] = useState<DashboardStats>({
     customersTotal: null,
     invoicesTotal: null,
     ordersTotal: null,
     itemsTotal: null,
+    items: [],
     recentInvoices: [],
     purchaseInvoices: [],
     loaded: false,
@@ -125,6 +414,7 @@ export function BerandaDashboard({
           invoicesTotal: siRes.status === "fulfilled" ? siRes.value.total : null,
           ordersTotal: soRes.status === "fulfilled" ? soRes.value.total : null,
           itemsTotal: itemRes.status === "fulfilled" ? itemRes.value.total : null,
+          items: itemRes.status === "fulfilled" ? itemRes.value.items : [],
           recentInvoices: siRes.status === "fulfilled" ? siRes.value.items : [],
           purchaseInvoices: piRes.status === "fulfilled" ? piRes.value.items : [],
           loaded: true,
@@ -139,13 +429,64 @@ export function BerandaDashboard({
     };
   }, [refreshTick]);
 
-  const { monthlyData, submittedCount, draftCount, totalRevenue, collectionPct, hasRealSeries } =
-    useMemo(() => {
+  // Extra module data is lazy-loaded only when Pembelian or Persediaan is opened,
+  // then cached until the user explicitly reloads the dashboard.
+  useEffect(() => {
+    if (dashboardTab === "summary" || dashboardTab === "sales") return;
+    if (extraStats.loaded) return;
+    let cancelled = false;
+    setExtraLoading(true);
+    void Promise.allSettled([
+      apiClient.listDocs("purchase_order", ""),
+      apiClient.listDocs("supplier", ""),
+      apiClient.listDocs("warehouse", ""),
+      apiClient.listDocs("stock_entry", ""),
+      apiClient.listDocs("material_request", ""),
+    ])
+      .then(([poRes, supRes, whRes, seRes, mrRes]) => {
+        if (cancelled) return;
+        setExtraStats({
+          purchaseOrdersTotal: poRes.status === "fulfilled" ? poRes.value.total : null,
+          suppliersTotal: supRes.status === "fulfilled" ? supRes.value.total : null,
+          warehousesTotal: whRes.status === "fulfilled" ? whRes.value.total : null,
+          stockEntriesTotal: seRes.status === "fulfilled" ? seRes.value.total : null,
+          materialRequestsTotal: mrRes.status === "fulfilled" ? mrRes.value.total : null,
+          stockEntries: seRes.status === "fulfilled" ? seRes.value.items : [],
+          loaded: true,
+        });
+      })
+      .finally(() => {
+        if (!cancelled) setExtraLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dashboardTab, extraStats.loaded, refreshTick]);
+
+  const reloadDashboard = () => {
+    setExtraStats(EMPTY_EXTRA_STATS);
+    setRefreshTick((t) => t + 1);
+  };
+
+  const {
+    monthlyData,
+    submittedCount,
+    draftCount,
+    totalRevenue,
+    collectionPct,
+    hasRealSeries,
+    hasSalesSeries,
+    hasPurchaseSeries,
+    purchaseTotal,
+    purchaseSubmittedCount,
+  } = useMemo(() => {
       const salesByMonth = Array<number>(12).fill(0);
       const purchaseByMonth = Array<number>(12).fill(0);
       let submitted = 0;
       let draft = 0;
       let revenue = 0;
+      let buyTotal = 0;
+      let buySubmitted = 0;
 
       for (const inv of stats.recentInvoices) {
         const ds = Number(inv.docstatus ?? 0);
@@ -164,7 +505,9 @@ export function BerandaDashboard({
       for (const pi of stats.purchaseInvoices) {
         const ds = Number(pi.docstatus ?? 0);
         if (ds === 2) continue;
+        if (ds === 1) buySubmitted += 1;
         const amt = Number(pi.grand_total ?? pi.base_grand_total ?? 0);
+        if (Number.isFinite(amt)) buyTotal += amt;
         const rawDate = String(pi.posting_date ?? pi.creation ?? "");
         const m = rawDate.match(/^\d{4}-(\d{2})/);
         if (m) {
@@ -173,7 +516,9 @@ export function BerandaDashboard({
         }
       }
 
-      const real = salesByMonth.some((v) => v > 0) || purchaseByMonth.some((v) => v > 0);
+      const salesHasSeries = salesByMonth.some((v) => v > 0);
+      const purchaseHasSeries = purchaseByMonth.some((v) => v > 0);
+      const real = salesHasSeries || purchaseHasSeries;
       const data = MONTH_LABELS.map((month, i) => ({
         month,
         penjualan: Math.round(salesByMonth[i]),
@@ -190,6 +535,10 @@ export function BerandaDashboard({
         totalRevenue: revenue,
         collectionPct: pct,
         hasRealSeries: real,
+        hasSalesSeries: salesHasSeries,
+        hasPurchaseSeries: purchaseHasSeries,
+        purchaseTotal: buyTotal,
+        purchaseSubmittedCount: buySubmitted,
       };
     }, [stats.recentInvoices, stats.purchaseInvoices]);
 
@@ -214,6 +563,45 @@ export function BerandaDashboard({
 
   return (
     <div className="space-y-6 pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Tab Dashboard Beranda"
+          className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-gray-100 dark:bg-gray-800/80 border border-gray-200/70 dark:border-gray-700/60"
+        >
+          {BERANDA_TABS.map((tab) => {
+            const active = dashboardTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setDashboardTab(tab.id)}
+                className={`px-3.5 py-1.5 rounded-lg border-0 text-[12.5px] font-medium cursor-pointer transition-all ${
+                  active
+                    ? "bg-white dark:bg-gray-900 text-gray-900 dark:text-white shadow-xs"
+                    : "bg-transparent text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          aria-label="Muat ulang data Beranda"
+          onClick={reloadDashboard}
+          className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-[12.5px] font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer"
+        >
+          <RefreshCw size={14} className={loading || extraLoading ? "animate-spin" : ""} />
+          <span>Muat Ulang</span>
+        </button>
+      </div>
+
+      {dashboardTab === "summary" && (
+        <>
       {/* Top 12-col TailAdmin Dashboard Grid */}
       <div className="grid grid-cols-12 gap-4 md:gap-6">
         {/* Left 7 columns: KPI pair + Monthly Sales Bar Chart */}
@@ -418,7 +806,7 @@ export function BerandaDashboard({
               <p className="m-0 mt-auto pt-2 text-center text-[13px] text-gray-500 dark:text-gray-400 leading-relaxed">
                 {totalRevenue > 0
                   ? `Total nilai penjualan tercatat ${formatRupiahFull(totalRevenue)} pada faktur yang dimuat.`
-                  : `${manifestCount} DocType aktif & ${glossaryCount} istilah kamus awam siap digunakan.`}
+                  : `Belum ada transaksi bulan ini. Klik tombol di bawah untuk mencatat penjualan pertama. ${glossaryCount} istilah bisnis tersedia di kamus.`}
               </p>
             </div>
 
@@ -597,7 +985,7 @@ export function BerandaDashboard({
                       className="py-10 px-5 text-center text-[13px] text-gray-500 dark:text-gray-400"
                     >
                       {serverOnline === false
-                        ? "Server belum terhubung. Jalankan server Countimo untuk memuat faktur terbaru."
+                        ? "Server belum terhubung. Jalankan server Nomia untuk memuat faktur terbaru."
                         : "Belum ada faktur penjualan. Klik \"Lihat Semua\" untuk membuat faktur pertama."}
                     </td>
                   </tr>
@@ -686,6 +1074,384 @@ export function BerandaDashboard({
           </div>
         </div>
       </div>
+        </>
+      )}
+
+      {dashboardTab === "sales" && (
+        <div className="space-y-4 md:space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 md:gap-6">
+            <DashboardKpiCard
+              label="Total Penjualan"
+              value={formatRupiahFull(totalRevenue)}
+              note="Akumulasi nilai faktur penjualan"
+              icon={Receipt}
+              onClick={() => onSelectDoctype("sales_invoice")}
+            />
+            <DashboardKpiCard
+              label="Faktur Lunas / Disubmit"
+              value={formatCount(submittedCount, serverOnline)}
+              note={`${stats.invoicesTotal ?? 0} total faktur tercatat`}
+              icon={FileText}
+              onClick={() => onSelectDoctype("sales_invoice")}
+            />
+            <DashboardKpiCard
+              label="Pesanan Berjalan (SO)"
+              value={formatCount(stats.ordersTotal, serverOnline)}
+              note="Pesanan penjualan pelanggan"
+              icon={ShoppingBag}
+              onClick={() => onSelectDoctype("sales_order")}
+            />
+            <DashboardKpiCard
+              label="Pelanggan Aktif"
+              value={formatCount(stats.customersTotal, serverOnline)}
+              note="Direktori pelanggan bisnis"
+              icon={Users}
+              onClick={() => onSelectDoctype("customer")}
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => onSelectDoctype("sales_invoice")}
+              className="countimo-btn-primary px-4 py-2 cursor-pointer"
+            >
+              Buat Faktur Penjualan
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectDoctype("sales_order")}
+              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-[12.5px] font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer"
+            >
+              Buat Pesanan Penjualan
+            </button>
+          </div>
+
+          <MonthlyBarChartCard
+            title="Grafik Penjualan Bulanan"
+            subtitle="Nilai faktur penjualan per bulan tahun berjalan"
+            data={monthlyData}
+            dataKey="penjualan"
+            seriesLabel="Penjualan"
+            color="#465FFF"
+            hasSeries={hasSalesSeries}
+            emptyTitle="Belum ada transaksi bulan ini"
+            emptyText="Klik tombol di bawah untuk mencatat penjualan pertama."
+            emptyCtaLabel="Mulai catat penjualan"
+            onEmptyCta={() => onSelectDoctype("sales_invoice")}
+            gridColor={gridColor}
+            tickColor={tickColor}
+            tooltipBg={tooltipBg}
+            tooltipBorder={tooltipBorder}
+          />
+
+          <InvoiceHistoryTableCard
+            title="Faktur Penjualan Terbaru"
+            rows={stats.recentInvoices}
+            partyLabel="Pelanggan"
+            emptyText={
+              serverOnline === false
+                ? "Server belum terhubung. Jalankan server Nomia untuk memuat faktur terbaru."
+                : "Belum ada faktur penjualan. Klik \"Buat Faktur Penjualan\" untuk mencatat penjualan pertama."
+            }
+            onOpenRow={() => onSelectDoctype("sales_invoice")}
+            onViewAll={() => onSelectDoctype("sales_invoice")}
+            onReload={reloadDashboard}
+            loading={loading}
+          />
+        </div>
+      )}
+
+      {dashboardTab === "purchase" && (
+        <div className="space-y-4 md:space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 md:gap-6">
+            <DashboardKpiCard
+              label="Total Pembelian"
+              value={formatRupiahFull(purchaseTotal)}
+              note="Akumulasi nilai faktur pembelian"
+              icon={ShoppingBag}
+              onClick={() => onSelectDoctype("purchase_invoice")}
+            />
+            <DashboardKpiCard
+              label="Faktur Beli Disubmit"
+              value={formatCount(purchaseSubmittedCount, serverOnline)}
+              note={`${stats.purchaseInvoices.length} faktur pembelian dimuat`}
+              icon={FileText}
+              onClick={() => onSelectDoctype("purchase_invoice")}
+            />
+            <DashboardKpiCard
+              label="Pesanan Beli (PO)"
+              value={formatCount(extraStats.purchaseOrdersTotal, serverOnline)}
+              note="Pesanan pembelian ke pemasok"
+              icon={Boxes}
+              onClick={() => onSelectDoctype("purchase_order")}
+            />
+            <DashboardKpiCard
+              label="Pemasok Aktif"
+              value={formatCount(extraStats.suppliersTotal, serverOnline)}
+              note="Direktori pemasok bisnis"
+              icon={Users}
+              onClick={() => onSelectDoctype("supplier")}
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => onSelectDoctype("purchase_order")}
+              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-[12.5px] font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer"
+            >
+              Buat Pesanan Pembelian
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectDoctype("purchase_invoice")}
+              className="countimo-btn-primary px-4 py-2 cursor-pointer"
+            >
+              Buat Faktur Pembelian
+            </button>
+          </div>
+
+          <MonthlyBarChartCard
+            title="Pengeluaran Pembelian Bulanan"
+            subtitle="Nilai faktur pembelian per bulan tahun berjalan"
+            data={monthlyData}
+            dataKey="pembelian"
+            seriesLabel="Pembelian"
+            color="#7592FF"
+            hasSeries={hasPurchaseSeries}
+            emptyTitle="Belum ada transaksi pembelian bulan ini"
+            emptyText="Klik tombol di bawah untuk mencatat pembelian pertama."
+            emptyCtaLabel="Mulai catat pembelian"
+            onEmptyCta={() => onSelectDoctype("purchase_invoice")}
+            gridColor={gridColor}
+            tickColor={tickColor}
+            tooltipBg={tooltipBg}
+            tooltipBorder={tooltipBorder}
+          />
+
+          <InvoiceHistoryTableCard
+            title="Faktur Pembelian Terbaru"
+            rows={stats.purchaseInvoices}
+            partyLabel="Pemasok"
+            emptyText={
+              serverOnline === false
+                ? "Server belum terhubung. Jalankan server Nomia untuk memuat faktur pembelian terbaru."
+                : "Belum ada faktur pembelian. Klik \"Buat Faktur Pembelian\" untuk mencatat pembelian pertama."
+            }
+            onOpenRow={() => onSelectDoctype("purchase_invoice")}
+            onViewAll={() => onSelectDoctype("purchase_invoice")}
+            onReload={reloadDashboard}
+            loading={loading || extraLoading}
+          />
+        </div>
+      )}
+
+      {dashboardTab === "inventory" && (
+        <div className="space-y-4 md:space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 md:gap-6">
+            <DashboardKpiCard
+              label="Total Master Barang"
+              value={formatCount(stats.itemsTotal, serverOnline)}
+              note="Barang dan jasa yang terdaftar"
+              icon={Boxes}
+              onClick={() => onSelectDoctype("item")}
+            />
+            <DashboardKpiCard
+              label="Jumlah Gudang"
+              value={formatCount(extraStats.warehousesTotal, serverOnline)}
+              note="Lokasi penyimpanan stok"
+              icon={Layers}
+              onClick={() => onSelectDoctype("warehouse")}
+            />
+            <DashboardKpiCard
+              label="Mutasi Stok Terbaru"
+              value={formatCount(extraStats.stockEntriesTotal, serverOnline)}
+              note="Transaksi keluar-masuk stok"
+              icon={RefreshCw}
+              onClick={() => onSelectDoctype("stock_entry")}
+            />
+            <DashboardKpiCard
+              label="Permintaan Material"
+              value={formatCount(extraStats.materialRequestsTotal, serverOnline)}
+              note="Permintaan barang untuk operasional"
+              icon={FileText}
+              onClick={() => onSelectDoctype("material_request")}
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => onSelectDoctype("item")}
+              className="countimo-btn-primary px-4 py-2 cursor-pointer"
+            >
+              Tambah Barang
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectDoctype("stock_entry")}
+              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-[12.5px] font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer"
+            >
+              Catat Mutasi Stok
+            </button>
+          </div>
+
+          <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-white/[0.03] overflow-hidden">
+            <div className="flex items-center justify-between gap-3 px-5 md:px-6 py-4 border-b border-gray-100 dark:border-gray-800">
+              <h3 className="m-0 text-[18px] font-semibold text-gray-900 dark:text-white/90">
+                Daftar Barang Terbaru / Status Stok
+              </h3>
+              <button
+                type="button"
+                onClick={() => onSelectDoctype("item")}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-[12.5px] font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer"
+              >
+                <span>Lihat Semua</span>
+                <ArrowRight size={13} />
+              </button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-gray-100 dark:border-gray-800 bg-gray-50/70 dark:bg-white/[0.02]">
+                    <th className="py-3 px-5 text-[12px] font-medium text-gray-500 dark:text-gray-400">
+                      Nama Barang
+                    </th>
+                    <th className="py-3 px-4 text-[12px] font-medium text-gray-500 dark:text-gray-400">
+                      Kode
+                    </th>
+                    <th className="py-3 px-4 text-[12px] font-medium text-gray-500 dark:text-gray-400">
+                      Kelompok
+                    </th>
+                    <th className="py-3 px-5 text-[12px] font-medium text-gray-500 dark:text-gray-400">
+                      Satuan
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                  {stats.items.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={4}
+                        className="py-10 px-5 text-center text-[13px] text-gray-500 dark:text-gray-400"
+                      >
+                        {serverOnline === false
+                          ? "Server belum terhubung. Jalankan server Nomia untuk memuat daftar barang."
+                          : "Belum ada data barang. Klik \"Tambah Barang\" untuk menambahkan barang pertama."}
+                      </td>
+                    </tr>
+                  ) : (
+                    stats.items.slice(0, 6).map((item, idx) => {
+                      const id = String(item.name ?? item.item_code ?? `ITEM-${idx + 1}`);
+                      return (
+                        <tr
+                          key={id}
+                          onClick={() => onSelectDoctype("item")}
+                          className="hover:bg-gray-50 dark:hover:bg-white/[0.02] cursor-pointer transition-colors"
+                        >
+                          <td className="py-3.5 px-5 text-[13.5px] font-medium text-gray-900 dark:text-white/90 whitespace-nowrap">
+                            {String(item.item_name ?? item.item_code ?? id)}
+                          </td>
+                          <td className="py-3.5 px-4 text-[13px] text-brand-500 dark:text-brand-400 whitespace-nowrap">
+                            {String(item.item_code ?? id)}
+                          </td>
+                          <td className="py-3.5 px-4 text-[13px] text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                            {String(item.item_group ?? "—")}
+                          </td>
+                          <td className="py-3.5 px-5 text-[13px] text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                            {String(item.stock_uom ?? item.uom ?? "—")}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-white/[0.03] overflow-hidden">
+            <div className="flex items-center justify-between gap-3 px-5 md:px-6 py-4 border-b border-gray-100 dark:border-gray-800">
+              <h3 className="m-0 text-[18px] font-semibold text-gray-900 dark:text-white/90">
+                Riwayat Mutasi Stok Terbaru
+              </h3>
+              <button
+                type="button"
+                onClick={() => onSelectDoctype("stock_entry")}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-[12.5px] font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer"
+              >
+                <span>Lihat Semua</span>
+                <ArrowRight size={13} />
+              </button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-gray-100 dark:border-gray-800 bg-gray-50/70 dark:bg-white/[0.02]">
+                    <th className="py-3 px-5 text-[12px] font-medium text-gray-500 dark:text-gray-400">
+                      No. Mutasi
+                    </th>
+                    <th className="py-3 px-4 text-[12px] font-medium text-gray-500 dark:text-gray-400">
+                      Tanggal
+                    </th>
+                    <th className="py-3 px-4 text-[12px] font-medium text-gray-500 dark:text-gray-400">
+                      Jenis
+                    </th>
+                    <th className="py-3 px-4 text-[12px] font-medium text-gray-500 dark:text-gray-400">
+                      Gudang
+                    </th>
+                    <th className="py-3 px-5 text-[12px] font-medium text-gray-500 dark:text-gray-400 text-right">
+                      Jumlah
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                  {extraStats.stockEntries.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={5}
+                        className="py-10 px-5 text-center text-[13px] text-gray-500 dark:text-gray-400"
+                      >
+                        {serverOnline === false
+                          ? "Server belum terhubung. Jalankan server Nomia untuk memuat mutasi stok terbaru."
+                          : "Belum ada mutasi stok. Klik \"Catat Mutasi Stok\" untuk mencatat pergerakan stok pertama."}
+                      </td>
+                    </tr>
+                  ) : (
+                    extraStats.stockEntries.slice(0, 6).map((entry, idx) => {
+                      const id = String(entry.name ?? `SE-${idx + 1}`);
+                      return (
+                        <tr
+                          key={id}
+                          onClick={() => onSelectDoctype("stock_entry")}
+                          className="hover:bg-gray-50 dark:hover:bg-white/[0.02] cursor-pointer transition-colors"
+                        >
+                          <td className="py-3.5 px-5 text-[13.5px] font-medium text-brand-500 dark:text-brand-400 whitespace-nowrap">
+                            {id}
+                          </td>
+                          <td className="py-3.5 px-4 text-[13px] text-gray-500 dark:text-gray-400 whitespace-nowrap tabular-nums">
+                            {String(entry.posting_date ?? "—")}
+                          </td>
+                          <td className="py-3.5 px-4 text-[13px] text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                            {String(entry.stock_entry_type ?? "—")}
+                          </td>
+                          <td className="py-3.5 px-4 text-[13px] text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                            {String(entry.to_warehouse ?? entry.from_warehouse ?? "—")}
+                          </td>
+                          <td className="py-3.5 px-5 text-[13px] font-medium text-gray-900 dark:text-white/90 text-right whitespace-nowrap tabular-nums">
+                            {String(entry.total_qty ?? "—")}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

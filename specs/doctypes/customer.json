@@ -916,7 +916,7 @@
     {
       "fieldname": "mobile_no",
       "fieldtype": "Read Only",
-      "label_id": "HP Nomor",
+      "label_id": "Nomor HP",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,

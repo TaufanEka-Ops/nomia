@@ -431,7 +431,7 @@ pub const FLOW_TOOLS: &[StaticFlowToolDef] = &[
         risk_class: FlowToolRiskClass::ReadOnly,
         phase1_live: true,
         tier0_only: false,
-        description_id: "Cari panduan pengguna Countimo berbahasa Indonesia.",
+        description_id: "Cari panduan pengguna Nomia berbahasa Indonesia.",
     },
     StaticFlowToolDef {
         id: "cari_basis_pengetahuan",
@@ -526,7 +526,7 @@ pub fn flow_tool_schemas_for_llm(principal: Option<&AuthPrincipal>) -> Vec<Value
         let extra_ui = [
             (
                 "ui.navigasi_menu",
-                "Buka menu/rute Countimo yang diizinkan Module Profile.",
+                "Buka menu/rute Nomia yang diizinkan Module Profile.",
                 json!({ "type": "object", "properties": { "rute": { "type": "string" } }, "required": ["rute"] }),
             ),
             (

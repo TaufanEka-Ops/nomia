@@ -48,7 +48,7 @@
     {
       "fieldname": "item_code",
       "fieldtype": "Link",
-      "label_id": "Barang Kode",
+      "label_id": "Kode Barang",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -166,7 +166,7 @@
     {
       "fieldname": "item_name",
       "fieldtype": "Data",
-      "label_id": "Barang Nama",
+      "label_id": "Nama Barang",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -349,7 +349,7 @@
     {
       "fieldname": "rate",
       "fieldtype": "Currency",
-      "label_id": "Tarif",
+      "label_id": "Harga Satuan",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,

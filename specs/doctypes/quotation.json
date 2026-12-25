@@ -1871,7 +1871,7 @@
     {
       "fieldname": "sec_tax_breakup",
       "fieldtype": "Section Break",
-      "label_id": "Pajak Breakup",
+      "label_id": "Rincian Pajak",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -2099,7 +2099,7 @@
     {
       "fieldname": "customer_address",
       "fieldtype": "Link",
-      "label_id": "Pelanggan Alamat",
+      "label_id": "Alamat Pelanggan",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -2271,7 +2271,7 @@
     {
       "fieldname": "shipping_address_section",
       "fieldtype": "Section Break",
-      "label_id": "Pengiriman Alamat",
+      "label_id": "Alamat Pengiriman",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -2295,7 +2295,7 @@
     {
       "fieldname": "shipping_address_name",
       "fieldtype": "Link",
-      "label_id": "Pengiriman Alamat",
+      "label_id": "Alamat Pengiriman",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -2345,7 +2345,7 @@
     {
       "fieldname": "shipping_address",
       "fieldtype": "Text Editor",
-      "label_id": "Pengiriman Alamat",
+      "label_id": "Alamat Pengiriman",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -2369,7 +2369,7 @@
     {
       "fieldname": "company_address_section",
       "fieldtype": "Section Break",
-      "label_id": "Perusahaan Alamat",
+      "label_id": "Alamat Perusahaan",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -2419,7 +2419,7 @@
     {
       "fieldname": "company_address_display",
       "fieldtype": "Text Editor",
-      "label_id": "Perusahaan Alamat",
+      "label_id": "Alamat Perusahaan",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,

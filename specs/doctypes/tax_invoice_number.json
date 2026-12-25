@@ -287,7 +287,7 @@
       "import": false,
       "print": true,
       "email": true,
-      "select": false,
+      "select": true,
       "share": true
     },
     {
@@ -306,7 +306,7 @@
       "import": false,
       "print": true,
       "email": true,
-      "select": false,
+      "select": true,
       "share": true
     },
     {
@@ -326,6 +326,25 @@
       "print": true,
       "email": true,
       "select": false,
+      "share": true
+    },
+    {
+      "role": "Accounts Manager",
+      "permlevel": 0,
+      "if_owner": false,
+      "read": true,
+      "write": true,
+      "create": true,
+      "delete": true,
+      "submit": false,
+      "cancel": false,
+      "amend": false,
+      "report": true,
+      "export": true,
+      "import": false,
+      "print": true,
+      "email": true,
+      "select": true,
       "share": true
     }
   ]

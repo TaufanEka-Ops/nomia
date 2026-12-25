@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FileText, Printer, RefreshCw } from "lucide-react";
+import { FileText, Palette, Printer, RefreshCw } from "lucide-react";
 import {
   ApiHttpError,
   apiClient,
@@ -12,19 +12,31 @@ const DOC_SLUGS = [
   { value: "pos_invoice", label: "Struk Kasir (POS Invoice)" },
   { value: "sales_invoice", label: "Faktur Penjualan" },
   { value: "delivery_note", label: "Surat Jalan" },
+  { value: "work_order", label: "Surat Perintah Kerja (SPK / Job Order)" },
+  { value: "sales_order", label: "Pesanan Penjualan (SO)" },
+  { value: "quotation", label: "Penawaran (Quotation)" },
+  { value: "purchase_order", label: "Pesanan Pembelian (PO)" },
   { value: "purchase_receipt", label: "Penerimaan Barang" },
+  { value: "purchase_invoice", label: "Faktur Pembelian" },
+  { value: "payment_entry", label: "Bukti Pembayaran" },
   { value: "stock_entry", label: "Mutasi Stok" },
 ];
 
 interface PrintPreviewProps {
   initialSlug?: string;
   initialName?: string;
+  onOpenDesigner?: () => void;
 }
 
-export function PrintPreview({ initialSlug = "pos_invoice", initialName = "" }: PrintPreviewProps) {
+export function PrintPreview({
+  initialSlug = "pos_invoice",
+  initialName = "",
+  onOpenDesigner,
+}: PrintPreviewProps) {
   const [slug, setSlug] = useState(initialSlug);
   const [name, setName] = useState(initialName);
   const [paper, setPaper] = useState("80");
+  const [selectedFormat, setSelectedFormat] = useState("");
   const [formats, setFormats] = useState<PrintFormatItem[]>([]);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -63,6 +75,7 @@ export function PrintPreview({ initialSlug = "pos_invoice", initialName = "" }: 
     try {
       const blob = await apiClient.printDocPdf(slug.trim(), name.trim(), {
         paper: slug === "pos_invoice" ? paper : undefined,
+        format: selectedFormat || undefined,
       });
       if (seq !== requestSeq.current) return;
       setPdfUrl(URL.createObjectURL(blob));
@@ -79,7 +92,7 @@ export function PrintPreview({ initialSlug = "pos_invoice", initialName = "" }: 
     } finally {
       if (seq === requestSeq.current) setLoading(false);
     }
-  }, [slug, name, paper]);
+  }, [slug, name, paper, selectedFormat]);
 
   const visibleFormats = formats.slice(0, 24);
 
@@ -134,7 +147,27 @@ export function PrintPreview({ initialSlug = "pos_invoice", initialName = "" }: 
             </label>
           )}
 
-          <div className="flex items-end">
+          <label className="flex flex-col gap-1 text-[12px]">
+            <span style={{ color: "var(--text-secondary)" }}>Format Cetak</span>
+            <select
+              value={selectedFormat}
+              onChange={(e) => setSelectedFormat(e.target.value)}
+              className="px-2.5 py-1.5 rounded-[10px]"
+              style={inputStyle}
+            >
+              <option value="">Otomatis (Default)</option>
+              {formats
+                .filter((f) => !f.disabled)
+                .map((f) => (
+                  <option key={f.name} value={f.name}>
+                    {f.name}
+                    {f.doc_type ? ` (${f.doc_type})` : ""}
+                  </option>
+                ))}
+            </select>
+          </label>
+
+          <div className="flex items-end gap-2">
             <button
               type="button"
               onClick={() => void loadPdf()}
@@ -144,6 +177,22 @@ export function PrintPreview({ initialSlug = "pos_invoice", initialName = "" }: 
               {loading ? <RefreshCw size={13} className="animate-spin" /> : <Printer size={13} />}
               {loading ? "Memuat..." : "Muat Pratinjau PDF"}
             </button>
+            {onOpenDesigner && (
+              <button
+                type="button"
+                onClick={onOpenDesigner}
+                data-countimo-action="open-print-designer"
+                className="inline-flex items-center gap-1.5 px-3 h-9 rounded-[10px] text-[12px] font-medium cursor-pointer"
+                style={{
+                  border: "1px solid var(--border-default)",
+                  backgroundColor: "var(--bg-subtle)",
+                  color: "var(--text-primary)",
+                }}
+              >
+                <Palette size={13} />
+                Desain Format
+              </button>
+            )}
           </div>
         </div>
       </section>

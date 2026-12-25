@@ -16,7 +16,7 @@
   "search_fields": [
     "full_name"
   ],
-  "summary_hint_id": "Akun pengguna yang dapat masuk ke sistem Countimo.",
+  "summary_hint_id": "Akun pengguna yang dapat masuk ke sistem Nomia.",
   "glossary_key": "rbac",
   "fields": [
     {

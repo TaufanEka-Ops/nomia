@@ -2151,7 +2151,7 @@
     {
       "fieldname": "purchase_order",
       "fieldtype": "Link",
-      "label_id": "Pembelian Pesanan",
+      "label_id": "Pesanan Pembelian",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,

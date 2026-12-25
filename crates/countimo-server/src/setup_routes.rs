@@ -409,7 +409,7 @@ pub async fn seed_company(
         (
             "stok",
             "Valuasi Persediaan",
-            "Countimo memakai FIFO atau Moving Average dengan Decimal; backdated receipt memicu Repost Item Valuation.",
+            "Nomia memakai FIFO atau Moving Average dengan Decimal; backdated receipt memicu Repost Item Valuation.",
         ),
     ];
     for (key, title, body) in knowledge {

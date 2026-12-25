@@ -417,7 +417,7 @@ async fn send_queue_item(conn: &mut PgConnection, name: &str) -> Result<(), Serv
             return Err(err);
         }
     };
-    let subject = format!("Countimo Notification - {name}");
+    let subject = format!("Nomia Notification - {name}");
     let body = queue.message.unwrap_or_default();
     match send_smtp_message(&config, &recipients, &subject, &body, queue.raw_html).await {
         Ok(()) => {
@@ -694,7 +694,7 @@ pub(crate) async fn create_notification_log(
     )
     .bind(&log_name)
     .bind(notification_type.unwrap_or(notification))
-    .bind(subject.unwrap_or("Notifikasi Countimo"))
+    .bind(subject.unwrap_or("Notifikasi Nomia"))
     .bind(message.unwrap_or(""))
     .bind(doctype)
     .bind(doc_name)
@@ -1596,7 +1596,7 @@ async fn test_webhook_endpoint(
     let payload = json!({
         "event": "test",
         "webhook": name,
-        "message": "Uji webhook Countimo",
+        "message": "Uji webhook Nomia",
         "timestamp": Utc::now().to_rfc3339(),
     });
     let doctype = config

@@ -2872,7 +2872,7 @@
     {
       "fieldname": "in_words",
       "fieldtype": "Small Text",
-      "label_id": "Dalam Words",
+      "label_id": "Terbilang",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,

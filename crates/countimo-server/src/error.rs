@@ -20,6 +20,9 @@ pub enum ServerError {
     #[error("entitas tidak ditemukan: {0}")]
     NotFound(String),
 
+    #[error("permintaan tidak valid: {0}")]
+    BadRequest(String),
+
     #[error("validasi gagal: {0}")]
     Validation(String),
 
@@ -72,6 +75,7 @@ impl IntoResponse for ServerError {
             Self::Forbidden(_) => (StatusCode::FORBIDDEN, "FORBIDDEN"),
             Self::TooManyRequests(_) => (StatusCode::TOO_MANY_REQUESTS, "TOO_MANY_REQUESTS"),
             Self::NotFound(_) => (StatusCode::NOT_FOUND, "NOT_FOUND"),
+            Self::BadRequest(_) => (StatusCode::BAD_REQUEST, "BAD_REQUEST"),
             Self::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "VALIDATION_FAILED"),
             Self::Conflict(_) => (StatusCode::CONFLICT, "CONFLICT"),
             Self::Database(err) => classify_database_error(err),

@@ -93,7 +93,7 @@ export function AppSidebar({
 
   const sidebarContent = (
     <aside
-      aria-label="Navigasi Utama Countimo"
+      aria-label="Navigasi Utama Nomia"
       data-countimo-action="rail_navigation"
       className={`flex flex-col h-full bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 select-none transition-[width] duration-200 ease-out shrink-0 ${
         isCompact ? "w-[80px]" : "w-[276px]"
@@ -117,10 +117,10 @@ export function AppSidebar({
           {!isCompact && (
             <div className="leading-tight">
               <div className="text-[19px] font-bold tracking-tight text-gray-900 dark:text-white">
-                Countimo
+                Nomia
               </div>
               <div className="text-[11px] font-medium text-gray-400 dark:text-gray-500">
-                ERP Desktop UMKM
+                ERP Software for Your Business
               </div>
             </div>
           )}
@@ -162,7 +162,8 @@ export function AppSidebar({
                   const Icon = ICONS[area.icon];
                   const isAreaActive = area.id === activeArea;
                   const isOpen = !isCompact && expandedArea === area.id;
-                  const hasMultipleTabs = area.tabs.length > 0;
+                  const visibleTabs = area.tabs.filter((tab) => !tab.hidden);
+                  const hasMultipleTabs = visibleTabs.length > 0;
 
                   return (
                     <div key={area.id}>
@@ -241,7 +242,7 @@ export function AppSidebar({
                             className="overflow-hidden"
                           >
                             <div className="mt-1 ml-6 pl-3 border-l border-gray-200 dark:border-gray-800 space-y-0.5">
-                              {area.tabs.map((tab) => {
+                              {visibleTabs.map((tab) => {
                                 const isTabActive =
                                   isAreaActive && tab.id === activeTabId;
                                 const hasDropdown = Boolean(
@@ -340,7 +341,7 @@ export function AppSidebar({
               </div>
               <div>
                 <div className="text-[13.5px] font-semibold text-gray-900 dark:text-white">
-                  Asisten AI Countimo
+                  Asisten AI Nomia
                 </div>
                 <p className="m-0 mt-0.5 text-[12px] leading-snug text-gray-500 dark:text-gray-400">
                   Bantu input faktur, cek stok, &amp; analisis keuangan lokal.

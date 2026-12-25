@@ -7,7 +7,6 @@ import {
   FileText,
   GitFork,
   List,
-  Plus,
   RefreshCw,
   Search,
 } from "lucide-react";
@@ -37,6 +36,64 @@ interface TreeBranch {
   children: TreeBranch[];
 }
 
+interface TreeCopy {
+  title: string;
+  subtitle: string;
+  addButton: string;
+  emptyState: string;
+  newRootTitle: string;
+}
+
+function resolveTreeCopy(schema: UiDoctypeSchema): TreeCopy {
+  switch (schema.slug) {
+    case "employee":
+      return {
+        title: "Struktur & Daftar Karyawan",
+        subtitle: "Kelola data karyawan dan struktur atasan-bawahan (opsional).",
+        addButton: "+ Tambah Karyawan",
+        emptyState:
+          "Belum ada data karyawan. Klik '+ Tambah Karyawan' untuk menambahkan karyawan pertama.",
+        newRootTitle: "Tambah Karyawan Baru",
+      };
+    case "department":
+      return {
+        title: "Struktur Departemen",
+        subtitle: "Kelola departemen dan struktur organisasinya (opsional).",
+        addButton: "+ Tambah Departemen",
+        emptyState:
+          "Belum ada data departemen. Klik '+ Tambah Departemen' untuk menambahkan departemen pertama.",
+        newRootTitle: "Tambah Departemen Baru",
+      };
+    case "account":
+      return {
+        title: "Bagan Akun (COA)",
+        subtitle: "Kelola daftar akun dan struktur bagan akun (COA).",
+        addButton: "+ Tambah Akun Induk",
+        emptyState:
+          "Belum ada akun. Klik '+ Tambah Akun Induk' untuk membuat akun akar pertama.",
+        newRootTitle: "Tambah Akun Induk Baru",
+      };
+    case "cost_center":
+      return {
+        title: "Pusat Biaya",
+        subtitle: "Kelola pusat biaya dan struktur organisasinya (opsional).",
+        addButton: "+ Tambah Pusat Biaya",
+        emptyState:
+          "Belum ada pusat biaya. Klik '+ Tambah Pusat Biaya' untuk menambahkan pusat biaya pertama.",
+        newRootTitle: "Tambah Pusat Biaya Baru",
+      };
+    default:
+      return {
+        title: `Struktur ${schema.label_id}`,
+        subtitle:
+          "Struktur Nested-Set (`lft`/`rgt`) dengan penguncian transaksi aman dan deteksi siklus.",
+        addButton: "Tambah Induk Baru",
+        emptyState: `Belum ada node ${schema.label_id}. Klik "Tambah Induk Baru" untuk membuat akar pohon.`,
+        newRootTitle: "Tambah Node Induk Baru",
+      };
+  }
+}
+
 export function MetadataTreeView({
   schema,
   nodes,
@@ -59,6 +116,7 @@ export function MetadataTreeView({
   const [movingNode, setMovingNode] = useState<string | null>(null);
   const [moveTargetParent, setMoveTargetParent] = useState<string>("");
   const [busy, setBusy] = useState(false);
+  const treeCopy = useMemo(() => resolveTreeCopy(schema), [schema]);
 
   const treeRoots = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -253,7 +311,7 @@ export function MetadataTreeView({
               className="m-0 font-semibold"
               style={{ fontSize: "var(--fs-h1)", color: "var(--text-primary)" }}
             >
-              Pohon Hierarki: {schema.label_id}
+              {treeCopy.title}
             </h1>
             <TermHint
               glossaryKey={schema.glossary_key ?? "nested_set_tree"}
@@ -265,7 +323,7 @@ export function MetadataTreeView({
             className="m-0 mt-0.5"
             style={{ fontSize: "var(--fs-hint)", color: "var(--text-secondary)" }}
           >
-            Struktur Nested-Set (`lft`/`rgt`) dengan penguncian transaksi aman dan deteksi siklus.
+            {treeCopy.subtitle}
           </p>
         </div>
 
@@ -307,8 +365,7 @@ export function MetadataTreeView({
             data-countimo-action={`create_root_${schema.slug}`}
             className="countimo-btn-primary inline-flex items-center gap-1.5 h-10 px-4 cursor-pointer"
           >
-            <Plus size={14} />
-            <span>Tambah Induk Baru</span>
+            <span>{treeCopy.addButton}</span>
           </button>
         </div>
       </div>
@@ -328,7 +385,7 @@ export function MetadataTreeView({
       {newParent !== undefined && (
         <div className="countimo-card p-4 flex flex-wrap items-center gap-3">
           <span className="text-[12.5px] font-semibold">
-            {newParent ? `Tambah Sub-Node di bawah "${newParent}"` : "Tambah Node Induk Baru"}
+            {newParent ? `Tambah Sub-Node di bawah "${newParent}"` : treeCopy.newRootTitle}
           </span>
           <input
             type="text"
@@ -453,9 +510,7 @@ export function MetadataTreeView({
               className="py-10 text-center text-[12.5px]"
               style={{ color: "var(--text-muted)" }}
             >
-              {loading
-                ? "Memuat struktur pohon..."
-                : `Belum ada node ${schema.label_id}. Klik "Tambah Induk Baru" untuk membuat akar pohon.`}
+              {loading ? "Memuat struktur pohon..." : treeCopy.emptyState}
             </div>
           ) : (
             treeRoots.map((branch) => renderBranch(branch, 0))

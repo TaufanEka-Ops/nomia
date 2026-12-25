@@ -33,7 +33,7 @@ run_check() {
   fi
 }
 
-echo "=== Gerbang Otomatis Rilis Countimo ==="
+echo "=== Gerbang Otomatis Rilis Nomia ==="
 
 echo "==> A1 Clean-room (erpnext-harvest tidak dilacak git)"
 TRACKED_HARVEST="$(git ls-files erpnext-harvest/ | wc -l | tr -d ' ')"

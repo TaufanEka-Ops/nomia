@@ -1,5 +1,5 @@
 [Unit]
-Description=Countimo Server - ERP Desktop UMKM Indonesia
+Description=Nomia Server - ERP Software for Your Business
 Documentation=https://countimo.id/docs
 After=network-online.target postgresql.service
 Wants=network-online.target

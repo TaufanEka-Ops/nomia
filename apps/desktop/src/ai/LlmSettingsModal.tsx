@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
+  AlertTriangle,
   CheckCircle2,
   Cloud,
+  Cpu,
+  Download,
   HardDrive,
   KeyRound,
   PlugZap,
@@ -13,6 +16,13 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import {
+  STABILITY_WARNING_TEXT,
+  scanHardwareBrowserFallback,
+  type LocalHardwareScanResult,
+  type OllamaInstallResult,
+  type OllamaModelRecommendation,
+} from "./ollamaHardware";
 
 export type LlmProviderKind = "open_ai_compat" | "gemini" | "anthropic" | "ollama";
 export type LlmSettingsMode = "api" | "ollama" | "custom";
@@ -362,6 +372,13 @@ export function LlmProviderPanel({
   const [models, setModels] = useState<string[]>([]);
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [hwScan, setHwScan] = useState<LocalHardwareScanResult | null>(null);
+  const [hwScanning, setHwScanning] = useState(false);
+  const [hwError, setHwError] = useState<string | null>(null);
+  const [installingOllama, setInstallingOllama] = useState(false);
+  const [confirmInstallOpen, setConfirmInstallOpen] = useState(false);
+  const [installResult, setInstallResult] = useState<OllamaInstallResult | null>(null);
+  const [pullingModel, setPullingModel] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [statusIsError, setStatusIsError] = useState(false);
   const [testResult, setTestResult] = useState<LlmTestResult | null>(null);
@@ -761,7 +778,7 @@ export function LlmProviderPanel({
 
               <FormField
                 label="API Key"
-                hint="Disimpan aman di OS Keyring desktop. Tidak pernah ditulis ke localStorage atau dikirim ke server Countimo."
+                hint="Disimpan aman di OS Keyring desktop. Tidak pernah ditulis ke localStorage atau dikirim ke server Nomia."
               >
                 <input
                   type="password"
@@ -792,8 +809,309 @@ export function LlmProviderPanel({
               <Sparkles size={16} className="mt-0.5 shrink-0" />
               <span>
                 Ollama berjalan lokal di komputer Anda. Tidak perlu API Key dan tidak ada data yang
-                dikirim ke cloud. Pastikan aplikasi Ollama sudah terbuka.
+                dikirim ke cloud. Gunakan <b>Scan Hardware PC</b> untuk rekomendasi model paling cocok.
               </span>
+            </div>
+
+            {/* Peringatan Stabilitas RAM / Tab Browser */}
+            <div
+              data-testid="ollama-stability-warning"
+              className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200"
+            >
+              <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+              <span>{hwScan?.stability_warning ?? STABILITY_WARNING_TEXT}</span>
+            </div>
+
+            {/* Hardware Scanner & Auto-Install Card */}
+            <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-4 space-y-3 dark:border-gray-800 dark:bg-gray-900/50">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Cpu size={16} className="text-brand-500" />
+                  <div>
+                    <div className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+                      Scan Hardware & Rekomendasi Model
+                    </div>
+                    <div className="text-[11px] text-gray-500 dark:text-gray-400">
+                      Otomatis mengurutkan hingga 5 model dari yang paling cerdas dan lancar di PC ini.
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-countimo-action="scan-ollama-hardware"
+                  disabled={hwScanning}
+                  onClick={async () => {
+                    setHwScanning(true);
+                    setHwError(null);
+                    setInstallResult(null);
+                    try {
+                      let result: LocalHardwareScanResult;
+                      if (!(invokeFn === defaultInvoke && browserMode)) {
+                        result = await invokeFn<LocalHardwareScanResult>(
+                          "scan_local_hardware_for_ollama",
+                          { baseUrl: baseUrl.trim() || OLLAMA_DEFAULT_URL },
+                        );
+                      } else {
+                        result = await scanHardwareBrowserFallback(
+                          baseUrl.trim() || OLLAMA_DEFAULT_URL,
+                        );
+                      }
+                      setHwScan(result);
+                      if (result.installed_models.length > 0) {
+                        setModels(result.installed_models);
+                      }
+                    } catch (err) {
+                      setHwError(err instanceof Error ? err.message : String(err));
+                    } finally {
+                      setHwScanning(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-brand-500 px-3 h-8 text-xs font-medium text-white hover:bg-brand-600 cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw size={13} className={hwScanning ? "animate-spin" : ""} />
+                  {hwScanning ? "Memindai..." : "Scan Hardware PC"}
+                </button>
+              </div>
+
+              {hwError && (
+                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950/30 dark:text-red-300">
+                  {hwError}
+                </div>
+              )}
+
+              {hwScan && (
+                <div className="space-y-3">
+                  {/* Compact Hardware Summary */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                    <div className="rounded-lg border border-gray-200 bg-white p-2.5 dark:border-gray-800 dark:bg-gray-900">
+                      <div className="text-[10px] text-gray-500">RAM Total / Tersedia</div>
+                      <div className="font-semibold text-gray-800 dark:text-gray-100">
+                        {hwScan.total_ram_gb.toFixed(1)} / {hwScan.available_ram_gb.toFixed(1)} GB
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-gray-200 bg-white p-2.5 dark:border-gray-800 dark:bg-gray-900">
+                      <div className="text-[10px] text-gray-500">CPU</div>
+                      <div className="font-semibold text-gray-800 dark:text-gray-100 truncate" title={hwScan.cpu_name}>
+                        {hwScan.cpu_cores} core
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-gray-200 bg-white p-2.5 dark:border-gray-800 dark:bg-gray-900">
+                      <div className="text-[10px] text-gray-500">GPU / VRAM</div>
+                      <div className="font-semibold text-gray-800 dark:text-gray-100 truncate">
+                        {hwScan.vram_gb ? `${hwScan.vram_gb.toFixed(1)} GB` : "CPU-only"}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-gray-200 bg-white p-2.5 dark:border-gray-800 dark:bg-gray-900">
+                      <div className="text-[10px] text-gray-500">Status Ollama</div>
+                      <div
+                        className={`font-semibold ${
+                          hwScan.ollama_running
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : hwScan.ollama_installed
+                              ? "text-amber-600 dark:text-amber-400"
+                              : "text-red-600 dark:text-red-400"
+                        }`}
+                      >
+                        {hwScan.ollama_running
+                          ? "Berjalan"
+                          : hwScan.ollama_installed
+                            ? "Terpasang (mati)"
+                            : "Belum terpasang"}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Auto-Install Prompt when Ollama missing */}
+                  {!hwScan.ollama_installed && (
+                    <div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-xs space-y-2 dark:border-sky-500/30 dark:bg-sky-500/10">
+                      <div className="font-semibold text-sky-900 dark:text-sky-200">
+                        Ollama belum terdeteksi di komputer ini.
+                      </div>
+                      {!confirmInstallOpen ? (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmInstallOpen(true)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 h-8 text-xs font-medium text-white hover:bg-sky-700 cursor-pointer"
+                        >
+                          <Download size={13} /> Install Ollama & Hubungkan Otomatis
+                        </button>
+                      ) : (
+                        <div className="space-y-2">
+                          <div className="text-sky-800 dark:text-sky-300">
+                            Nomia akan memasang Ollama dari installer resmi lalu menghubungkan
+                            endpoint <code>{OLLAMA_DEFAULT_URL}</code> secara otomatis. Lanjutkan?
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={installingOllama}
+                              onClick={async () => {
+                                setInstallingOllama(true);
+                                setHwError(null);
+                                try {
+                                  if (!!(invokeFn === defaultInvoke && browserMode)) {
+                                    setInstallResult({
+                                      ok: false,
+                                      installed: false,
+                                      running: false,
+                                      message:
+                                        "Instalasi otomatis hanya tersedia di aplikasi desktop native. Jalankan perintah berikut di terminal Anda:",
+                                      manual_command: "curl -fsSL https://ollama.com/install.sh | sh",
+                                    });
+                                  } else {
+                                    const res = await invokeFn<OllamaInstallResult>(
+                                      "install_and_connect_ollama",
+                                      { baseUrl: baseUrl.trim() || OLLAMA_DEFAULT_URL },
+                                    );
+                                    setInstallResult(res);
+                                    if (res.ok) {
+                                      setBaseUrl(OLLAMA_DEFAULT_URL);
+                                      const rescanned = await invokeFn<LocalHardwareScanResult>(
+                                        "scan_local_hardware_for_ollama",
+                                        { baseUrl: OLLAMA_DEFAULT_URL },
+                                      );
+                                      setHwScan(rescanned);
+                                    }
+                                  }
+                                } catch (err) {
+                                  setHwError(err instanceof Error ? err.message : String(err));
+                                } finally {
+                                  setInstallingOllama(false);
+                                  setConfirmInstallOpen(false);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 h-7 text-xs font-medium text-white cursor-pointer disabled:opacity-60"
+                            >
+                              {installingOllama ? "Memasang..." : "Ya, Install Sekarang"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmInstallOpen(false)}
+                              className="rounded-lg border px-3 h-7 text-xs cursor-pointer"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {installResult && (
+                    <div
+                      className={`rounded-lg border p-3 text-xs space-y-1.5 ${
+                        installResult.ok
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-200"
+                          : "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-200"
+                      }`}
+                    >
+                      <div>{installResult.message}</div>
+                      {installResult.manual_command && (
+                        <code className="block rounded bg-black/10 px-2 py-1 font-mono text-[11px]">
+                          {installResult.manual_command}
+                        </code>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Ranked Recommendations (Max 5) */}
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold text-gray-700 dark:text-gray-200">
+                      Rekomendasi Model (Diurutkan Paling Cerdas & Cocok — Maks. 5)
+                    </div>
+                    <div className="space-y-2" data-testid="ollama-recommendations">
+                      {hwScan.recommendations.map((rec: OllamaModelRecommendation, idx: number) => {
+                        const badgeClass =
+                          rec.tier === "terbaik"
+                            ? "bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/40"
+                            : rec.tier === "menengah"
+                              ? "bg-sky-100 text-sky-800 border-sky-300 dark:bg-sky-500/20 dark:text-sky-300 dark:border-sky-500/40"
+                              : rec.tier === "cukup"
+                                ? "bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/40"
+                                : "bg-red-100 text-red-800 border-red-300 dark:bg-red-500/20 dark:text-red-300 dark:border-red-500/40";
+                        return (
+                          <div
+                            key={rec.model}
+                            className="rounded-lg border border-gray-200 bg-white p-2.5 flex flex-wrap items-center justify-between gap-2 dark:border-gray-800 dark:bg-gray-900"
+                          >
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-[11px] font-bold text-gray-400">
+                                  #{idx + 1}
+                                </span>
+                                <span className="text-xs font-semibold font-mono text-gray-900 dark:text-gray-100">
+                                  {rec.model}
+                                </span>
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${badgeClass}`}>
+                                  {rec.label}
+                                </span>
+                                <span className="text-[10px] text-gray-500">
+                                  ~{rec.est_ram_gb.toFixed(1)} GB
+                                </span>
+                                {rec.installed && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-medium">
+                                    Terpasang
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-gray-500 dark:text-gray-400">
+                                {rec.reason}
+                              </div>
+                              {rec.warning && (
+                                <div className="text-[10px] text-amber-700 dark:text-amber-400 flex items-center gap-1">
+                                  <AlertTriangle size={11} /> {rec.warning}
+                                </div>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              disabled={pullingModel !== null}
+                              onClick={async () => {
+                                setModel(rec.model);
+                                if (rec.installed || !hwScan.ollama_running) {
+                                  setStatusMsg(`Model "${rec.model}" dipilih. Klik Simpan Pengaturan untuk mengaktifkan.`);
+                                  return;
+                                }
+                                if (!!(invokeFn === defaultInvoke && browserMode)) {
+                                  setStatusMsg(
+                                    `Model "${rec.model}" dipilih. Jalankan "ollama pull ${rec.model}" di terminal lalu klik Tes Koneksi.`,
+                                  );
+                                  return;
+                                }
+                                setPullingModel(rec.model);
+                                setHwError(null);
+                                try {
+                                  await invokeFn<MaskedLlmProviderConfig>(
+                                    "pull_and_use_ollama_model",
+                                    {
+                                      baseUrl: baseUrl.trim() || OLLAMA_DEFAULT_URL,
+                                      model: rec.model,
+                                    },
+                                  );
+                                  setStatusMsg(
+                                    `Model "${rec.model}" berhasil ditarik dan langsung diaktifkan!`,
+                                  );
+                                } catch (err) {
+                                  setHwError(err instanceof Error ? err.message : String(err));
+                                } finally {
+                                  setPullingModel(null);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-brand-500/40 bg-brand-50 px-2.5 h-7 text-[11px] font-medium text-brand-700 hover:bg-brand-100 cursor-pointer dark:bg-brand-500/15 dark:text-brand-300 disabled:opacity-50"
+                            >
+                              {pullingModel === rec.model
+                                ? "Menarik..."
+                                : rec.installed
+                                  ? "Pakai Model"
+                                  : "Tarik & Pakai"}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="space-y-4">

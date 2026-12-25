@@ -37,11 +37,129 @@ export interface PrintFormatItem {
   paper_size: string | null;
   standard: string | null;
   disabled: boolean;
+  custom_format?: boolean;
+  has_layout_json?: boolean;
 }
 
 export interface PrintFormatsResponse {
   items: PrintFormatItem[];
   total: number;
+}
+
+export type PrintOrientation = "Portrait" | "Landscape";
+export type PrintAlign = "Left" | "Center" | "Right";
+export type PrintPaperSize =
+  | "A4"
+  | "A5"
+  | "F4"
+  | "Letter"
+  | "Thermal58"
+  | "Thermal80"
+  | { Custom: { width_mm: number; height_mm: number } };
+
+export interface PrintMarginsMm {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export interface PrintLetterHeadSpec {
+  logo: number[] | null;
+  logo_width_mm: number;
+  logo_position: PrintAlign;
+  header_lines: string[];
+  footer_lines: string[];
+}
+
+export interface PrintTableColumn {
+  label: string;
+  label_id: string;
+  width_pct: number;
+  align: PrintAlign;
+  visible: boolean;
+}
+
+export interface PrintSignatureBlock {
+  title: string;
+  name: string;
+}
+
+export type PrintElementLayer = "behind_text" | "in_front";
+export type PrintCanvasElementKind =
+  | "text"
+  | "image"
+  | "rect"
+  | "textbox"
+  | "checkbox"
+  | "signature_box";
+
+export interface PrintCanvasElement {
+  id: string;
+  kind: PrintCanvasElementKind;
+  layer: PrintElementLayer;
+  x_mm: number;
+  y_mm: number;
+  width_mm: number;
+  height_mm: number;
+  opacity: number;
+  rotation_deg: number;
+  text?: string | null;
+  subtext?: string | null;
+  checked?: boolean;
+  font_size_pt?: number | null;
+  bold?: boolean;
+  align?: PrintAlign;
+  color_hex?: string | null;
+  fill_hex?: string | null;
+  border_width_mm?: number | null;
+  image_base64?: string | null;
+  repeat_on_all_pages?: boolean;
+}
+
+export interface PrintBlockBoxMm {
+  x_mm: number;
+  y_mm: number;
+  width_mm: number;
+  height_mm?: number | null;
+}
+
+export interface PrintLayoutSpec {
+  paper_size: PrintPaperSize;
+  orientation: PrintOrientation;
+  margins_mm: PrintMarginsMm;
+  letter_head: PrintLetterHeadSpec;
+  columns: PrintTableColumn[];
+  accent_hex: string;
+  font_name: string;
+  font_size_pt: number;
+  show_page_numbers: boolean;
+  signatures: PrintSignatureBlock[];
+  custom_title?: string | null;
+  show_header_section?: boolean;
+  show_meta_section?: boolean;
+  show_totals_section?: boolean;
+  show_signatures_section?: boolean;
+  block_layouts?: Record<string, PrintBlockBoxMm>;
+  canvas_elements?: PrintCanvasElement[];
+}
+
+export interface PrintFormatDetail {
+  name: string;
+  doc_type: string | null;
+  slug: string;
+  paper_size: string | null;
+  standard: string | null;
+  disabled: boolean;
+  custom_format: boolean;
+  layout: PrintLayoutSpec;
+}
+
+export interface PrintFieldOption {
+  key: string;
+  label: string;
+  category: string;
+  example: string;
 }
 
 export interface PosSubmitOutcome {
@@ -433,6 +551,117 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   return parsed as T;
 }
 
+export type ProductionTrackingStatus = "disiapkan" | "berjalan" | "selesai" | "terkendala";
+
+export interface ProductionTrackingStep {
+  stage_id: string;
+  stage_name: string;
+  selected_subprocesses: string[];
+  active_subprocess: string | null;
+  status: ProductionTrackingStatus;
+  note: string;
+}
+
+export interface ProductionStageMaster {
+  id: string;
+  name: string;
+  sort_order: number;
+  sub_processes: string[];
+  head_user_id: string | null;
+  head_role: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ProductionTemplateItem {
+  id: string;
+  name: string;
+  steps_json: ProductionTrackingStep[];
+  created_by?: string;
+  created_at?: string;
+}
+
+export interface ProductionTrackerOrder {
+  id: string;
+  queue_no: number;
+  order_no: string | null;
+  spk_no: string | null;
+  spk_issued: boolean;
+  customer_name: string;
+  product_name: string;
+  qty: string;
+  uom: string;
+  due_date: string | null;
+  steps_json: ProductionTrackingStep[];
+  current_stage_id: string | null;
+  current_stage_name: string | null;
+  current_subprocess: string | null;
+  status: ProductionTrackingStatus;
+  status_note: string;
+  issue_alert: boolean;
+  pending_update_json: Record<string, unknown> | null;
+  pending_stage_id: string | null;
+  pending_by: string | null;
+  pending_at: string | null;
+  created_by?: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ProductionTrackerSummary {
+  total: number;
+  disiapkan: number;
+  berjalan: number;
+  selesai: number;
+  terkendala: number;
+  pending_confirmation: number;
+}
+
+export interface ProductionOrdersResponse {
+  items: ProductionTrackerOrder[];
+  total: number;
+  summary: ProductionTrackerSummary;
+}
+
+export interface ProductionOrderLog {
+  id: string;
+  tracker_id: string;
+  action: string;
+  stage_name: string | null;
+  subprocess: string | null;
+  status: string | null;
+  note: string;
+  actor_user_id: string;
+  confirmed_by: string | null;
+  created_at: string;
+}
+
+export interface ProductionReferences {
+  sales_orders: Array<{
+    name: string;
+    customer_name: string | null;
+    delivery_date: string | null;
+  }>;
+  work_orders: Array<{
+    name: string;
+    production_item: string | null;
+    qty: string;
+    sales_order: string | null;
+    status: string | null;
+  }>;
+}
+
+export interface ProductionUpdatePayload {
+  stage_id?: string | null;
+  stage_name: string;
+  subprocess?: string | null;
+  status: ProductionTrackingStatus;
+  note: string;
+  spk_issued?: boolean;
+  spk_no?: string | null;
+  steps_json?: ProductionTrackingStep[];
+}
+
 export const apiClient = {
   checkHealth(): Promise<{ status: string; doctypes: number; physical_tables: number }> {
     return requestJson("/api/v0/health");
@@ -549,15 +778,102 @@ export const apiClient = {
     return requestJson("/api/v1/print/formats");
   },
 
+  getPrintFormat(name: string): Promise<PrintFormatDetail> {
+    return requestJson(`/api/v1/print/formats/${encodeURIComponent(name)}`);
+  },
+
+  createPrintFormat(body: {
+    name: string;
+    doc_type: string;
+    disabled?: boolean;
+    layout: PrintLayoutSpec;
+  }): Promise<PrintFormatDetail> {
+    return requestJson("/api/v1/print/formats", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  },
+
+  updatePrintFormat(
+    name: string,
+    body: {
+      name: string;
+      doc_type: string;
+      disabled?: boolean;
+      layout: PrintLayoutSpec;
+    },
+  ): Promise<PrintFormatDetail> {
+    return requestJson(`/api/v1/print/formats/${encodeURIComponent(name)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
+  },
+
+  deletePrintFormat(name: string): Promise<{ deleted: string }> {
+    return requestJson(`/api/v1/print/formats/${encodeURIComponent(name)}`, {
+      method: "DELETE",
+    });
+  },
+
+  duplicatePrintFormat(name: string, newName: string): Promise<PrintFormatDetail> {
+    return requestJson(`/api/v1/print/formats/${encodeURIComponent(name)}/duplicate`, {
+      method: "POST",
+      body: JSON.stringify({ new_name: newName }),
+    });
+  },
+
+  listPrintFields(slug: string): Promise<{ slug: string; fields: PrintFieldOption[] }> {
+    return requestJson(`/api/v1/print/fields/${encodeURIComponent(slug)}`);
+  },
+
+  previewPrintLayout(body: {
+    slug: string;
+    layout: PrintLayoutSpec;
+    doc_name?: string;
+    output?: "html";
+  }): Promise<{ html: string }> {
+    return requestJson("/api/v1/print/preview-layout", {
+      method: "POST",
+      body: JSON.stringify({ ...body, output: "html" }),
+    });
+  },
+
+  async previewPrintLayoutPdf(body: {
+    slug: string;
+    layout: PrintLayoutSpec;
+    doc_name?: string;
+  }): Promise<Blob> {
+    const resp = await authorizedFetch("/api/v1/print/preview-layout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...body, output: "pdf" }),
+    });
+    if (!resp.ok) {
+      const text = await resp.text();
+      let message = `Gagal membuat PDF pratinjau (${resp.status})`;
+      try {
+        const parsed = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+        if (typeof parsed.error === "string") message = parsed.error;
+      } catch {
+        // Keep generic message.
+      }
+      throw new ApiHttpError(resp.status, message);
+    }
+    return resp.blob();
+  },
+
   async printDocPdf(
     slug: string,
     name: string,
-    options: { paper?: string; action?: "pdf" | "preview" | "escpos" } = {},
+    options: { paper?: string; format?: string; action?: "pdf" | "preview" | "escpos" } = {},
   ): Promise<Blob> {
     const action = options.action ?? "pdf";
-    const paper = options.paper ? `?paper=${encodeURIComponent(options.paper)}` : "";
+    const params = new URLSearchParams();
+    if (options.paper) params.set("paper", options.paper);
+    if (options.format) params.set("format", options.format);
+    const qs = params.toString() ? `?${params.toString()}` : "";
     const resp = await authorizedFetch(
-      `/api/v1/print/${encodeURIComponent(slug)}/${encodeURIComponent(name)}/${action}${paper}`,
+      `/api/v1/print/${encodeURIComponent(slug)}/${encodeURIComponent(name)}/${action}${qs}`,
     );
     if (!resp.ok) {
       const text = await resp.text();
@@ -1035,6 +1351,129 @@ export const apiClient = {
     },
   },
 
+  productionTracking: {
+    listStages(): Promise<{ items: ProductionStageMaster[]; total: number }> {
+      return requestJson("/api/v1/production-tracking/stages");
+    },
+
+    createStage(payload: {
+      name: string;
+      sort_order?: number;
+      sub_processes: string[];
+      head_user_id?: string | null;
+      head_role?: string | null;
+    }): Promise<{ item: ProductionStageMaster }> {
+      return requestJson("/api/v1/production-tracking/stages", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    updateStage(
+      id: string,
+      payload: {
+        name: string;
+        sort_order?: number;
+        sub_processes: string[];
+        head_user_id?: string | null;
+        head_role?: string | null;
+      },
+    ): Promise<{ item: ProductionStageMaster }> {
+      return requestJson(`/api/v1/production-tracking/stages/${encodeURIComponent(id)}`, {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    deleteStage(id: string): Promise<{ deleted: string }> {
+      return requestJson(`/api/v1/production-tracking/stages/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+    },
+
+    listTemplates(): Promise<{ items: ProductionTemplateItem[]; total: number }> {
+      return requestJson("/api/v1/production-tracking/templates");
+    },
+
+    createTemplate(payload: {
+      name: string;
+      steps_json: ProductionTrackingStep[];
+    }): Promise<{ item: ProductionTemplateItem }> {
+      return requestJson("/api/v1/production-tracking/templates", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    deleteTemplate(id: string): Promise<{ deleted: string }> {
+      return requestJson(`/api/v1/production-tracking/templates/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+    },
+
+    getReferences(): Promise<ProductionReferences> {
+      return requestJson("/api/v1/production-tracking/references");
+    },
+
+    listOrders(): Promise<ProductionOrdersResponse> {
+      return requestJson("/api/v1/production-tracking/orders");
+    },
+
+    createOrder(payload: {
+      queue_no?: number;
+      order_no?: string | null;
+      spk_no?: string | null;
+      spk_issued?: boolean;
+      customer_name: string;
+      product_name: string;
+      qty?: string | number;
+      uom?: string;
+      due_date?: string | null;
+      steps_json: ProductionTrackingStep[];
+    }): Promise<{ item: ProductionTrackerOrder; id: string }> {
+      return requestJson("/api/v1/production-tracking/orders", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    listOrderLogs(id: string): Promise<{ items: ProductionOrderLog[]; total: number }> {
+      return requestJson(
+        `/api/v1/production-tracking/orders/${encodeURIComponent(id)}/logs`,
+      );
+    },
+
+    submitOrderUpdate(
+      id: string,
+      payload: ProductionUpdatePayload,
+    ): Promise<{
+      item: ProductionTrackerOrder;
+      auto_confirmed: boolean;
+      requires_confirmation: boolean;
+    }> {
+      return requestJson(
+        `/api/v1/production-tracking/orders/${encodeURIComponent(id)}/updates`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        },
+      );
+    },
+
+    confirmOrderUpdate(
+      id: string,
+      payload: { decision: "approve" | "reject"; note?: string },
+    ): Promise<{ item: ProductionTrackerOrder; decision: "approve" | "reject" }> {
+      return requestJson(
+        `/api/v1/production-tracking/orders/${encodeURIComponent(id)}/confirm`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        },
+      );
+    },
+  },
+
   admin: {
     seedIndonesiaCompany(company: string): Promise<Record<string, unknown>> {
       return requestJson("/api/v1/setup/seed-indonesia-company", {
@@ -1248,4 +1687,217 @@ export const apiClient = {
       });
     },
   },
+
+  agentHub: {
+    listSkills(): Promise<{ items: AgentSkillItem[]; total: number }> {
+      return requestJson("/api/v1/agent-hub/skills");
+    },
+    createSkill(payload: {
+      name: string;
+      category?: string;
+      summary?: string;
+      content_md?: string;
+      enabled?: boolean;
+      tags?: string[];
+    }): Promise<{ item: AgentSkillItem }> {
+      return requestJson("/api/v1/agent-hub/skills", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+    updateSkill(
+      id: string,
+      payload: {
+        name: string;
+        category?: string;
+        summary?: string;
+        content_md?: string;
+        enabled?: boolean;
+        tags?: string[];
+      },
+    ): Promise<{ item: AgentSkillItem }> {
+      return requestJson(`/api/v1/agent-hub/skills/${encodeURIComponent(id)}`, {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+    },
+    deleteSkill(id: string): Promise<{ deleted: string }> {
+      return requestJson(`/api/v1/agent-hub/skills/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+    },
+
+    listMcp(): Promise<{ items: AgentMcpItem[]; total: number }> {
+      return requestJson("/api/v1/agent-hub/mcp");
+    },
+    createMcp(payload: {
+      name: string;
+      direction: "client" | "server";
+      transport: "stdio" | "http_sse" | "streamable_http";
+      endpoint_or_cmd: string;
+      description?: string;
+      enabled?: boolean;
+    }): Promise<{ item: AgentMcpItem }> {
+      return requestJson("/api/v1/agent-hub/mcp", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+    deleteMcp(id: string): Promise<{ deleted: string }> {
+      return requestJson(`/api/v1/agent-hub/mcp/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+    },
+    pingMcp(id: string): Promise<{ item: AgentMcpItem }> {
+      return requestJson(`/api/v1/agent-hub/mcp/${encodeURIComponent(id)}/ping`, {
+        method: "POST",
+      });
+    },
+
+    listTools(): Promise<{ tools: AgentToolCatalogItem[]; cli_apis: AgentCliApiItem[] }> {
+      return requestJson("/api/v1/agent-hub/tools");
+    },
+
+    listMemories(): Promise<{
+      items: AgentMemoryItem[];
+      total: number;
+      pending_review: number;
+    }> {
+      return requestJson("/api/v1/agent-hub/memories");
+    },
+    createMemory(payload: {
+      title: string;
+      layer: string;
+      content: string;
+      status?: "approved" | "pending_review" | "rejected";
+      tags?: string[];
+    }): Promise<{ item: AgentMemoryItem }> {
+      return requestJson("/api/v1/agent-hub/memories", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+    updateMemory(
+      id: string,
+      payload: {
+        title?: string;
+        layer?: string;
+        content?: string;
+        status?: "approved" | "pending_review" | "rejected";
+        tags?: string[];
+      },
+    ): Promise<{ item: AgentMemoryItem }> {
+      return requestJson(`/api/v1/agent-hub/memories/${encodeURIComponent(id)}`, {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+    },
+    deleteMemory(id: string): Promise<{ deleted: string }> {
+      return requestJson(`/api/v1/agent-hub/memories/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+    },
+
+    getGraph(): Promise<{ nodes: AgentGraphNode[]; edges: AgentGraphEdge[] }> {
+      return requestJson("/api/v1/agent-hub/graph");
+    },
+    listLogs(): Promise<{ items: AgentHubLogItem[]; total: number }> {
+      return requestJson("/api/v1/agent-hub/logs");
+    },
+    runSelfImproveReview(payload: {
+      transcript_or_note: string;
+      session_id?: string;
+      tags?: string[];
+    }): Promise<{ item: AgentMemoryItem; message: string }> {
+      return requestJson("/api/v1/agent-hub/self-improve/review", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+    getPromptContext(): Promise<{ skill_summaries: string[]; approved_memories: string[] }> {
+      return requestJson("/api/v1/agent-hub/prompt-context");
+    },
+  },
 };
+
+export interface AgentSkillItem {
+  id: string;
+  slug: string;
+  name: string;
+  category: string;
+  summary: string;
+  content_md: string;
+  enabled: boolean;
+  is_builtin: boolean;
+  tags: string[];
+  updated_at: string;
+}
+
+export interface AgentMcpItem {
+  id: string;
+  name: string;
+  direction: "client" | "server";
+  transport: "stdio" | "http_sse" | "streamable_http";
+  endpoint_or_cmd: string;
+  args: string[];
+  description: string;
+  enabled: boolean;
+  status: string;
+  last_checked_at: string | null;
+  last_error: string | null;
+}
+
+export interface AgentToolCatalogItem {
+  id: string;
+  legacy_id: string;
+  requires_confirmation: boolean;
+  risk_class: string;
+  phase1_live: boolean;
+  tier0_only: boolean;
+  description: string;
+}
+
+export interface AgentCliApiItem {
+  id: string;
+  kind: string;
+  target: string;
+  access: string;
+  status: string;
+}
+
+export interface AgentMemoryItem {
+  id: string;
+  title: string;
+  layer: string;
+  content: string;
+  status: "approved" | "pending_review" | "rejected";
+  source_session: string | null;
+  tags: string[];
+  created_by: string;
+  reviewed_by: string | null;
+  updated_at: string;
+}
+
+export interface AgentGraphNode {
+  id: string;
+  label: string;
+  kind: "skill" | "memory" | "mcp";
+  group: string;
+  status?: string;
+  active: boolean;
+}
+
+export interface AgentGraphEdge {
+  source: string;
+  target: string;
+  relation: string;
+}
+
+export interface AgentHubLogItem {
+  id: string;
+  event_type: string;
+  actor: string;
+  summary: string;
+  detail: Record<string, unknown>;
+  created_at: string;
+}

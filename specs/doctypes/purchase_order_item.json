@@ -158,7 +158,7 @@
     {
       "fieldname": "item_code",
       "fieldtype": "Link",
-      "label_id": "Barang Kode",
+      "label_id": "Kode Barang",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -208,7 +208,7 @@
     {
       "fieldname": "item_name",
       "fieldtype": "Data",
-      "label_id": "Barang Nama",
+      "label_id": "Nama Barang",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -308,7 +308,7 @@
     {
       "fieldname": "schedule_date",
       "fieldtype": "Date",
-      "label_id": "Wajib berdasarkan",
+      "label_id": "Tanggal Dibutuhkan",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -685,7 +685,7 @@
     {
       "fieldname": "conversion_factor",
       "fieldtype": "Float",
-      "label_id": "Satuan (UOM) Konversi Factor",
+      "label_id": "Faktor Konversi Satuan",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -1228,7 +1228,7 @@
     {
       "fieldname": "rate",
       "fieldtype": "Currency",
-      "label_id": "Tarif",
+      "label_id": "Harga Satuan",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -1326,7 +1326,7 @@
     {
       "fieldname": "base_rate",
       "fieldtype": "Currency",
-      "label_id": "Tarif (Perusahaan Mata Uang)",
+      "label_id": "Harga Satuan (IDR)",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -1350,7 +1350,7 @@
     {
       "fieldname": "base_amount",
       "fieldtype": "Currency",
-      "label_id": "Jumlah (Perusahaan Mata Uang)",
+      "label_id": "Jumlah (IDR)",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -1662,7 +1662,7 @@
     {
       "fieldname": "warehouse",
       "fieldtype": "Link",
-      "label_id": "Target Gudang",
+      "label_id": "Gudang Tujuan",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,

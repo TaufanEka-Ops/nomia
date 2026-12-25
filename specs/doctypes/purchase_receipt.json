@@ -164,7 +164,7 @@
     {
       "fieldname": "supplier_delivery_note",
       "fieldtype": "Data",
-      "label_id": "Pemasok Pengiriman Catatan",
+      "label_id": "No. Surat Jalan Pemasok",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -771,7 +771,7 @@
     {
       "fieldname": "ignore_pricing_rule",
       "fieldtype": "Check",
-      "label_id": "Ignore Pricing Aturan",
+      "label_id": "Abaikan Aturan Harga",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -1213,7 +1213,7 @@
     {
       "fieldname": "base_total",
       "fieldtype": "Currency",
-      "label_id": "Total Perusahaan Mata Uang",
+      "label_id": "Subtotal (IDR)",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -1829,7 +1829,7 @@
     {
       "fieldname": "in_words",
       "fieldtype": "Data",
-      "label_id": "Dalam Words",
+      "label_id": "Terbilang",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -2015,7 +2015,7 @@
     {
       "fieldname": "base_in_words",
       "fieldtype": "Data",
-      "label_id": "Dalam Words",
+      "label_id": "Terbilang",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -2269,7 +2269,7 @@
     {
       "fieldname": "sec_tax_breakup",
       "fieldtype": "Section Break",
-      "label_id": "Pajak Breakup",
+      "label_id": "Rincian Pajak",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -2645,7 +2645,7 @@
     {
       "fieldname": "contact_mobile",
       "fieldtype": "Small Text",
-      "label_id": "HP Nomor",
+      "label_id": "Nomor HP",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -2693,7 +2693,7 @@
     {
       "fieldname": "section_break_98",
       "fieldtype": "Section Break",
-      "label_id": "Pengiriman Alamat",
+      "label_id": "Alamat Pengiriman",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -2817,7 +2817,7 @@
     {
       "fieldname": "shipping_address_display",
       "fieldtype": "Text Editor",
-      "label_id": "Pengiriman Alamat",
+      "label_id": "Alamat Pengiriman",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,

@@ -401,7 +401,7 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
             1,
             30,
             bytes,
-            Some("Countimo".to_owned()),
+            Some("Nomia".to_owned()),
             username.to_owned(),
         )
         .map_err(|e| RbacError::Validation(format!("gagal membuat TOTP: {e}")))?;
@@ -421,7 +421,7 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
             1,
             30,
             bytes,
-            Some("Countimo".to_owned()),
+            Some("Nomia".to_owned()),
             username.to_owned(),
         ) else {
             return false;
@@ -1529,7 +1529,7 @@ pub fn generate_totp_code(
         1,
         30,
         bytes,
-        Some("Countimo".to_owned()),
+        Some("Nomia".to_owned()),
         username.to_owned(),
     )
     .map_err(|e| RbacError::Validation(format!("gagal membuat TOTP: {e}")))?;

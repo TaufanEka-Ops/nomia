@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Bell,
   BookOpenCheck,
@@ -7,19 +7,51 @@ import {
   LogOut,
   Menu,
   Moon,
+  RefreshCw,
   Search,
   Settings,
   ShieldCheck,
   Sparkles,
   Sun,
 } from "lucide-react";
+import { apiClient } from "../engine/apiClient";
 import { useTheme } from "../theme/ThemeProvider";
+
+function relativeNotificationTime(raw: unknown): string {
+  if (typeof raw !== "string" || !raw) return "Terbaru";
+  const ts = Date.parse(raw);
+  if (Number.isNaN(ts)) return "Terbaru";
+  const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+  if (diffMin < 1) return "Baru saja";
+  if (diffMin < 60) return `${diffMin} menit lalu`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `${diffHours} jam lalu`;
+  return `${Math.floor(diffHours / 24)} hari lalu`;
+}
+
+function tierBadgeLabel(tier: string | null | undefined, isTier0: boolean): string | null {
+  switch (tier) {
+    case "tier0_admin_server":
+      return "Admin Server (Tier 0)";
+    case "tier1_admin_ops":
+      return "Admin Operasional (Tier 1)";
+    case "tier2_head":
+      return "Kepala Divisi (Tier 2)";
+    case "tier3_staff":
+      return "Staf (Tier 3)";
+    case "tier4_auditor":
+      return "Auditor (Tier 4)";
+    default:
+      return isTier0 ? "Admin Server (Tier 0)" : null;
+  }
+}
 
 interface AppHeaderProps {
   sidebarCollapsed: boolean;
   aiOpen: boolean;
   serverOnline: boolean | null;
   isTier0?: boolean;
+  tier?: string | null;
   adminOpen?: boolean;
   username?: string | null;
   userRole?: string | null;
@@ -37,6 +69,7 @@ export function AppHeader({
   aiOpen,
   serverOnline,
   isTier0 = false,
+  tier,
   adminOpen = false,
   username,
   userRole,
@@ -50,7 +83,11 @@ export function AppHeader({
 }: AppHeaderProps) {
   const { theme, toggleTheme, beginnerGuideMode, setBeginnerGuideMode } = useTheme();
   const [profileOpen, setProfileOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState<Record<string, unknown>[]>([]);
+  const [notifLoading, setNotifLoading] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const notifRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!profileOpen) return;
@@ -63,7 +100,35 @@ export function AppHeader({
     return () => window.removeEventListener("mousedown", onOutside);
   }, [profileOpen]);
 
+  useEffect(() => {
+    if (!notifOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onOutside);
+    return () => window.removeEventListener("mousedown", onOutside);
+  }, [notifOpen]);
+
+  const loadNotifications = useCallback(async () => {
+    if (serverOnline === false) {
+      setNotifications([]);
+      return;
+    }
+    setNotifLoading(true);
+    try {
+      const res = await apiClient.phase3.listNotificationLogs();
+      setNotifications(res.items ?? []);
+    } catch {
+      setNotifications([]);
+    } finally {
+      setNotifLoading(false);
+    }
+  }, [serverOnline]);
+
   const displayName = username || "Pengguna";
+  const tierLabel = tierBadgeLabel(tier, isTier0);
   const initials = displayName
     .split(/[\s._@]+/)
     .filter(Boolean)
@@ -103,9 +168,9 @@ export function AppHeader({
         <span
           title={
             serverOnline === true
-              ? "Server Countimo Terhubung"
+              ? "Server Nomia Terhubung"
               : serverOnline === false
-                ? "Server Countimo Offline"
+                ? "Server Nomia Offline"
                 : "Memeriksa Koneksi Server..."
           }
           className={`hidden 2xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-medium shrink-0 ${
@@ -183,16 +248,101 @@ export function AppHeader({
           {theme === "light" ? <Moon size={17} /> : <Sun size={17} />}
         </button>
 
-        <button
-          type="button"
-          aria-label="Notifikasi"
-          className="relative w-10 h-10 rounded-full border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800 flex items-center justify-center cursor-pointer transition-colors"
-        >
-          <Bell size={17} />
-          {serverOnline === false && (
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-orange-400 ring-2 ring-white dark:ring-gray-900" />
+        <div className="relative" ref={notifRef}>
+          <button
+            type="button"
+            aria-label="Notifikasi"
+            aria-expanded={notifOpen}
+            onClick={() => {
+              const next = !notifOpen;
+              setNotifOpen(next);
+              if (next && serverOnline !== false) void loadNotifications();
+            }}
+            className={`relative w-10 h-10 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
+              notifOpen
+                ? "border-brand-300 bg-brand-50 text-brand-600 dark:border-brand-500/40 dark:bg-brand-500/15 dark:text-brand-400"
+                : "border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800"
+            }`}
+          >
+            <Bell size={17} />
+            {serverOnline === false && (
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-orange-400 ring-2 ring-white dark:ring-gray-900" />
+            )}
+          </button>
+
+          {notifOpen && (
+            <div
+              data-testid="notif-popover"
+              className="absolute right-0 mt-2 w-80 rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-2 z-50"
+              style={{ boxShadow: "var(--shadow-popover)" }}
+            >
+              <div className="flex items-center justify-between gap-2 px-2.5 py-2 border-b border-gray-100 dark:border-gray-800">
+                <span className="text-[13px] font-semibold text-gray-900 dark:text-white">
+                  Notifikasi &amp; Pengumuman
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void loadNotifications()}
+                  disabled={notifLoading}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw size={11} className={notifLoading ? "animate-spin" : ""} />
+                  Muat Ulang
+                </button>
+              </div>
+
+              {serverOnline === false && (
+                <div className="mx-1 mt-2 p-2.5 rounded-xl border border-amber-200 bg-amber-50 text-[11.5px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+                  Server Nomia sedang offline — periksa koneksi server.
+                </div>
+              )}
+
+              {notifLoading ? (
+                <div className="px-3 py-6 text-center text-[12px] text-gray-500 dark:text-gray-400">
+                  Memuat notifikasi...
+                </div>
+              ) : notifications.length === 0 ? (
+                <div className="px-3 py-6 flex flex-col items-center gap-2 text-center">
+                  <Bell size={22} className="text-gray-300 dark:text-gray-600" />
+                  <span className="text-[12px] text-gray-500 dark:text-gray-400">
+                    Belum ada notifikasi atau pengumuman baru.
+                  </span>
+                </div>
+              ) : (
+                <ul className="mt-1 max-h-80 overflow-y-auto divide-y divide-gray-100 dark:divide-gray-800">
+                  {notifications.slice(0, 10).map((item, idx) => {
+                    const title = String(
+                      item.title ?? item.subject ?? item.type ?? "Notifikasi baru",
+                    );
+                    const unread = item.read === false;
+                    return (
+                      <li
+                        key={String(item.name ?? idx)}
+                        className="px-2.5 py-2 flex items-start gap-2"
+                      >
+                        <span
+                          className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${
+                            unread ? "bg-brand-500" : "bg-gray-300 dark:bg-gray-600"
+                          }`}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[12px] font-medium text-gray-800 dark:text-gray-200 break-words">
+                            {title}
+                          </div>
+                          <div className="text-[10.5px] text-gray-500 dark:text-gray-400 mt-0.5 flex items-center gap-1.5">
+                            <span>{relativeNotificationTime(item.creation)}</span>
+                            <span>•</span>
+                            <span>{unread ? "Belum dibaca" : "Sudah dibaca"}</span>
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
           )}
-        </button>
+        </div>
 
         <button
           type="button"
@@ -241,6 +391,14 @@ export function AppHeader({
                 <div className="text-[12px] text-gray-500 dark:text-gray-400 truncate">
                   {userRole || (isTier0 ? "Admin Server (Tier 0)" : "Pengguna ERP")}
                 </div>
+                {tierLabel && (
+                  <span
+                    data-testid="profile-tier-badge"
+                    className="inline-flex items-center mt-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-brand-50 text-brand-600 border border-brand-100 dark:bg-brand-500/15 dark:text-brand-300 dark:border-brand-500/30"
+                  >
+                    {tierLabel}
+                  </span>
+                )}
               </div>
 
               {onOpenSettings && (

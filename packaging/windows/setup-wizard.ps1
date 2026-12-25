@@ -1,4 +1,4 @@
-# Wizard setup Countimo Server untuk Windows.
+﻿# Wizard setup Countimo Server untuk Windows.
 # Dipanggil otomatis oleh installer NSIS setelah berkas disalin, atau manual:
 #   powershell -ExecutionPolicy Bypass -File setup-wizard.ps1 -InstallDir "C:\Program Files\Countimo Server"
 param(
@@ -166,7 +166,7 @@ function Provision-Database([string]$ConfigPath) {
 
 function Configure-Network([string]$ConfigPath, [string]$DataDir) {
     Write-Host ""
-    Write-Host "Pilih mode akses Countimo Server:"
+    Write-Host "Pilih mode akses Nomia Server:"
     Write-Host "  1. Lokal saja (127.0.0.1:8443) - disarankan"
     Write-Host "  2. LAN kantor (0.0.0.0:8443)"
     Write-Host "  3. Tunnel Online cloudflared"
@@ -176,7 +176,7 @@ function Configure-Network([string]$ConfigPath, [string]$DataDir) {
         "2" {
             Set-EnvValue $ConfigPath "COUNTIMO_BIND" "0.0.0.0:8443"
             Write-Host "Buka firewall privat untuk LAN:"
-            Write-Host "  New-NetFirewallRule -DisplayName 'Countimo Server (LAN)' -Direction Inbound -Protocol TCP -LocalPort 8443 -Action Allow -Profile Private"
+            Write-Host "  New-NetFirewallRule -DisplayName 'Nomia Server (LAN)' -Direction Inbound -Protocol TCP -LocalPort 8443 -Action Allow -Profile Private"
         }
         "3" {
             $hostname = Read-Host "Nama host publik cloudflared (mis. erp.toko.id)"
@@ -243,8 +243,8 @@ function Install-Service([string]$InstallDir) {
         & sc.exe delete $ServiceName | Out-Null
         Start-Sleep -Seconds 1
     }
-    New-Service -Name $ServiceName -BinaryPathName "`"$serviceExe`"" -DisplayName "Countimo Server (ERP Desktop UMKM Indonesia)" -StartupType Automatic | Out-Null
-    & sc.exe description $ServiceName "Server self-hosted Countimo untuk UMKM Indonesia (Axum + PostgreSQL 16)." | Out-Null
+    New-Service -Name $ServiceName -BinaryPathName "`"$serviceExe`"" -DisplayName "Nomia Server (ERP Software for Your Business)" -StartupType Automatic | Out-Null
+    & sc.exe description $ServiceName "Server self-hosted Nomia — ERP Software for Your Business (Axum + PostgreSQL 16)." | Out-Null
     & sc.exe failure $ServiceName reset= 86400 actions= restart/5000/restart/5000/restart/5000 | Out-Null
 }
 
@@ -272,7 +272,7 @@ $serverExe = Join-Path $InstallDir "countimo-server.exe"
 if (-not (Test-Path $serverExe)) { throw "countimo-server.exe tidak ditemukan di $InstallDir" }
 
 Write-Host ""
-Write-Host "=== Wizard Setup Countimo Server ==="
+Write-Host "=== Wizard Setup Nomia Server ==="
 Write-Host "InstallDir : $InstallDir"
 Write-Host "ConfigPath : $ConfigPath"
 Write-Host "DataDir    : $DataDir"
@@ -332,7 +332,7 @@ if (-not $SkipServiceStart -and $dbReady) {
 Write-Host ""
 Write-Host "=== Selesai ==="
 Write-Host "Langkah berikutnya:"
-Write-Host "  1. Buka Countimo Desktop di PC server yang sama (koneksi loopback)."
+Write-Host "  1. Buka Nomia Desktop di PC server yang sama (koneksi loopback)."
 Write-Host "  2. Pilih Setup Awal Admin Server, tempel token dari: $((Join-Path $DataDir 'setup_token.txt'))"
 Write-Host "  3. Isi username, password kuat, kode TOTP, dan simpan 8 recovery codes."
 Write-Host "  4. Periksa server: & `"$serverExe`" doctor (dengan COUNTIMO_CONFIG=$ConfigPath)"

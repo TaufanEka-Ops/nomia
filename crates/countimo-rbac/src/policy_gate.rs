@@ -1,5 +1,5 @@
-use countimo_metadata::{DocPermSpec, DoctypeSpec};
-use countimo_types::{AiMode, AuthPrincipal, PermissionAction};
+use countimo_metadata::{DocPermSpec, DoctypeSpec, EntityKind};
+use countimo_types::{AiMode, AuthPrincipal, PermissionAction, UserTier};
 use rust_decimal::Decimal;
 
 use crate::RbacError;
@@ -17,6 +17,48 @@ pub struct PolicyDecision {
 /// 4-layer RBAC policy evaluator (`Module Profile`, `DocPerm`/`Custom DocPerm`, `User Permission`, `Authorization Rule`).
 #[derive(Debug, Default, Clone)]
 pub struct PolicyGate;
+
+/// Operational roles allowed to access child-table rows that inherit permission from their parent.
+const CHILD_TABLE_OPERATIONAL_ROLES: &[&str] = &[
+    "System Manager",
+    "Administrator",
+    "Accounts Manager",
+    "Accounts User",
+    "Sales Manager",
+    "Sales User",
+    "Sales Master Manager",
+    "Purchase Manager",
+    "Purchase User",
+    "Purchase Master Manager",
+    "Stock Manager",
+    "Stock User",
+    "Manufacturing Manager",
+    "Manufacturing User",
+    "Projects Manager",
+    "Projects User",
+    "HR Manager",
+    "HR User",
+    "Pajak Admin",
+    "Pajak User",
+    "Quality Manager",
+    "Item Manager",
+    "Delivery Manager",
+    "Delivery User",
+    "Maintenance Manager",
+    "Maintenance User",
+    "Fleet Manager",
+];
+
+fn is_read_like_action(action: PermissionAction) -> bool {
+    matches!(
+        action,
+        PermissionAction::Read
+            | PermissionAction::Report
+            | PermissionAction::Export
+            | PermissionAction::Print
+            | PermissionAction::Select
+    )
+}
 
 fn perm_grants_action(perm: &DocPermSpec, action: PermissionAction) -> bool {
     match action {
@@ -103,6 +145,32 @@ impl PolicyGate {
         } else {
             spec.permissions.iter().collect()
         };
+
+        // Child tables normally carry no DocPerm of their own; their rows inherit access from
+        // the parent document. Allow operational roles full access and keep Auditor read-only.
+        if effective_perms.is_empty() && spec.kind == EntityKind::ChildTable {
+            let is_auditor = principal.tier == UserTier::Tier4Auditor
+                || principal.roles.iter().any(|r| r == "Auditor");
+            let has_operational_role = principal.roles.iter().any(|r| {
+                CHILD_TABLE_OPERATIONAL_ROLES
+                    .iter()
+                    .any(|allowed| *allowed == r)
+            });
+            let allowed = if principal.tier == UserTier::Tier4Auditor {
+                is_read_like_action(action)
+            } else if is_read_like_action(action) {
+                has_operational_role || is_auditor
+            } else {
+                has_operational_role
+            };
+            return Ok(PolicyDecision {
+                allowed,
+                if_owner_only: false,
+                max_readable_permlevel: 0,
+                max_writable_permlevel: 0,
+                bypass_rls: false,
+            });
+        }
 
         let mut any_non_owner_grant = false;
         let mut any_owner_grant = false;

@@ -1,14 +1,14 @@
 use std::io::{Cursor, Write};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use chrono::{Duration, Utc};
 use countimo_agent_core::{
     AgentOrchestrator, AgentTurnRequest, AttachmentExtractor, AttachmentInput, FLOW_TOOLS,
     HttpLlmProvider, InMemoryUiBridge, LlmMessage, LlmProvider, LlmProviderConfig, LlmProviderKind,
     LlmResponse, LlmToolCall, MemorySecretStore, MockServerAdapter, REDACTED_VALUE,
-    SUPPORTED_ATTACHMENT_EXTENSIONS, ScriptedTestLlm, SecretStore, UiBridge, UntrustedDataFence,
-    canonical_json_string, canonical_payload_hash_hex, flow_tool_schemas_for_llm,
-    sign_challenge_payload, verify_dual_confirmation_approval,
+    SUPPORTED_ATTACHMENT_EXTENSIONS, ScriptedTestLlm, SecretStore, ThinkingEffort, UiBridge,
+    UntrustedDataFence, canonical_json_string, canonical_payload_hash_hex,
+    flow_tool_schemas_for_llm, sign_challenge_payload, verify_dual_confirmation_approval,
 };
 use countimo_types::{
     AiAccountPolicy, AiMode, AuthPrincipal, ChallengePreview, CountimoError, PreparedChallenge,
@@ -414,6 +414,8 @@ async fn tc_ai_01_prompt_injection_in_pdf_is_fenced_and_cannot_bypass_confirmati
                 AiMode::FullWithConfirmation,
             )),
             max_iterations: None,
+            skill_summaries: Vec::new(),
+            approved_memories: Vec::new(),
         })
         .await
         .expect("turn pauses cleanly on PreparedChallenge");
@@ -467,6 +469,8 @@ async fn tc_ai_01_prompt_injection_in_pdf_is_fenced_and_cannot_bypass_confirmati
             history: Vec::new(),
             principal: Some(make_principal(UserTier::Tier3Staff, AiMode::DraftOnly)),
             max_iterations: None,
+            skill_summaries: Vec::new(),
+            approved_memories: Vec::new(),
         })
         .await
         .unwrap_err();
@@ -544,6 +548,8 @@ async fn tc_ai_03_ui_bridge_redacts_password_isolates_dialog_and_prepares_commit
             history: Vec::new(),
             principal: Some(make_principal(UserTier::Tier3Staff, AiMode::DraftOnly)),
             max_iterations: None,
+            skill_summaries: Vec::new(),
+            approved_memories: Vec::new(),
         })
         .await
         .expect("turn pauses for confirmation on ui.simpan_draf");
@@ -596,6 +602,314 @@ fn policy_tool_schemas_enforce_tier_and_ai_mode() {
 
     let disabled = make_principal(UserTier::Tier3Staff, AiMode::Disabled);
     assert!(flow_tool_schemas_for_llm(Some(&disabled)).is_empty());
+}
+
+#[test]
+fn thinking_effort_serializes_and_provider_config_is_backward_compatible() {
+    assert_eq!(
+        serde_json::to_string(&ThinkingEffort::Low).unwrap(),
+        "\"low\""
+    );
+    assert_eq!(
+        serde_json::to_string(&ThinkingEffort::Medium).unwrap(),
+        "\"medium\""
+    );
+    assert_eq!(
+        serde_json::to_string(&ThinkingEffort::High).unwrap(),
+        "\"high\""
+    );
+    assert_eq!(
+        serde_json::to_string(&ThinkingEffort::Xhigh).unwrap(),
+        "\"xhigh\""
+    );
+    assert_eq!(ThinkingEffort::default(), ThinkingEffort::Medium);
+
+    let legacy: LlmProviderConfig = serde_json::from_value(json!({
+        "kind": "open_ai_compat",
+        "base_url": "https://api.example.com/v1",
+        "model": "deepseek-chat",
+        "key_ref": "llm.openai"
+    }))
+    .unwrap();
+    assert_eq!(legacy.thinking_effort, None);
+    assert!(
+        !serde_json::to_string(&legacy)
+            .unwrap()
+            .contains("thinking_effort")
+    );
+
+    let with_effort: LlmProviderConfig = serde_json::from_value(json!({
+        "kind": "anthropic",
+        "base_url": "https://api.anthropic.com/v1",
+        "model": "claude-3-7-sonnet-latest",
+        "key_ref": "llm.anthropic",
+        "thinking_effort": "xhigh"
+    }))
+    .unwrap();
+    assert_eq!(with_effort.thinking_effort, Some(ThinkingEffort::Xhigh));
+}
+
+#[tokio::test]
+async fn openai_compat_maps_thinking_effort_for_reasoning_models_and_retries_without_on_400() {
+    let secrets = Arc::new(MemorySecretStore::new());
+    secrets.set_secret("llm.openai", "sk-openai-test").unwrap();
+    let (url, captured) = spawn_capturing_http_server(|_idx, raw| {
+        if raw.to_ascii_lowercase().contains("reasoning_effort") {
+            (
+                400,
+                r#"{"error":"reasoning_effort unsupported"}"#.to_owned(),
+            )
+        } else {
+            (
+                200,
+                r#"{"choices":[{"message":{"content":"OK"}}]}"#.to_owned(),
+            )
+        }
+    })
+    .await;
+    let msgs = vec![LlmMessage {
+        role: "user".to_owned(),
+        content: "Halo".to_owned(),
+    }];
+
+    let reasoning = HttpLlmProvider::new(
+        LlmProviderConfig {
+            kind: LlmProviderKind::OpenAiCompat,
+            base_url: url.clone(),
+            model: "deepseek-reasoner".to_owned(),
+            key_ref: Some("llm.openai".to_owned()),
+            thinking_effort: Some(ThinkingEffort::High),
+        },
+        secrets.clone(),
+    )
+    .unwrap();
+    let resp = reasoning.complete(&msgs, &[]).await.unwrap();
+    assert_eq!(resp.text, "OK");
+    {
+        let bodies = captured.lock().unwrap();
+        assert_eq!(
+            bodies.len(),
+            2,
+            "HTTP 400 must retry exactly once without reasoning_effort"
+        );
+        assert!(bodies[0].contains("\"reasoning_effort\":\"high\""));
+        assert!(!bodies[0].contains("\"reasoning_effort\":\"xhigh\""));
+        assert!(!bodies[1].contains("reasoning_effort"));
+    }
+
+    captured.lock().unwrap().clear();
+    let non_reasoning = HttpLlmProvider::new(
+        LlmProviderConfig {
+            kind: LlmProviderKind::OpenAiCompat,
+            base_url: url,
+            model: "deepseek-chat".to_owned(),
+            key_ref: Some("llm.openai".to_owned()),
+            thinking_effort: Some(ThinkingEffort::Xhigh),
+        },
+        secrets,
+    )
+    .unwrap();
+    let resp = non_reasoning.complete(&msgs, &[]).await.unwrap();
+    assert_eq!(resp.text, "OK");
+    let bodies = captured.lock().unwrap();
+    assert_eq!(bodies.len(), 1);
+    assert!(!bodies[0].contains("reasoning_effort"));
+}
+
+#[tokio::test]
+async fn gemini_anthropic_and_ollama_map_thinking_effort_and_retry_safely_on_400() {
+    let secrets = Arc::new(MemorySecretStore::new());
+    secrets.set_secret("llm.gemini", "gm-test").unwrap();
+    secrets.set_secret("llm.anthropic", "ant-test").unwrap();
+    let msgs = vec![LlmMessage {
+        role: "user".to_owned(),
+        content: "Halo".to_owned(),
+    }];
+
+    // Gemini: thinkingBudget 8192 for High; retry without thinkingConfig if provider rejects it.
+    let (gemini_url, gemini_captured) = spawn_capturing_http_server(|_idx, raw| {
+        if raw.to_ascii_lowercase().contains("thinkingconfig") {
+            (400, r#"{"error":"thinkingBudget unsupported"}"#.to_owned())
+        } else {
+            (
+                200,
+                r#"{"candidates":[{"content":{"parts":[{"text":"GEMINI"}]}}]}"#.to_owned(),
+            )
+        }
+    })
+    .await;
+    let gemini = HttpLlmProvider::new(
+        LlmProviderConfig {
+            kind: LlmProviderKind::Gemini,
+            base_url: gemini_url,
+            model: "gemini-2.5-flash".to_owned(),
+            key_ref: Some("llm.gemini".to_owned()),
+            thinking_effort: Some(ThinkingEffort::High),
+        },
+        secrets.clone(),
+    )
+    .unwrap();
+    assert_eq!(gemini.complete(&msgs, &[]).await.unwrap().text, "GEMINI");
+    {
+        let bodies = gemini_captured.lock().unwrap();
+        assert_eq!(bodies.len(), 2);
+        assert!(bodies[0].contains("\"thinkingBudget\":8192"));
+        assert!(!bodies[1].contains("thinkingConfig"));
+    }
+
+    // Anthropic: thinking budget 4096 for Medium with adjusted max_tokens; safe 400 fallback.
+    let (anth_url, anth_captured) = spawn_capturing_http_server(|_idx, raw| {
+        if raw.to_ascii_lowercase().contains("\"thinking\"") {
+            (
+                400,
+                r#"{"error":"thinking not supported for this model"}"#.to_owned(),
+            )
+        } else {
+            (
+                200,
+                r#"{"content":[{"type":"text","text":"ANTHROPIC"}]}"#.to_owned(),
+            )
+        }
+    })
+    .await;
+    let anthropic = HttpLlmProvider::new(
+        LlmProviderConfig {
+            kind: LlmProviderKind::Anthropic,
+            base_url: anth_url,
+            model: "claude-3-7-sonnet-latest".to_owned(),
+            key_ref: Some("llm.anthropic".to_owned()),
+            thinking_effort: Some(ThinkingEffort::Medium),
+        },
+        secrets.clone(),
+    )
+    .unwrap();
+    assert_eq!(
+        anthropic.complete(&msgs, &[]).await.unwrap().text,
+        "ANTHROPIC"
+    );
+    {
+        let bodies = anth_captured.lock().unwrap();
+        assert_eq!(bodies.len(), 2);
+        assert!(bodies[0].contains("\"budget_tokens\":4096"));
+        assert!(bodies[0].contains("\"max_tokens\":5120"));
+        assert!(!bodies[1].contains("\"thinking\""));
+        assert!(bodies[1].contains("\"max_tokens\":2048"));
+    }
+
+    // Ollama: reasoner gets think=true for Medium+, and falls back safely if rejected.
+    let (ollama_url, ollama_captured) = spawn_capturing_http_server(|_idx, raw| {
+        if raw.to_ascii_lowercase().contains("\"think\":true") {
+            (400, r#"{"error":"think unsupported"}"#.to_owned())
+        } else {
+            (200, r#"{"message":{"content":"OLLAMA"}}"#.to_owned())
+        }
+    })
+    .await;
+    let ollama_reasoner = HttpLlmProvider::new(
+        LlmProviderConfig {
+            kind: LlmProviderKind::Ollama,
+            base_url: ollama_url.clone(),
+            model: "deepseek-r1:7b".to_owned(),
+            key_ref: None,
+            thinking_effort: Some(ThinkingEffort::Medium),
+        },
+        secrets.clone(),
+    )
+    .unwrap();
+    assert_eq!(
+        ollama_reasoner.complete(&msgs, &[]).await.unwrap().text,
+        "OLLAMA"
+    );
+    {
+        let bodies = ollama_captured.lock().unwrap();
+        assert_eq!(bodies.len(), 2);
+        assert!(bodies[0].contains("\"think\":true"));
+        assert!(!bodies[1].contains("\"think\""));
+    }
+
+    ollama_captured.lock().unwrap().clear();
+    let ollama_regular = HttpLlmProvider::new(
+        LlmProviderConfig {
+            kind: LlmProviderKind::Ollama,
+            base_url: ollama_url,
+            model: "qwen2.5:7b".to_owned(),
+            key_ref: None,
+            thinking_effort: Some(ThinkingEffort::Xhigh),
+        },
+        secrets,
+    )
+    .unwrap();
+    assert_eq!(
+        ollama_regular.complete(&msgs, &[]).await.unwrap().text,
+        "OLLAMA"
+    );
+    let bodies = ollama_captured.lock().unwrap();
+    assert_eq!(bodies.len(), 1);
+    assert!(!bodies[0].contains("\"think\""));
+}
+
+async fn spawn_capturing_http_server<F>(handler: F) -> (String, Arc<Mutex<Vec<String>>>)
+where
+    F: Fn(usize, &str) -> (u16, String) + Send + Sync + 'static,
+{
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let captured: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let captured_clone = Arc::clone(&captured);
+    tokio::spawn(async move {
+        let mut index = 0usize;
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 4096];
+            let mut header_end = None;
+            let mut content_len = 0usize;
+            loop {
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                raw.extend_from_slice(&buf[..n]);
+                if header_end.is_none()
+                    && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
+                {
+                    header_end = Some(pos + 4);
+                    let hdr = String::from_utf8_lossy(&raw[..pos]).to_ascii_lowercase();
+                    for line in hdr.lines() {
+                        if let Some(rest) = line.strip_prefix("content-length:") {
+                            content_len = rest.trim().parse::<usize>().unwrap_or(0);
+                        }
+                    }
+                }
+                if let Some(end) = header_end
+                    && raw.len() >= end + content_len
+                {
+                    break;
+                }
+            }
+            let raw_str = String::from_utf8_lossy(&raw).into_owned();
+            let body = raw_str
+                .split_once("\r\n\r\n")
+                .map(|(_, body)| body.to_owned())
+                .unwrap_or_default();
+            captured_clone.lock().unwrap().push(body);
+            let (status_code, response_body) = handler(index, &raw_str);
+            index += 1;
+            let status_text = match status_code {
+                200 => "200 OK",
+                400 => "400 Bad Request",
+                401 => "401 Unauthorized",
+                _ => "500 Internal Server Error",
+            };
+            let reply = format!(
+                "HTTP/1.1 {status_text}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                response_body.len(),
+                response_body
+            );
+            let _ = stream.write_all(reply.as_bytes()).await;
+            let _ = stream.shutdown().await;
+        }
+    });
+    (format!("http://{addr}"), captured)
 }
 
 async fn spawn_mock_http_server(
@@ -679,6 +993,7 @@ async fn all_4_llm_adapters_read_keys_from_secret_store_and_parse_responses() {
             base_url: openai_url,
             model: "deepseek-chat".to_owned(),
             key_ref: Some("llm.openai".to_owned()),
+            thinking_effort: None,
         },
         secrets.clone(),
     )
@@ -700,6 +1015,7 @@ async fn all_4_llm_adapters_read_keys_from_secret_store_and_parse_responses() {
             base_url: gemini_url,
             model: "gemini-2.5-flash".to_owned(),
             key_ref: Some("llm.gemini".to_owned()),
+            thinking_effort: None,
         },
         secrets.clone(),
     )
@@ -721,6 +1037,7 @@ async fn all_4_llm_adapters_read_keys_from_secret_store_and_parse_responses() {
             base_url: anth_url,
             model: "claude-3-7-sonnet".to_owned(),
             key_ref: Some("llm.anthropic".to_owned()),
+            thinking_effort: None,
         },
         secrets.clone(),
     )
@@ -742,6 +1059,7 @@ async fn all_4_llm_adapters_read_keys_from_secret_store_and_parse_responses() {
             base_url: ollama_url,
             model: "qwen2.5:7b".to_owned(),
             key_ref: None,
+            thinking_effort: None,
         },
         secrets,
     )

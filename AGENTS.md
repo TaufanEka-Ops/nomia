@@ -1,6 +1,6 @@
-# AGENTS.md — Countimo Engineering Guide
+# AGENTS.md — Nomia Engineering Guide
 
-Clean-room ERP Desktop UMKM Indonesia (**Rust / Axum / PostgreSQL 16 / Tauri v2 + React 19 / Tailwind v4**).
+Clean-room ERP Software for Your Business (**Rust / Axum / PostgreSQL 16 / Tauri v2 + React 19 / Tailwind v4**).
 
 ## Layout
 - `crates/` — Rust workspace: `countimo-types`, `countimo-metadata`, `countimo-rbac`, `countimo-ledger`, `countimo-stock`, `countimo-manufacturing`, `countimo-coretax`, `countimo-print`, `countimo-agent-core`, `countimo-codegen`, `countimo-server`.

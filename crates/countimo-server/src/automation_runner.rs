@@ -727,7 +727,7 @@ async fn send_project_status_emails(conn: &mut PgConnection) -> Result<String, S
             continue;
         }
         let message = format!(
-            "Ringkasan status proyek '{}' ({}). Silakan periksa progres di Countimo.",
+            "Ringkasan status proyek '{}' ({}). Silakan periksa progres di Nomia.",
             project_name.unwrap_or_else(|| name.clone()),
             name
         );
@@ -1378,7 +1378,7 @@ async fn send_email_digests(conn: &mut PgConnection) -> Result<String, ServerErr
             continue;
         }
         let message = format!(
-            "Ringkasan harian Countimo {} untuk {}. Tanggal: {today}",
+            "Ringkasan harian Nomia {} untuk {}. Tanggal: {today}",
             name,
             company.unwrap_or_else(|| "perusahaan".to_owned())
         );

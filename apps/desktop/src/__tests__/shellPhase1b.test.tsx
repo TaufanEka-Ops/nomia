@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { apiClient } from "../engine/apiClient";
 import { MetadataTreeView } from "../components/MetadataTreeView";
 import { WorkspaceRenderer } from "../components/WorkspaceRenderer";
 import type { WorkspaceSpec } from "../engine/contracts";
@@ -27,6 +28,10 @@ function MotionAndThemeHarness() {
     </div>
   );
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("Phase 1B Shell, WorkspaceRenderer, MetadataTreeView & TC-UI-03 (S1B-3)", () => {
   it("renders WorkspaceRenderer with Indonesian shortcuts/cards and navigates on click (TC-UI-01)", () => {
@@ -182,5 +187,88 @@ describe("Phase 1B Shell, WorkspaceRenderer, MetadataTreeView & TC-UI-03 (S1B-3)
 
     fireEvent.click(screen.getByRole("button", { name: "Kurangi Animasi" }));
     expect(document.documentElement.getAttribute("data-reduce-motion")).toBe("true");
+  });
+
+  it("opens the notification popover with offline warning, empty state, and closes on outside click", () => {
+    render(
+      <ThemeProvider>
+        <AppHeader
+          sidebarCollapsed={false}
+          aiOpen={false}
+          serverOnline={false}
+          tier="tier1_admin_ops"
+          onToggleSidebar={vi.fn()}
+          onOpenCommandPalette={vi.fn()}
+          onOpenCatalogModal={vi.fn()}
+          onToggleAi={vi.fn()}
+        />
+      </ThemeProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Notifikasi" }));
+    expect(screen.getByText("Notifikasi & Pengumuman")).toBeInTheDocument();
+    expect(
+      screen.getByText("Server Nomia sedang offline — periksa koneksi server."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Belum ada notifikasi atau pengumuman baru.")).toBeInTheDocument();
+
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByText("Notifikasi & Pengumuman")).not.toBeInTheDocument();
+  });
+
+  it("loads latest notifications when the server is online", async () => {
+    vi.spyOn(apiClient.phase3, "listNotificationLogs").mockResolvedValue({
+      items: [
+        {
+          name: "NOTIF-1",
+          title: "Faktur SI-001 disetujui",
+          type: "Alert",
+          read: false,
+        },
+      ],
+      total: 1,
+    });
+
+    render(
+      <ThemeProvider>
+        <AppHeader
+          sidebarCollapsed={false}
+          aiOpen={false}
+          serverOnline={true}
+          tier="tier3_staff"
+          onToggleSidebar={vi.fn()}
+          onOpenCommandPalette={vi.fn()}
+          onOpenCatalogModal={vi.fn()}
+          onToggleAi={vi.fn()}
+        />
+      </ThemeProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Notifikasi" }));
+    expect(await screen.findByText("Faktur SI-001 disetujui")).toBeInTheDocument();
+    expect(screen.queryByText("Belum ada notifikasi atau pengumuman baru.")).not.toBeInTheDocument();
+  });
+
+  it("shows an honest tier badge in the profile dropdown", () => {
+    render(
+      <ThemeProvider>
+        <AppHeader
+          sidebarCollapsed={false}
+          aiOpen={false}
+          serverOnline={true}
+          tier="tier1_admin_ops"
+          username="owner"
+          onToggleSidebar={vi.fn()}
+          onOpenCommandPalette={vi.fn()}
+          onOpenCatalogModal={vi.fn()}
+          onToggleAi={vi.fn()}
+        />
+      </ThemeProvider>,
+    );
+
+    fireEvent.click(screen.getByText("owner"));
+    expect(screen.getByTestId("profile-tier-badge")).toHaveTextContent(
+      "Admin Operasional (Tier 1)",
+    );
   });
 });

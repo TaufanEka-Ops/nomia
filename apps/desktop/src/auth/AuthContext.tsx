@@ -182,7 +182,7 @@ export function AuthProvider({
         device_id: signed.device_id,
         device_signature_b64: signed.signature_b64,
         challenge,
-        device_name: params.deviceName ?? "Desktop Countimo",
+        device_name: params.deviceName ?? "Desktop Nomia",
         device_public_key_ed25519_b64: signed.public_key_ed25519_b64,
       });
       applyLoginResponse(resp);
@@ -206,7 +206,7 @@ export function AuthProvider({
         registration_code: codeNorm,
         username: params.username.trim(),
         password: params.password,
-        device_name: params.deviceName.trim() || "PC Klien Countimo",
+        device_name: params.deviceName.trim() || "PC Klien Nomia",
         device_id: signed.device_id,
         device_public_key_ed25519_b64: signed.public_key_ed25519_b64,
         device_signature_b64: signed.signature_b64,

@@ -19,7 +19,7 @@ const tauriConf = JSON.parse(
 );
 const version = argValue("--version", tauriConf.version);
 const baseUrl = argValue("--base-url", "https://updates.countimo.id").replace(/\/+$/, "");
-const notes = argValue("--notes", `Pembaruan Countimo ${version}`);
+const notes = argValue("--notes", `Pembaruan Nomia ${version}`);
 const outDir = path.resolve(root, argValue("--out", "dist/updates/latest.json"));
 const collectDir = path.dirname(outDir);
 fs.mkdirSync(collectDir, { recursive: true });

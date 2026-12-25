@@ -59,10 +59,10 @@ Architecture: ${ARCH}
 Maintainer: Countimo <support@countimo.id>
 Depends: postgresql-client, ca-certificates
 Recommends: postgresql
-Description: Countimo Server - ERP Desktop UMKM Indonesia
- Server HTTP Axum + PostgreSQL 16 untuk aplikasi desktop Countimo.
+Description: Nomia Server - ERP Software for Your Business
+ Server HTTP Axum + PostgreSQL 16 untuk aplikasi desktop Nomia.
  Menyediakan API metadata, akuntansi, stok, manufaktur, CoreTax, dan
- otomasi untuk UMKM Indonesia.
+ otomasi untuk berbagai skala bisnis.
 EOF
 
 cat > "$STAGE/DEBIAN/conffiles" <<'EOF'
@@ -136,18 +136,18 @@ provision_local_database() {
 if [ "$countimo_created_env" = "yes" ]; then
   if provision_local_database; then
     if [ "$COUNTIMO_ROLE_CREATED" = "yes" ]; then
-      echo "Countimo: role PostgreSQL 'countimo' dan database 'countimo_dev' disiapkan otomatis."
-      echo "          DATABASE_URL di $ENV_FILE sudah diisi (password acak, berkas 0640 root:countimo)."
+      echo "Nomia: role PostgreSQL 'countimo' dan database 'countimo_dev' disiapkan otomatis."
+      echo "       DATABASE_URL di $ENV_FILE sudah diisi (password acak, berkas 0640 root:countimo)."
       if [ "$COUNTIMO_DB_CREATED" != "yes" ]; then
-        echo "          Catatan: database 'countimo_dev' sudah ada sebelumnya dan tidak diubah."
+        echo "       Catatan: database 'countimo_dev' sudah ada sebelumnya dan tidak diubah."
       fi
     else
-      echo "Countimo: role PostgreSQL 'countimo' sudah ada; database 'countimo_dev' dipastikan tersedia."
-      echo "          Sesuaikan password pada DATABASE_URL di $ENV_FILE secara manual."
+      echo "Nomia: role PostgreSQL 'countimo' sudah ada; database 'countimo_dev' dipastikan tersedia."
+      echo "       Sesuaikan password pada DATABASE_URL di $ENV_FILE secara manual."
     fi
   else
-    echo "Countimo: PostgreSQL lokal belum dapat disiapkan otomatis."
-    echo "          Siapkan database manual lalu isi DATABASE_URL di $ENV_FILE."
+    echo "Nomia: PostgreSQL lokal belum dapat disiapkan otomatis."
+    echo "       Siapkan database manual lalu isi DATABASE_URL di $ENV_FILE."
   fi
 fi
 
@@ -156,7 +156,7 @@ if command -v systemctl >/dev/null 2>&1; then
   systemctl enable countimo-server.service || true
 fi
 
-echo "Countimo Server terpasang. Langkah berikutnya:"
+echo "Nomia Server terpasang. Langkah berikutnya:"
 if [ "$countimo_created_env" = "yes" ] && [ "${COUNTIMO_ROLE_CREATED:-no}" = "yes" ]; then
   echo "  1. Periksa $ENV_FILE (DATABASE_URL sudah terisi otomatis)."
 else

@@ -72,7 +72,7 @@
     {
       "fieldname": "conversion_factor",
       "fieldtype": "Float",
-      "label_id": "Konversi Factor",
+      "label_id": "Faktor Konversi",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,

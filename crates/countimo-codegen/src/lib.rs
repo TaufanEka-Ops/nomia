@@ -21,6 +21,10 @@ pub const NON_CODEGEN_MIGRATIONS: &[&str] = &[
     "migrations/0042_bom_operation_rate_presence.sql",
     "migrations/0043_device_registration_codes.sql",
     "migrations/0044_security_pin.sql",
+    "migrations/0045_production_tracking.sql",
+    "migrations/0046_agent_hub.sql",
+    "migrations/0047_rebrand_nomia_labels.sql",
+    "migrations/0048_rbac_tier1_operational_roles.sql",
 ];
 
 fn count_exprs(expr: &Option<SafeExpr>) -> (usize, usize) {

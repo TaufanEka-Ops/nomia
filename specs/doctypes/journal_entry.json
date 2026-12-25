@@ -1628,7 +1628,7 @@
     {
       "fieldname": "total_amount_in_words",
       "fieldtype": "Data",
-      "label_id": "Total Nilai Dalam Words",
+      "label_id": "Total Nilai (Terbilang)",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,

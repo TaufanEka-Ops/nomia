@@ -13,7 +13,7 @@
     { "role_name": "Dashboard Manager", "desk_access": true, "tier_category": "tier2_head", "default_tier": 2, "is_active_desktop": true, "note_id": "Pengelola dasbor & metrik divisi" },
     { "role_name": "Delivery Manager", "desk_access": true, "tier_category": "tier2_head", "default_tier": 2, "is_active_desktop": true, "note_id": "Hak Submit, Cancel, Amend & persetujuan pengiriman" },
     { "role_name": "Delivery User", "desk_access": true, "tier_category": "tier3_staff", "default_tier": 3, "is_active_desktop": true, "note_id": "Input harian & buat draf pengiriman" },
-    { "role_name": "Desk User", "desk_access": true, "tier_category": "base_all_accounts", "default_tier": null, "is_active_desktop": true, "note_id": "Peran dasar akses desktop Countimo" },
+    { "role_name": "Desk User", "desk_access": true, "tier_category": "base_all_accounts", "default_tier": null, "is_active_desktop": true, "note_id": "Peran dasar akses desktop Nomia" },
     { "role_name": "Employee", "desk_access": true, "tier_category": "base_all_accounts", "default_tier": null, "is_active_desktop": true, "note_id": "Peran dasar karyawan aktif" },
     { "role_name": "Fleet Manager", "desk_access": true, "tier_category": "tier2_head", "default_tier": 2, "is_active_desktop": true, "note_id": "Pengelola armada operasional" },
     { "role_name": "Flow User", "desk_access": true, "tier_category": "base_all_accounts", "default_tier": null, "is_active_desktop": true, "note_id": "Peran dasar penggunaan asisten AI sesuai ai_account_policy" },

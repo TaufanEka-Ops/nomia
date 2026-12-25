@@ -446,6 +446,217 @@ describe("Sub-Milestone 1C — Zero-Trust AI UI & SemanticActionRegistry (S1C-3)
     });
   });
 
+  it("AiPanelOverlay resizes via splitter, clamps to viewport bounds, persists width, and resets on double-click", async () => {
+    window.localStorage.removeItem("nomia_ai_panel_width");
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1200 });
+
+    try {
+      render(
+        <AiPanelOverlay
+          open={true}
+          activeLabel="Faktur Penjualan"
+          onClose={vi.fn()}
+        />,
+      );
+
+      const panel = screen.getByTestId("panel-ai");
+      expect(parseFloat(panel.style.width)).toBe(360);
+
+      const handle = screen.getByTestId("ai-panel-resize-handle");
+      fireEvent.pointerDown(handle, { clientX: 500, clientY: 200, pointerId: 7 });
+      fireEvent.pointerMove(window, { clientX: 400, clientY: 200, pointerId: 7 });
+      fireEvent.pointerUp(window, { clientX: 400, clientY: 200, pointerId: 7 });
+      expect(parseFloat(panel.style.width)).toBe(460);
+      expect(window.localStorage.getItem("nomia_ai_panel_width")).toBe("460");
+
+      // Clamp to min 300 and max min(640, innerWidth * 0.5) = 600
+      fireEvent.pointerDown(handle, { clientX: 500, clientY: 200, pointerId: 8 });
+      fireEvent.pointerMove(window, { clientX: 1400, clientY: 200, pointerId: 8 });
+      expect(parseFloat(panel.style.width)).toBe(300);
+      fireEvent.pointerMove(window, { clientX: -1000, clientY: 200, pointerId: 8 });
+      expect(parseFloat(panel.style.width)).toBe(600);
+      fireEvent.pointerUp(window, { clientX: -1000, clientY: 200, pointerId: 8 });
+      expect(window.localStorage.getItem("nomia_ai_panel_width")).toBe("600");
+
+      // Double-click splitter restores default 360
+      fireEvent.doubleClick(handle);
+      expect(parseFloat(panel.style.width)).toBe(360);
+      expect(window.localStorage.getItem("nomia_ai_panel_width")).toBe("360");
+
+      // Maximize toggle widens to clamped max and restores previous width
+      fireEvent.click(screen.getByRole("button", { name: /Perlebar panel AI/i }));
+      expect(parseFloat(panel.style.width)).toBe(600);
+      fireEvent.click(screen.getByRole("button", { name: /Normalkan ukuran panel AI/i }));
+      expect(parseFloat(panel.style.width)).toBe(360);
+    } finally {
+      window.localStorage.removeItem("nomia_ai_panel_width");
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+    }
+  });
+
+  it("AiPanelOverlay shows provider/model and thinking effort selectors, persists effort, and sends overrides", async () => {
+    window.localStorage.removeItem("nomia_ai_thinking_effort");
+    const providers: MaskedLlmProviderConfig[] = [
+      {
+        provider_id: "open_ai_compat",
+        kind: "open_ai_compat",
+        base_url: "https://api.openai.com/v1",
+        model: "gpt-4o-mini",
+        has_api_key: true,
+        masked_key_hint: "••••1234",
+        is_active: true,
+      },
+      {
+        provider_id: "deepseek",
+        kind: "open_ai_compat",
+        base_url: "https://api.deepseek.com/v1",
+        model: "deepseek-reasoner",
+        has_api_key: true,
+        masked_key_hint: "••••5678",
+        is_active: false,
+      },
+    ];
+    const invokeMock = vi.fn(async (cmd: string) => {
+      if (cmd === "list_llm_provider_configs") return providers;
+      return {};
+    });
+    const onSendTurn = vi.fn(async () => ({ reply: "Baik." }));
+
+    try {
+      render(
+        <AiPanelOverlay
+          open={true}
+          activeLabel="Faktur Penjualan"
+          onClose={vi.fn()}
+          onSendTurn={onSendTurn}
+          invokeFn={
+            invokeMock as <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>
+          }
+        />,
+      );
+
+      const providerSelect = (await screen.findByTestId(
+        "ai-provider-select",
+      )) as HTMLSelectElement;
+      await waitFor(() => {
+        expect(providerSelect.value).toBe("open_ai_compat");
+      });
+      const optionLabels = Array.from(providerSelect.options).map((o) => o.textContent);
+      expect(optionLabels.some((label) => /OpenAI.*gpt-4o-mini/.test(label ?? ""))).toBe(true);
+      expect(optionLabels.some((label) => /DeepSeek.*deepseek-reasoner/.test(label ?? ""))).toBe(
+        true,
+      );
+
+      const effortSelect = screen.getByTestId("ai-thinking-effort-select") as HTMLSelectElement;
+      expect(effortSelect.value).toBe("medium");
+      expect(Array.from(effortSelect.options).map((o) => o.textContent)).toEqual([
+        "Low",
+        "Medium",
+        "High",
+        "Extra High",
+      ]);
+
+      fireEvent.change(providerSelect, { target: { value: "deepseek" } });
+      fireEvent.change(effortSelect, { target: { value: "high" } });
+      expect(window.localStorage.getItem("nomia_ai_thinking_effort")).toBe("high");
+
+      fireEvent.change(screen.getByPlaceholderText(/Tanya AI atau unggah nota/i), {
+        target: { value: "Jelaskan harga pokok" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: /Kirim pesan AI/i }));
+
+      await waitFor(() => {
+        expect(onSendTurn).toHaveBeenCalledWith("Jelaskan harga pokok", [], {
+          providerId: "deepseek",
+          modelOverride: "deepseek-reasoner",
+          thinkingEffort: "high",
+        });
+      });
+
+      // Restored from localStorage on a fresh mount.
+      const stored = window.localStorage.getItem("nomia_ai_thinking_effort");
+      expect(stored).toBe("high");
+    } finally {
+      window.localStorage.removeItem("nomia_ai_thinking_effort");
+    }
+  });
+
+  it("AiPanelOverlay opens provider settings and refreshes the provider list after closing the modal", async () => {
+    let version = 1;
+    const baseProvider: MaskedLlmProviderConfig = {
+      provider_id: "open_ai_compat",
+      kind: "open_ai_compat",
+      base_url: "https://api.openai.com/v1",
+      model: "gpt-4o-mini",
+      has_api_key: true,
+      masked_key_hint: "••••1234",
+      is_active: true,
+    };
+    const geminiProvider: MaskedLlmProviderConfig = {
+      provider_id: "gemini",
+      kind: "gemini",
+      base_url: "https://generativelanguage.googleapis.com/v1beta",
+      model: "gemini-2.5-flash",
+      has_api_key: true,
+      masked_key_hint: "••••9999",
+      is_active: true,
+    };
+    const invokeMock = vi.fn(async (cmd: string) => {
+      if (cmd === "list_llm_provider_configs") {
+        return version === 1 ? [baseProvider] : [baseProvider, geminiProvider];
+      }
+      if (cmd === "load_llm_provider_config") return baseProvider;
+      return {};
+    });
+
+    render(
+      <AiPanelOverlay
+        open={true}
+        activeLabel="Faktur Penjualan"
+        onClose={vi.fn()}
+        invokeFn={invokeMock as <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>}
+      />,
+    );
+
+    const providerSelect = (await screen.findByTestId(
+      "ai-provider-select",
+    )) as HTMLSelectElement;
+    await waitFor(() => {
+      expect(
+        Array.from(providerSelect.options).some((o) =>
+          /Gemini/.test(o.textContent ?? ""),
+        ),
+      ).toBe(false);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Tambah \/ Atur Provider/i }));
+    await waitFor(() => {
+      expect(
+        screen.getByRole("dialog", { name: /Setelan Penyedia LLM Per-Desktop/i }),
+      ).toBeInTheDocument();
+    });
+
+    const callsBeforeClose = invokeMock.mock.calls.filter(
+      ([cmd]) => cmd === "list_llm_provider_configs",
+    ).length;
+    version = 2;
+    fireEvent.click(screen.getByRole("button", { name: /Tutup setelan LLM/i }));
+
+    await waitFor(() => {
+      expect(
+        invokeMock.mock.calls.filter(([cmd]) => cmd === "list_llm_provider_configs").length,
+      ).toBeGreaterThan(callsBeforeClose);
+    });
+    await waitFor(() => {
+      expect(
+        Array.from(providerSelect.options).some((o) =>
+          /Gemini.*gemini-2\.5-flash/.test(o.textContent ?? ""),
+        ),
+      ).toBe(true);
+    });
+  });
+
   it("TC-UI-03 & AiPanelOverlay: displays citations, UI action feed, confirmation dialog, and hides Right Insight Card on <1360px", async () => {
     const siSchema = salesInvoiceFixture as unknown as UiDoctypeSchema;
     const onSendTurn = vi.fn(async () => ({

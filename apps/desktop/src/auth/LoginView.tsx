@@ -128,7 +128,7 @@ export function LoginView({
             {tab === "login" ? <Lock size={20} /> : <KeyRound size={20} />}
           </div>
           <h2 className="m-0 text-[28px] font-bold tracking-tight text-gray-900 dark:text-white">
-            {tab === "login" ? "Masuk ke Countimo" : "Daftarkan Komputer"}
+            {tab === "login" ? "Masuk ke Nomia" : "Daftarkan Komputer"}
           </h2>
           <p className="m-0 text-[14px] text-gray-500 dark:text-gray-400">
             {tab === "login"
@@ -192,7 +192,7 @@ export function LoginView({
           <label className="block text-[12.5px] font-medium text-gray-700 dark:text-gray-300">
             <span className="inline-flex items-center gap-1.5">
               <Server size={13} className="text-gray-400" />
-              Alamat Server Countimo
+              Alamat Server Nomia
             </span>
             <input
               type="url"

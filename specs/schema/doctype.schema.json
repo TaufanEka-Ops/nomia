@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://countimo.id/schemas/doctype.schema.json",
-  "title": "Countimo Clean-Room DocType Specification",
+  "title": "Nomia Clean-Room DocType Specification",
   "type": "object",
   "required": [
     "slug",

@@ -6,10 +6,7 @@ use countimo_codegen::{check_outputs, generate_all, write_outputs};
 use countimo_metadata::MetadataRegistry;
 
 #[derive(Parser)]
-#[command(
-    name = "countimo-codegen",
-    about = "Generator skema Clean-Room Countimo"
-)]
+#[command(name = "countimo-codegen", about = "Generator skema Clean-Room Nomia")]
 struct Cli {
     #[arg(long, default_value = "specs")]
     specs_dir: PathBuf,

@@ -44,12 +44,89 @@ impl LlmProviderKind {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ThinkingEffort {
+    Low,
+    #[default]
+    Medium,
+    High,
+    Xhigh,
+}
+
+impl ThinkingEffort {
+    pub const fn openai_reasoning_effort(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High | Self::Xhigh => "high",
+        }
+    }
+
+    pub const fn anthropic_budget_tokens(self) -> u32 {
+        match self {
+            Self::Low => 1024,
+            Self::Medium => 4096,
+            Self::High => 8192,
+            Self::Xhigh => 16384,
+        }
+    }
+
+    pub const fn gemini_thinking_budget(self) -> u32 {
+        match self {
+            Self::Low => 512,
+            Self::Medium => 2048,
+            Self::High => 8192,
+            Self::Xhigh => 16384,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LlmProviderConfig {
     pub kind: LlmProviderKind,
     pub base_url: String,
     pub model: String,
     pub key_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking_effort: Option<ThinkingEffort>,
+}
+
+fn model_supports_openai_reasoning(model: &str) -> bool {
+    let lower = model.to_ascii_lowercase();
+    [
+        "reasoner", "r1", "o1", "o3", "o4", "gpt-5", "v4", "thinking",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+fn model_supports_anthropic_thinking(model: &str) -> bool {
+    let lower = model.to_ascii_lowercase();
+    [
+        "claude-3-7",
+        "claude-3.7",
+        "claude-4",
+        "claude-sonnet-4",
+        "claude-opus-4",
+        "claude-haiku-4",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+fn model_supports_gemini_thinking(model: &str) -> bool {
+    let lower = model.to_ascii_lowercase();
+    ["gemini-2.5", "gemini-3", "thinking"]
+        .iter()
+        .any(|needle| lower.contains(needle))
+}
+
+fn model_supports_ollama_thinking(model: &str) -> bool {
+    let lower = model.to_ascii_lowercase();
+    ["deepseek-r1", "qwen3", "reasoner", "thinking", "r1"]
+        .iter()
+        .any(|needle| lower.contains(needle))
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -167,35 +244,54 @@ impl HttpLlmProvider {
                 })
             })
             .collect();
-        let mut body = json!({
+        let mut base_body = json!({
             "model": self.config.model,
             "messages": messages,
             "temperature": 0.1
         });
         if !tools.is_empty() {
-            body["tools"] = Value::Array(tools);
+            base_body["tools"] = Value::Array(tools);
         }
+        let reasoning_effort = self
+            .config
+            .thinking_effort
+            .filter(|_| model_supports_openai_reasoning(&self.config.model))
+            .map(ThinkingEffort::openai_reasoning_effort);
+        let mut include_reasoning = reasoning_effort.is_some();
 
-        let resp = self
-            .client
-            .post(url)
-            .bearer_auth(key.as_str())
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| {
-                CountimoError::ValidationFailed(format!("gagal memanggil OpenAI-compat LLM: {e}"))
+        let raw: Value = loop {
+            let mut body = base_body.clone();
+            if include_reasoning && let Some(effort) = reasoning_effort {
+                body["reasoning_effort"] = Value::String(effort.to_owned());
+            }
+            let resp = self
+                .client
+                .post(&url)
+                .bearer_auth(key.as_str())
+                .json(&body)
+                .send()
+                .await
+                .map_err(|e| {
+                    CountimoError::ValidationFailed(format!(
+                        "gagal memanggil OpenAI-compat LLM: {e}"
+                    ))
+                })?;
+            let status = resp.status();
+            if status == reqwest::StatusCode::BAD_REQUEST && include_reasoning {
+                include_reasoning = false;
+                continue;
+            }
+            if !status.is_success() {
+                return Err(CountimoError::ValidationFailed(format!(
+                    "provider OpenAI-compat mengembalikan HTTP {status}"
+                )));
+            }
+            break resp.json().await.map_err(|e| {
+                CountimoError::ValidationFailed(format!(
+                    "respons JSON OpenAI-compat tidak valid: {e}"
+                ))
             })?;
-
-        let status = resp.status();
-        let raw: Value = resp.json().await.map_err(|e| {
-            CountimoError::ValidationFailed(format!("respons JSON OpenAI-compat tidak valid: {e}"))
-        })?;
-        if !status.is_success() {
-            return Err(CountimoError::ValidationFailed(format!(
-                "provider OpenAI-compat mengembalikan HTTP {status}"
-            )));
-        }
+        };
 
         let msg = &raw["choices"][0]["message"];
         let text = msg["content"].as_str().unwrap_or_default().to_owned();
@@ -258,9 +354,9 @@ impl HttpLlmProvider {
                 }));
             }
         }
-        let mut body = json!({ "contents": contents });
+        let mut base_body = json!({ "contents": contents });
         if !system_parts.is_empty() {
-            body["systemInstruction"] = json!({ "parts": system_parts });
+            base_body["systemInstruction"] = json!({ "parts": system_parts });
         }
         if !tool_schemas.is_empty() {
             let decls: Vec<Value> = tool_schemas
@@ -273,29 +369,46 @@ impl HttpLlmProvider {
                     })
                 })
                 .collect();
-            body["tools"] = json!([{ "functionDeclarations": decls }]);
+            base_body["tools"] = json!([{ "functionDeclarations": decls }]);
         }
+        let thinking_budget = self
+            .config
+            .thinking_effort
+            .filter(|_| model_supports_gemini_thinking(&self.config.model))
+            .map(ThinkingEffort::gemini_thinking_budget);
+        let mut include_thinking = thinking_budget.is_some();
 
-        let resp = self
-            .client
-            .post(url)
-            .header("x-goog-api-key", key.as_str())
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| {
-                CountimoError::ValidationFailed(format!("gagal memanggil Gemini LLM: {e}"))
+        let raw: Value = loop {
+            let mut body = base_body.clone();
+            if include_thinking && let Some(budget) = thinking_budget {
+                body["generationConfig"] = json!({
+                    "thinkingConfig": { "thinkingBudget": budget }
+                });
+            }
+            let resp = self
+                .client
+                .post(&url)
+                .header("x-goog-api-key", key.as_str())
+                .json(&body)
+                .send()
+                .await
+                .map_err(|e| {
+                    CountimoError::ValidationFailed(format!("gagal memanggil Gemini LLM: {e}"))
+                })?;
+            let status = resp.status();
+            if status == reqwest::StatusCode::BAD_REQUEST && include_thinking {
+                include_thinking = false;
+                continue;
+            }
+            if !status.is_success() {
+                return Err(CountimoError::ValidationFailed(format!(
+                    "provider Gemini mengembalikan HTTP {status}"
+                )));
+            }
+            break resp.json().await.map_err(|e| {
+                CountimoError::ValidationFailed(format!("respons JSON Gemini tidak valid: {e}"))
             })?;
-
-        let status = resp.status();
-        let raw: Value = resp.json().await.map_err(|e| {
-            CountimoError::ValidationFailed(format!("respons JSON Gemini tidak valid: {e}"))
-        })?;
-        if !status.is_success() {
-            return Err(CountimoError::ValidationFailed(format!(
-                "provider Gemini mengembalikan HTTP {status}"
-            )));
-        }
+        };
 
         let mut texts = Vec::new();
         let mut tool_calls = Vec::new();
@@ -344,13 +457,13 @@ impl HttpLlmProvider {
                 chat_messages.push(json!({ "role": role, "content": m.content }));
             }
         }
-        let mut body = json!({
+        let mut base_body = json!({
             "model": self.config.model,
             "max_tokens": 2048,
             "messages": chat_messages,
         });
         if !system_prompts.is_empty() {
-            body["system"] = Value::String(system_prompts.join("\n\n"));
+            base_body["system"] = Value::String(system_prompts.join("\n\n"));
         }
         if !tool_schemas.is_empty() {
             let tools: Vec<Value> = tool_schemas
@@ -363,30 +476,46 @@ impl HttpLlmProvider {
                     })
                 })
                 .collect();
-            body["tools"] = Value::Array(tools);
+            base_body["tools"] = Value::Array(tools);
         }
+        let thinking_budget = self
+            .config
+            .thinking_effort
+            .filter(|_| model_supports_anthropic_thinking(&self.config.model))
+            .map(ThinkingEffort::anthropic_budget_tokens);
+        let mut include_thinking = thinking_budget.is_some();
 
-        let resp = self
-            .client
-            .post(url)
-            .header("x-api-key", key.as_str())
-            .header("anthropic-version", "2023-06-01")
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| {
-                CountimoError::ValidationFailed(format!("gagal memanggil Anthropic LLM: {e}"))
+        let raw: Value = loop {
+            let mut body = base_body.clone();
+            if include_thinking && let Some(budget) = thinking_budget {
+                body["thinking"] = json!({ "type": "enabled", "budget_tokens": budget });
+                body["max_tokens"] = json!(budget + 1024);
+            }
+            let resp = self
+                .client
+                .post(&url)
+                .header("x-api-key", key.as_str())
+                .header("anthropic-version", "2023-06-01")
+                .json(&body)
+                .send()
+                .await
+                .map_err(|e| {
+                    CountimoError::ValidationFailed(format!("gagal memanggil Anthropic LLM: {e}"))
+                })?;
+            let status = resp.status();
+            if status == reqwest::StatusCode::BAD_REQUEST && include_thinking {
+                include_thinking = false;
+                continue;
+            }
+            if !status.is_success() {
+                return Err(CountimoError::ValidationFailed(format!(
+                    "provider Anthropic mengembalikan HTTP {status}"
+                )));
+            }
+            break resp.json().await.map_err(|e| {
+                CountimoError::ValidationFailed(format!("respons JSON Anthropic tidak valid: {e}"))
             })?;
-
-        let status = resp.status();
-        let raw: Value = resp.json().await.map_err(|e| {
-            CountimoError::ValidationFailed(format!("respons JSON Anthropic tidak valid: {e}"))
-        })?;
-        if !status.is_success() {
-            return Err(CountimoError::ValidationFailed(format!(
-                "provider Anthropic mengembalikan HTTP {status}"
-            )));
-        }
+        };
 
         let mut texts = Vec::new();
         let mut tool_calls = Vec::new();
@@ -440,32 +569,48 @@ impl HttpLlmProvider {
                 })
             })
             .collect();
-        let mut body = json!({
+        let mut base_body = json!({
             "model": self.config.model,
             "messages": messages,
             "stream": false,
         });
         if !tools.is_empty() {
-            body["tools"] = Value::Array(tools);
+            base_body["tools"] = Value::Array(tools);
         }
+        let use_think = self.config.thinking_effort.is_some_and(|effort| {
+            matches!(
+                effort,
+                ThinkingEffort::Medium | ThinkingEffort::High | ThinkingEffort::Xhigh
+            )
+        }) && model_supports_ollama_thinking(&self.config.model);
+        let mut include_think = use_think;
 
-        let mut req = self.client.post(url).json(&body);
-        if let Some(key) = key_opt {
-            req = req.bearer_auth(key.as_str());
-        }
-        let resp = req.send().await.map_err(|e| {
-            CountimoError::ValidationFailed(format!("gagal memanggil Ollama lokal: {e}"))
-        })?;
-
-        let status = resp.status();
-        let raw: Value = resp.json().await.map_err(|e| {
-            CountimoError::ValidationFailed(format!("respons JSON Ollama tidak valid: {e}"))
-        })?;
-        if !status.is_success() {
-            return Err(CountimoError::ValidationFailed(format!(
-                "provider Ollama mengembalikan HTTP {status}"
-            )));
-        }
+        let raw: Value = loop {
+            let mut body = base_body.clone();
+            if include_think {
+                body["think"] = json!(true);
+            }
+            let mut req = self.client.post(&url).json(&body);
+            if let Some(ref key) = key_opt {
+                req = req.bearer_auth(key.as_str());
+            }
+            let resp = req.send().await.map_err(|e| {
+                CountimoError::ValidationFailed(format!("gagal memanggil Ollama lokal: {e}"))
+            })?;
+            let status = resp.status();
+            if status == reqwest::StatusCode::BAD_REQUEST && include_think {
+                include_think = false;
+                continue;
+            }
+            if !status.is_success() {
+                return Err(CountimoError::ValidationFailed(format!(
+                    "provider Ollama mengembalikan HTTP {status}"
+                )));
+            }
+            break resp.json().await.map_err(|e| {
+                CountimoError::ValidationFailed(format!("respons JSON Ollama tidak valid: {e}"))
+            })?;
+        };
 
         let msg = &raw["message"];
         let text = msg["content"].as_str().unwrap_or_default().to_owned();
@@ -705,6 +850,49 @@ fn curated_gemini_models() -> Vec<String> {
         "gemini-2.5-pro".to_owned(),
         "gemini-2.0-flash".to_owned(),
     ]
+}
+
+/// Triggers an Ollama model download (`POST /api/pull`, non-streaming) on a local/specified endpoint.
+pub async fn pull_ollama_model(base_url: &str, model: &str) -> Result<(), CountimoError> {
+    let trimmed_model = model.trim();
+    if trimmed_model.is_empty() {
+        return Err(CountimoError::ValidationFailed(
+            "nama model Ollama wajib diisi".to_owned(),
+        ));
+    }
+    let trimmed = base_url.trim().trim_end_matches('/');
+    let base = if trimmed.is_empty() {
+        LlmProviderKind::Ollama.default_base_url()
+    } else {
+        trimmed
+    };
+    let mut builder = Client::builder().timeout(Duration::from_secs(600));
+    let lower = base.to_ascii_lowercase();
+    if lower.contains("127.0.0.1") || lower.contains("localhost") || lower.contains("[::1]") {
+        builder = builder.no_proxy();
+    }
+    let client = builder.build().map_err(|e| {
+        CountimoError::ValidationFailed(format!("gagal menyiapkan koneksi Ollama: {e}"))
+    })?;
+    let url = format!("{base}/api/pull");
+    let resp = client
+        .post(&url)
+        .json(&json!({ "name": trimmed_model, "stream": false }))
+        .send()
+        .await
+        .map_err(|e| {
+            CountimoError::ValidationFailed(format!(
+                "gagal menarik model '{trimmed_model}' dari {base}. Pastikan Ollama aktif & internet terhubung. ({e})"
+            ))
+        })?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(CountimoError::ValidationFailed(format!(
+            "Ollama gagal menarik model '{trimmed_model}' (HTTP {status}): {body}"
+        )));
+    }
+    Ok(())
 }
 
 pub fn build_llm_provider(

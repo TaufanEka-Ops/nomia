@@ -19,8 +19,9 @@ const TABS = [
   { id: "webhooks", label: "Webhook" },
 ];
 
-export function Phase3MessagingView() {
+export function Phase3MessagingView({ isTier0 = false }: { isTier0?: boolean } = {}) {
   const [tab, setTab] = useState("email");
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [queue, setQueue] = useState<Record<string, unknown>[]>([]);
   const [notifications, setNotifications] = useState<Record<string, unknown>[]>([]);
   const [webhooks, setWebhooks] = useState<Record<string, unknown>[]>([]);
@@ -105,7 +106,29 @@ export function Phase3MessagingView() {
         onReload={() => void load()}
         loading={loading}
       />
-      <TabButtons tabs={TABS} active={tab} onSelect={setTab} />
+      <div className="flex flex-wrap items-center gap-2">
+        <TabButtons
+          tabs={
+            showAdvanced && isTier0 ? TABS : TABS.filter((item) => item.id !== "webhooks")
+          }
+          active={tab}
+          onSelect={setTab}
+        />
+        {isTier0 && (
+          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-[11.5px] text-gray-600 dark:text-gray-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={showAdvanced}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setShowAdvanced(checked);
+                if (!checked && tab === "webhooks") setTab("email");
+              }}
+            />
+            Mode Lanjutan (Admin Server)
+          </label>
+        )}
+      </div>
       <ErrorBanner message={error} />
       {notice && (
         <div className="countimo-card p-3 text-[12.5px]" style={{ color: "var(--accent-emerald)" }}>
@@ -115,7 +138,9 @@ export function Phase3MessagingView() {
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
         <StatCard label="Antrean Email" value={formatNumber(queue.length)} />
         <StatCard label="Log Notifikasi" value={formatNumber(notifications.length)} />
-        <StatCard label="Log Webhook" value={formatNumber(webhooks.length)} />
+        {showAdvanced && isTier0 && (
+          <StatCard label="Log Webhook" value={formatNumber(webhooks.length)} />
+        )}
       </div>
 
       {tab === "email" && (

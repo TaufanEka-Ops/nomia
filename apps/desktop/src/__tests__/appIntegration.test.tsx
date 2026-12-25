@@ -138,7 +138,7 @@ describe("Phase 1 Integrated Desktop Shell (Auth + Boot + Admin + AI)", () => {
     fireEvent.click(screen.getByTestId("choose-role-server"));
 
     await waitFor(() =>
-      expect(screen.getByRole("heading", { name: /Masuk ke Countimo/i })).toBeInTheDocument(),
+      expect(screen.getByRole("heading", { name: /Masuk ke Nomia/i })).toBeInTheDocument(),
     );
 
     fireEvent.change(screen.getByLabelText(/Nama Pengguna/i), {

@@ -328,7 +328,7 @@
     {
       "fieldname": "received_qty",
       "fieldtype": "Float",
-      "label_id": "Diterima Jumlah",
+      "label_id": "Total Qty Diterima",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -376,7 +376,7 @@
     {
       "fieldname": "rejected_qty",
       "fieldtype": "Float",
-      "label_id": "Ditolak Jumlah",
+      "label_id": "Qty Ditolak",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -1129,7 +1129,7 @@
     {
       "fieldname": "base_rate",
       "fieldtype": "Currency",
-      "label_id": "Tarif/Harga Perusahaan Mata Uang",
+      "label_id": "Harga Satuan (IDR)",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -1153,7 +1153,7 @@
     {
       "fieldname": "base_amount",
       "fieldtype": "Currency",
-      "label_id": "Nilai Perusahaan Mata Uang",
+      "label_id": "Nilai (IDR)",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,
@@ -2747,7 +2747,7 @@
     {
       "fieldname": "purchase_order",
       "fieldtype": "Link",
-      "label_id": "Pembelian Pesanan",
+      "label_id": "Pesanan Pembelian",
       "glossary_key": null,
       "hint_awam": null,
       "show_inline_helper": false,

@@ -11,8 +11,10 @@ export interface NavSubTab {
     | "llm_settings"
     | "report"
     | "print"
+    | "print_designer"
     | "bank_reconcile"
     | "manufacturing"
+    | "production_tracking"
     | "pos"
     | "assets"
     | "subcontracting"
@@ -24,6 +26,8 @@ export interface NavSubTab {
     | "analytics"
     | "knowledge";
   slug?: string;
+  /** Hide technical tabs from the default business sidebar while keeping the route testable */
+  hidden?: boolean;
   /** Optional level-3 dropdown sub-items inside this tab */
   dropdown?: { label: string; slug: string }[];
 }
@@ -65,6 +69,7 @@ export const NAV_AREAS: NavAreaConfig[] = [
     icon: "home",
     tabs: [
       { id: "dasbor", label: "Dasbor", targetType: "overview" },
+      { id: "tracking_produksi", label: "Tracking Produksi", targetType: "production_tracking" },
       { id: "perusahaan", label: "Perusahaan", targetType: "doctype", slug: "company" },
     ],
   },
@@ -78,18 +83,15 @@ export const NAV_AREAS: NavAreaConfig[] = [
       { id: "pengiriman", label: "Pengiriman", targetType: "doctype", slug: "delivery_note" },
       { id: "faktur", label: "Faktur", targetType: "doctype", slug: "sales_invoice" },
       { id: "pelanggan", label: "Pelanggan", targetType: "doctype", slug: "customer" },
+      { id: "kontak", label: "Kontak", targetType: "contacts" },
       { id: "pos", label: "Kasir (POS)", targetType: "pos" },
       { id: "cetak", label: "Cetak Dokumen", targetType: "print" },
       {
         id: "penjualan_lainnya",
         label: "Lainnya",
         targetType: "doctype",
-        slug: "sales_invoice_item",
-        dropdown: [
-          { label: "Baris Barang Faktur", slug: "sales_invoice_item" },
-          { label: "Rincian Pajak Jual", slug: "sales_taxes_and_charges" },
-          { label: "Baris Pesanan Jual", slug: "sales_order_item" },
-        ],
+        slug: "sales_taxes_and_charges",
+        dropdown: [{ label: "Rincian Pajak Jual", slug: "sales_taxes_and_charges" }],
       },
     ],
   },
@@ -103,13 +105,6 @@ export const NAV_AREAS: NavAreaConfig[] = [
       { id: "penerimaan", label: "Penerimaan", targetType: "doctype", slug: "purchase_receipt" },
       { id: "faktur_beli", label: "Faktur Beli", targetType: "doctype", slug: "purchase_invoice" },
       { id: "pemasok", label: "Pemasok", targetType: "doctype", slug: "supplier" },
-      {
-        id: "pembelian_lainnya",
-        label: "Lainnya",
-        targetType: "doctype",
-        slug: "purchase_invoice_item",
-        dropdown: [{ label: "Baris Barang Faktur Beli", slug: "purchase_invoice_item" }],
-      },
     ],
   },
   {
@@ -132,7 +127,6 @@ export const NAV_AREAS: NavAreaConfig[] = [
           { label: "Catatan Kartu Stok", slug: "stock_ledger_entry" },
           { label: "Kelompok Barang", slug: "item_group" },
           { label: "Satuan (UOM)", slug: "uom" },
-          { label: "Baris Mutasi Stok", slug: "stock_entry_detail" },
         ],
       },
     ],
@@ -148,6 +142,7 @@ export const NAV_AREAS: NavAreaConfig[] = [
       { id: "perintah", label: "Perintah Kerja", targetType: "doctype", slug: "work_order" },
       { id: "kartu_kerja", label: "Kartu Kerja", targetType: "doctype", slug: "job_card" },
       { id: "progres_produksi", label: "Progres Produksi", targetType: "manufacturing" },
+      { id: "tracking_produksi", label: "Tracking Produksi", targetType: "production_tracking" },
       { id: "maklon_subkontrak", label: "Maklon & Subkontrak", targetType: "subcontracting" },
       { id: "mutu_fase3", label: "Manajemen Mutu", targetType: "quality" },
       {
@@ -158,7 +153,6 @@ export const NAV_AREAS: NavAreaConfig[] = [
         dropdown: [
           { label: "Stasiun Kerja / Mesin", slug: "workstation" },
           { label: "Tahap Operasi", slug: "operation" },
-          { label: "Baris Bahan Baku BOM", slug: "bom_item" },
         ],
       },
     ],
@@ -191,7 +185,6 @@ export const NAV_AREAS: NavAreaConfig[] = [
         dropdown: [
           { label: "Catatan Buku Besar (GL)", slug: "gl_entry" },
           { label: "Buku Pembayaran", slug: "payment_ledger_entry" },
-          { label: "Baris Akun Jurnal", slug: "journal_entry_account" },
         ],
       },
     ],
@@ -215,7 +208,36 @@ export const NAV_AREAS: NavAreaConfig[] = [
     tabs: [
       { id: "ekspor_coretax", label: "CoreTax XML", targetType: "doctype", slug: "coretax_xml_exporter" },
       { id: "ppn_keluaran", label: "PPN Keluaran", targetType: "doctype", slug: "vat_output_metadata" },
-      { id: "nsfp", label: "Nomor Faktur Pajak", targetType: "doctype", slug: "tax_invoice_number" },
+      {
+        id: "impor_coretax",
+        label: "Impor CoreTax / Masukan",
+        targetType: "doctype",
+        slug: "coretax_importer",
+      },
+      {
+        id: "nsfp",
+        label: "Nomor Faktur Pajak (NSFP)",
+        targetType: "doctype",
+        slug: "tax_invoice_number",
+      },
+      {
+        id: "pph_potong_pungut",
+        label: "PPh (Potong/Pungut)",
+        targetType: "doctype",
+        slug: "tax_withholding_category",
+      },
+      {
+        id: "templat_kategori_pajak",
+        label: "Templat & Kategori Pajak",
+        targetType: "doctype",
+        slug: "sales_taxes_and_charges_template",
+        dropdown: [
+          { label: "Templat Pajak Penjualan", slug: "sales_taxes_and_charges_template" },
+          { label: "Templat Pajak Pembelian", slug: "purchase_taxes_and_charges_template" },
+          { label: "Templat Pajak Barang", slug: "item_tax_template" },
+          { label: "Kategori Pajak", slug: "tax_category" },
+        ],
+      },
       {
         id: "pengaturan_pajak",
         label: "Setelan Pajak ID",
@@ -226,17 +248,16 @@ export const NAV_AREAS: NavAreaConfig[] = [
   },
   {
     id: "modul_lain",
-    label: "Modul Lain",
+    label: "CRM & Proyek",
     group: "SISTEM",
     icon: "grid",
     tabs: [
-      { id: "modul_fase3", label: "Ekspansi Fase 3", targetType: "overview" },
       { id: "operasional_fase3", label: "CRM & Proyek", targetType: "operations" },
-      { id: "otomasi_fase3", label: "Workflow & Otomasi", targetType: "automation" },
-      { id: "pesan_fase3", label: "Email & Webhook", targetType: "messaging" },
-      { id: "kontak_fase3", label: "Kontak & EDI", targetType: "contacts" },
-      { id: "analitik_fase3", label: "Dasbor & Onboarding", targetType: "analytics" },
-      { id: "pengetahuan_fase3", label: "Pengetahuan Flow", targetType: "knowledge" },
+      { id: "otomasi_fase3", label: "Workflow & Otomasi", targetType: "automation", hidden: true },
+      { id: "pesan_fase3", label: "Email & Webhook", targetType: "messaging", hidden: true },
+      { id: "kontak_fase3", label: "Kontak & EDI", targetType: "contacts", hidden: true },
+      { id: "analitik_fase3", label: "Dasbor & Onboarding", targetType: "analytics", hidden: true },
+      { id: "pengetahuan_fase3", label: "Pengetahuan Flow", targetType: "knowledge", hidden: true },
     ],
   },
   {
@@ -246,17 +267,9 @@ export const NAV_AREAS: NavAreaConfig[] = [
     icon: "settings",
     tabs: [
       { id: "experience", label: "Experience", targetType: "experience" },
-      {
-        id: "model_ai",
-        label: "Model & AI",
-        targetType: "llm_settings",
-        dropdown: [
-          { label: "Pengaturan Asisten AI", slug: "flow_settings" },
-          { label: "Katalog Alat AI", slug: "flow_tool" },
-          { label: "Sesi Percakapan AI", slug: "flow_session" },
-          { label: "Log Eksekusi Alat AI", slug: "flow_run" },
-        ],
-      },
+      { id: "format_dokumen", label: "Format Dokumen", targetType: "print_designer" },
+      { id: "integrasi_email", label: "Integrasi & Email", targetType: "messaging" },
+      { id: "model_ai", label: "Model & AI", targetType: "llm_settings" },
       {
         id: "akun_rbac",
         label: "Akun & RBAC",
