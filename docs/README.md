@@ -35,6 +35,7 @@ Folder ini memuat paket lengkap **12 dokumen standar pengembangan perangkat luna
 | **16** | [16-Sistem-Auto-Updater.md](./16-Sistem-Auto-Updater.md) | Auto-updater bertanda tangan & manifest `latest.json` |
 | **17** | [17-Panduan-UAT-Lapangan-UMKM.md](./17-Panduan-UAT-Lapangan-UMKM.md) | Panduan UAT lapangan UMKM (skenario dagang, manufaktur, uji wajib) |
 | **18** | [18-Checklist-Rilis-v1.0.md](./18-Checklist-Rilis-v1.0.md) | Checklist gerbang rilis v1.0.0 |
+| **19** | [19-Quick-Start-Demo-v0.1.0.md](./19-Quick-Start-Demo-v0.1.0.md) | Panduan cepat 1 halaman untuk demo `v0.1.0-demo` |
 
 ---
 
