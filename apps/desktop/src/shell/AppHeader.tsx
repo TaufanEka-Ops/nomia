@@ -137,14 +137,14 @@ export function AppHeader({
     .join("") || "CT";
 
   return (
-    <header className="sticky top-0 z-30 h-[72px] shrink-0 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 px-4 md:px-6 flex items-center justify-between gap-3">
+    <header className="nomia-glass-panel sticky top-0 z-30 h-[66px] shrink-0 rounded-[20px] px-3.5 md:px-5 flex items-center justify-between gap-3">
       {/* Left: sidebar toggle + global search command bar */}
       <div className="flex items-center gap-3 min-w-0 flex-1 max-w-xl">
         <button
           type="button"
           onClick={onToggleSidebar}
           aria-label={sidebarCollapsed ? "Perluas Sidebar" : "Ciutkan Sidebar"}
-          className="w-10 h-10 shrink-0 rounded-[10px] border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800 flex items-center justify-center cursor-pointer transition-colors"
+          className="w-10 h-10 shrink-0 rounded-full border border-white/70 dark:border-white/15 bg-white/60 dark:bg-white/[0.06] text-gray-600 dark:text-gray-300 hover:bg-white/90 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer transition-colors"
         >
           <Menu size={18} />
         </button>
@@ -153,13 +153,13 @@ export function AppHeader({
           type="button"
           onClick={onOpenCommandPalette}
           title="Pencarian Cepat & Kamus Istilah (Ctrl+K)"
-          className="flex-1 max-w-[360px] h-[42px] px-3.5 rounded-lg border border-gray-200 dark:border-gray-800 bg-transparent hover:bg-gray-50 dark:hover:bg-white/[0.03] flex items-center justify-between gap-2 cursor-pointer transition-colors text-left"
+          className="flex-1 max-w-[360px] h-[40px] px-4 rounded-full border border-white/75 dark:border-white/15 bg-white/55 dark:bg-white/[0.06] hover:bg-white/85 dark:hover:bg-white/10 flex items-center justify-between gap-2 cursor-pointer transition-colors text-left"
         >
-          <span className="flex items-center gap-2.5 min-w-0 text-[13.5px] text-gray-400 dark:text-gray-500">
-            <Search size={16} className="shrink-0 text-gray-400" />
+          <span className="flex items-center gap-2.5 min-w-0 text-[13.5px] text-gray-500 dark:text-gray-400">
+            <Search size={15} className="shrink-0 text-gray-500 dark:text-gray-400" />
             <span className="truncate">Cari atau ketik perintah...</span>
           </span>
-          <kbd className="hidden sm:inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-[11px] font-medium text-gray-500 dark:text-gray-400 shrink-0">
+          <kbd className="hidden sm:inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full border border-black/10 dark:border-white/15 bg-white/70 dark:bg-white/10 text-[11px] font-medium text-gray-600 dark:text-gray-300 shrink-0">
             ⌘ K
           </kbd>
         </button>
@@ -203,9 +203,9 @@ export function AppHeader({
         <button
           type="button"
           onClick={onOpenCatalogModal}
-          className="hidden md:inline-flex items-center gap-1.5 h-10 px-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 text-[13px] font-medium cursor-pointer transition-colors"
+          className="hidden md:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-white/70 dark:border-white/15 bg-white/60 dark:bg-white/[0.06] text-gray-700 dark:text-gray-200 hover:bg-white/90 dark:hover:bg-white/10 text-[12.5px] font-medium cursor-pointer transition-colors"
         >
-          <Database size={15} className="text-gray-500 dark:text-gray-400" />
+          <Database size={14} className="text-[#4E6E1E] dark:text-[#B4E338]" />
           <span className="hidden lg:inline">Kelola data</span>
         </button>
 
@@ -214,13 +214,13 @@ export function AppHeader({
             type="button"
             onClick={onOpenAdminConsole}
             data-countimo-action="open_admin_server_console"
-            className={`inline-flex items-center gap-1.5 h-10 px-3 rounded-lg border text-[13px] font-medium cursor-pointer transition-colors ${
+            className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border text-[12.5px] font-medium cursor-pointer transition-colors ${
               adminOpen
-                ? "border-brand-500/40 bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-400"
-                : "border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
+                ? "border-[#4E6E1E]/30 bg-[#DAE4C8] text-[#2F4510] dark:border-[#B4E338]/40 dark:bg-[#B4E338]/20 dark:text-[#D9F390]"
+                : "border-white/70 dark:border-white/15 bg-white/60 dark:bg-white/[0.06] text-gray-700 dark:text-gray-200 hover:bg-white/90 dark:hover:bg-white/10"
             }`}
           >
-            <ShieldCheck size={15} />
+            <ShieldCheck size={14} />
             <span>Admin Server</span>
           </button>
         )}
@@ -229,13 +229,13 @@ export function AppHeader({
           type="button"
           onClick={() => setBeginnerGuideMode(!beginnerGuideMode)}
           title="Mode Panduan Pemula: tampilkan ikon (?) & penjelasan ramah awam"
-          className={`hidden sm:inline-flex items-center justify-center w-10 h-10 rounded-full border cursor-pointer transition-colors ${
+          className={`hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer transition-colors ${
             beginnerGuideMode
-              ? "border-brand-200 bg-brand-50 text-brand-500 dark:border-brand-500/30 dark:bg-brand-500/15 dark:text-brand-400"
-              : "border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800"
+              ? "border-[#4E6E1E]/30 bg-[#DAE4C8] text-[#2F4510] dark:border-[#B4E338]/35 dark:bg-[#B4E338]/20 dark:text-[#B4E338]"
+              : "border-white/70 dark:border-white/15 bg-white/60 dark:bg-white/[0.06] text-gray-600 dark:text-gray-300 hover:bg-white/90 dark:hover:bg-white/10"
           }`}
         >
-          <BookOpenCheck size={17} />
+          <BookOpenCheck size={16} />
         </button>
 
         <button
@@ -243,9 +243,9 @@ export function AppHeader({
           onClick={toggleTheme}
           aria-label="Ganti Tema Terang/Gelap"
           title={theme === "light" ? "Aktifkan Mode Gelap" : "Aktifkan Mode Terang"}
-          className="w-10 h-10 rounded-full border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800 flex items-center justify-center cursor-pointer transition-colors"
+          className="w-9 h-9 rounded-full border border-white/70 dark:border-white/15 bg-white/60 dark:bg-white/[0.06] text-gray-600 dark:text-[#B4E338] hover:bg-white/90 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer transition-colors"
         >
-          {theme === "light" ? <Moon size={17} /> : <Sun size={17} />}
+          {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
         </button>
 
         <div className="relative" ref={notifRef}>
@@ -258,22 +258,22 @@ export function AppHeader({
               setNotifOpen(next);
               if (next && serverOnline !== false) void loadNotifications();
             }}
-            className={`relative w-10 h-10 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
+            className={`relative w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
               notifOpen
-                ? "border-brand-300 bg-brand-50 text-brand-600 dark:border-brand-500/40 dark:bg-brand-500/15 dark:text-brand-400"
-                : "border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800"
+                ? "border-[#4E6E1E]/30 bg-[#DAE4C8] text-[#2F4510] dark:border-[#B4E338]/40 dark:bg-[#B4E338]/20 dark:text-[#B4E338]"
+                : "border-white/70 dark:border-white/15 bg-white/60 dark:bg-white/[0.06] text-gray-600 dark:text-gray-300 hover:bg-white/90 dark:hover:bg-white/10"
             }`}
           >
-            <Bell size={17} />
+            <Bell size={16} />
             {serverOnline === false && (
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-orange-400 ring-2 ring-white dark:ring-gray-900" />
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-orange-400 ring-2 ring-white dark:ring-[#182011]" />
             )}
           </button>
 
           {notifOpen && (
             <div
               data-testid="notif-popover"
-              className="absolute right-0 mt-2 w-80 rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-2 z-50"
+              className="nomia-glass-panel absolute right-0 mt-2 w-80 rounded-2xl p-2 z-50"
               style={{ boxShadow: "var(--shadow-popover)" }}
             >
               <div className="flex items-center justify-between gap-2 px-2.5 py-2 border-b border-gray-100 dark:border-gray-800">
@@ -348,32 +348,35 @@ export function AppHeader({
           type="button"
           onClick={onToggleAi}
           data-countimo-action="toggle_ai_panel"
-          className={`inline-flex items-center gap-1.5 h-10 px-3.5 rounded-lg text-[13px] font-medium cursor-pointer transition-colors ${
+          className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-[12.5px] font-semibold cursor-pointer transition-all ${
             aiOpen
-              ? "bg-brand-600 text-white border border-brand-600"
-              : "bg-brand-50 text-brand-600 border border-brand-100 hover:bg-brand-100 dark:bg-brand-500/15 dark:text-brand-300 dark:border-brand-500/30 dark:hover:bg-brand-500/25"
+              ? "bg-[#1F2714] text-[#B4E338] border border-[#B4E338]/40"
+              : "countimo-btn-primary"
           }`}
         >
-          <Sparkles size={15} />
+          <Sparkles size={14} />
           <span className="hidden sm:inline">AI Assistant</span>
         </button>
 
         {/* User profile dropdown */}
-        <div className="relative pl-1" ref={menuRef}>
+        <div className="relative pl-0.5" ref={menuRef}>
           <button
             type="button"
             onClick={() => setProfileOpen((v) => !v)}
-            className="flex items-center gap-2.5 p-1 pr-2 rounded-lg border-0 bg-transparent hover:bg-gray-50 dark:hover:bg-white/5 cursor-pointer transition-colors"
+            className="flex items-center gap-2 p-1 pr-2 rounded-full border-0 bg-transparent hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer transition-colors"
           >
-            <div className="w-9 h-9 rounded-full bg-brand-500 text-white text-[13px] font-semibold flex items-center justify-center shrink-0">
+            <div
+              className="w-8 h-8 rounded-full text-[#17200D] text-[12px] font-bold flex items-center justify-center shrink-0"
+              style={{ background: "linear-gradient(135deg, #A2CB3A 0%, #B4E338 100%)" }}
+            >
               {initials}
             </div>
-            <span className="hidden lg:inline text-[13.5px] font-medium text-gray-800 dark:text-gray-200 max-w-[120px] truncate">
+            <span className="hidden lg:inline text-[13px] font-medium text-gray-800 dark:text-gray-100 max-w-[120px] truncate">
               {displayName}
             </span>
             <ChevronDown
-              size={15}
-              className={`hidden lg:inline text-gray-400 transition-transform ${
+              size={14}
+              className={`hidden lg:inline text-gray-500 transition-transform ${
                 profileOpen ? "rotate-180" : ""
               }`}
             />
@@ -381,7 +384,7 @@ export function AppHeader({
 
           {profileOpen && (
             <div
-              className="absolute right-0 mt-2 w-60 rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-2 z-50"
+              className="nomia-glass-panel absolute right-0 mt-2 w-60 rounded-2xl p-2 z-50"
               style={{ boxShadow: "var(--shadow-popover)" }}
             >
               <div className="px-3 py-2.5 border-b border-gray-100 dark:border-gray-800 mb-1">

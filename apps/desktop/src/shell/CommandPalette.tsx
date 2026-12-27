@@ -72,12 +72,9 @@ export function CommandPalette({
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18, ease: [0, 0, 0.2, 1] }}
-            className="w-full max-w-2xl overflow-hidden"
+            className="nomia-glass-panel w-full max-w-2xl overflow-hidden rounded-[24px]"
             style={{
-              backgroundColor: "var(--bg-surface)",
-              borderRadius: "16px",
               boxShadow: "var(--shadow-modal)",
-              border: "1px solid var(--border-default)",
             }}
             onClick={(e) => e.stopPropagation()}
           >

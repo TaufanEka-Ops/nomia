@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { KeyRound, Lock, Monitor, Server, Settings2, Shield } from "lucide-react";
+import { KeyRound, Monitor, Server, Settings2, Shield } from "lucide-react";
 import {
   getConfiguredServerUrl,
   resolveBaseUrl,
@@ -125,20 +125,17 @@ export function LoginView({
   };
 
   return (
-    <div className="w-full max-w-[440px] mx-auto space-y-6">
+    <div className="w-full max-w-[390px] mx-auto space-y-5">
       {/* Header + discreet server settings gear */}
       <div className="flex items-start justify-between gap-3">
-        <div className="space-y-1.5">
-          <div className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-brand-50 dark:bg-brand-500/15 text-brand-500 dark:text-brand-400 mb-1">
-            {tab === "login" ? <Lock size={20} /> : <KeyRound size={20} />}
-          </div>
-          <h2 className="m-0 text-[28px] font-bold tracking-tight text-gray-900 dark:text-white">
+        <div className="space-y-1">
+          <h2 className="m-0 text-[28px] font-medium tracking-[-0.03em] text-gray-900 dark:text-white">
             {tab === "login" ? "Masuk ke Nomia" : "Daftarkan Komputer"}
           </h2>
-          <p className="m-0 text-[14px] text-gray-500 dark:text-gray-400">
+          <p className="m-0 text-[13.5px] text-gray-500 dark:text-gray-400">
             {tab === "login"
               ? "Gunakan nama pengguna dan kata sandi Anda."
-              : "Masukkan kode registrasi dari komputer server untuk menghubungkan perangkat ini."}
+              : "Masukkan kode registrasi dari server untuk menghubungkan perangkat ini."}
           </p>
         </div>
 
@@ -147,13 +144,13 @@ export function LoginView({
           onClick={() => setShowServerConfig((v) => !v)}
           aria-label="Pengaturan Alamat Server"
           title={`Server: ${serverUrl}`}
-          className={`mt-1 w-9 h-9 shrink-0 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
+          className={`mt-1 w-9 h-9 shrink-0 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
             showServerConfig
-              ? "border-brand-300 bg-brand-50 text-brand-600 dark:border-brand-500/40 dark:bg-brand-500/15 dark:text-brand-400"
-              : "border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
+              ? "border-[#4E6E1E]/35 bg-[#DAE4C8] text-[#2F4510] dark:border-[#B4E338]/40 dark:bg-[#B4E338]/20 dark:text-[#B4E338]"
+              : "border-black/10 dark:border-white/15 bg-white/70 dark:bg-white/[0.06] text-gray-500 hover:text-gray-800 dark:hover:text-white"
           }`}
         >
-          <Settings2 size={16} />
+          <Settings2 size={15} />
         </button>
       </div>
 
@@ -161,17 +158,17 @@ export function LoginView({
       <div
         role="tablist"
         aria-label="Mode Akses"
-        className="grid grid-cols-2 p-1 rounded-xl bg-gray-100 dark:bg-gray-800 border border-gray-200/70 dark:border-gray-700/60 gap-1"
+        className="grid grid-cols-2 p-1 rounded-full bg-black/[0.06] dark:bg-white/[0.08] border border-white/60 dark:border-white/10 gap-1"
       >
         <button
           type="button"
           role="tab"
           aria-selected={tab === "login"}
           onClick={() => switchTab("login")}
-          className={`h-9 rounded-lg border-0 text-[13px] font-medium cursor-pointer transition-all ${
+          className={`h-9 rounded-full border-0 text-[13px] font-medium cursor-pointer transition-colors ${
             tab === "login"
-              ? "bg-white dark:bg-gray-900 text-gray-900 dark:text-white shadow-xs"
-              : "bg-transparent text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
+              ? "bg-[#1F2714] text-[#F6F8F2] dark:bg-[#B4E338] dark:text-[#141A0C] shadow-xs"
+              : "bg-transparent text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white"
           }`}
         >
           Masuk
@@ -181,10 +178,10 @@ export function LoginView({
           role="tab"
           aria-selected={tab === "register"}
           onClick={() => switchTab("register")}
-          className={`h-9 rounded-lg border-0 text-[13px] font-medium cursor-pointer transition-all ${
+          className={`h-9 rounded-full border-0 text-[13px] font-medium cursor-pointer transition-colors ${
             tab === "register"
-              ? "bg-white dark:bg-gray-900 text-gray-900 dark:text-white shadow-xs"
-              : "bg-transparent text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
+              ? "bg-[#1F2714] text-[#F6F8F2] dark:bg-[#B4E338] dark:text-[#141A0C] shadow-xs"
+              : "bg-transparent text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white"
           }`}
         >
           Daftarkan Komputer
@@ -193,10 +190,10 @@ export function LoginView({
 
       {/* Collapsible Server URL Setting */}
       {showServerConfig && (
-        <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-white/[0.03] border border-gray-200 dark:border-gray-800">
+        <div className="p-3.5 rounded-2xl bg-white/60 dark:bg-white/[0.05] border border-white/75 dark:border-white/12">
           <label className="block text-[12.5px] font-medium text-gray-700 dark:text-gray-300">
             <span className="inline-flex items-center gap-1.5">
-              <Server size={13} className="text-gray-400" />
+              <Server size={13} className="text-[#4E6E1E] dark:text-[#B4E338]" />
               Alamat Server Nomia
             </span>
             <input
@@ -205,7 +202,7 @@ export function LoginView({
               onChange={(e) => setServerUrl(e.target.value)}
               onBlur={handleServerUrlBlur}
               placeholder="http://192.168.1.10:8443"
-              className="countimo-input mt-1.5 w-full h-10 px-3"
+              className="countimo-input mt-1.5 w-full h-10 px-4 !rounded-full"
             />
           </label>
           <p className="m-0 mt-1.5 text-[11.5px] text-gray-500 dark:text-gray-400">
@@ -217,7 +214,7 @@ export function LoginView({
       {error && (
         <div
           role="alert"
-          className="px-4 py-3 rounded-lg text-[13px] border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400"
+          className="px-4 py-3 rounded-2xl text-[13px] border border-[#C93B2B]/25 bg-[#F4D6D0]/80 dark:bg-[#C93B2B]/20 text-[#9B2C20] dark:text-[#FF9A8E]"
         >
           {error}
         </div>
@@ -225,7 +222,7 @@ export function LoginView({
 
       {tab === "login" ? (
         <form onSubmit={handleLoginSubmit} className="space-y-4">
-          <label className="block text-[13px] font-medium text-gray-700 dark:text-gray-300">
+          <label className="block text-[12.5px] font-medium text-gray-700 dark:text-gray-300">
             Nama Pengguna
             <input
               type="text"
@@ -234,11 +231,11 @@ export function LoginView({
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="Masukkan nama pengguna"
-              className="countimo-input mt-1.5 w-full h-11 px-3.5"
+              className="countimo-input mt-1.5 w-full h-11 px-4 !rounded-full"
             />
           </label>
 
-          <label className="block text-[13px] font-medium text-gray-700 dark:text-gray-300">
+          <label className="block text-[12.5px] font-medium text-gray-700 dark:text-gray-300">
             Kata Sandi
             <input
               type="password"
@@ -247,7 +244,7 @@ export function LoginView({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Masukkan kata sandi"
-              className="countimo-input mt-1.5 w-full h-11 px-3.5"
+              className="countimo-input mt-1.5 w-full h-11 px-4 !rounded-full"
             />
           </label>
 
@@ -292,7 +289,7 @@ export function LoginView({
           <button
             type="submit"
             disabled={loading}
-            className="countimo-btn-primary w-full h-11 text-[14px] font-medium cursor-pointer disabled:opacity-60"
+            className="countimo-btn-primary w-full h-12 text-[14px] font-semibold cursor-pointer disabled:opacity-60 mt-1"
           >
             {loading ? "Memverifikasi..." : "Masuk"}
           </button>
@@ -302,17 +299,17 @@ export function LoginView({
             <button
               type="button"
               onClick={() => switchTab("register")}
-              className="border-0 bg-transparent p-0 font-medium text-brand-500 hover:text-brand-600 dark:text-brand-400 cursor-pointer"
+              className="border-0 bg-transparent p-0 font-semibold text-[#4E6E1E] hover:text-[#3D5816] dark:text-[#B4E338] cursor-pointer"
             >
               Daftar dengan kode
             </button>
           </p>
         </form>
       ) : (
-        <form onSubmit={handleRegisterSubmit} className="space-y-4">
-          <label className="block text-[13px] font-medium text-gray-700 dark:text-gray-300">
+        <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
+          <label className="block text-[12.5px] font-medium text-gray-700 dark:text-gray-300">
             <span className="inline-flex items-center gap-1.5">
-              <KeyRound size={13} className="text-brand-500" />
+              <KeyRound size={13} className="text-[#4E6E1E] dark:text-[#B4E338]" />
               Kode Registrasi dari Server
             </span>
             <input
@@ -321,13 +318,13 @@ export function LoginView({
               value={registrationCode}
               onChange={(e) => setRegistrationCode(e.target.value.toUpperCase())}
               placeholder="CT-XXXX-XXXX"
-              className="countimo-input mt-1.5 w-full h-11 px-3.5 font-mono tracking-wider uppercase"
+              className="countimo-input mt-1.5 w-full h-11 px-4 !rounded-full font-mono tracking-wider uppercase"
             />
           </label>
 
-          <label className="block text-[13px] font-medium text-gray-700 dark:text-gray-300">
+          <label className="block text-[12.5px] font-medium text-gray-700 dark:text-gray-300">
             <span className="inline-flex items-center gap-1.5">
-              <Monitor size={13} className="text-gray-400" />
+              <Monitor size={13} className="text-gray-500" />
               Nama Komputer / Perangkat
             </span>
             <input
@@ -336,12 +333,12 @@ export function LoginView({
               value={deviceName}
               onChange={(e) => setDeviceName(e.target.value)}
               placeholder="Contoh: PC Kasir 1 / Laptop Gudang"
-              className="countimo-input mt-1.5 w-full h-11 px-3.5"
+              className="countimo-input mt-1.5 w-full h-11 px-4 !rounded-full"
             />
           </label>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="block text-[13px] font-medium text-gray-700 dark:text-gray-300">
+            <label className="block text-[12.5px] font-medium text-gray-700 dark:text-gray-300">
               Username Baru
               <input
                 type="text"
@@ -350,11 +347,11 @@ export function LoginView({
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="kasir_1"
-                className="countimo-input mt-1.5 w-full h-11 px-3.5"
+                className="countimo-input mt-1.5 w-full h-11 px-4 !rounded-full"
               />
             </label>
 
-            <label className="block text-[13px] font-medium text-gray-700 dark:text-gray-300">
+            <label className="block text-[12.5px] font-medium text-gray-700 dark:text-gray-300">
               Kata Sandi Baru
               <input
                 type="password"
@@ -363,7 +360,7 @@ export function LoginView({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Min. 8 karakter"
-                className="countimo-input mt-1.5 w-full h-11 px-3.5"
+                className="countimo-input mt-1.5 w-full h-11 px-4 !rounded-full"
               />
             </label>
           </div>
@@ -375,7 +372,7 @@ export function LoginView({
           <button
             type="submit"
             disabled={loading}
-            className="countimo-btn-primary w-full h-11 text-[14px] font-medium cursor-pointer disabled:opacity-60"
+            className="countimo-btn-primary w-full h-12 text-[14px] font-semibold cursor-pointer disabled:opacity-60"
           >
             {loading ? "Menghubungkan..." : "Hubungkan & Daftar"}
           </button>
@@ -383,7 +380,7 @@ export function LoginView({
       )}
 
       {onSwitchRole && (
-        <div className="pt-2 text-center border-t border-gray-100 dark:border-gray-800">
+        <div className="pt-3 text-center border-t border-black/[0.06] dark:border-white/[0.08]">
           <button
             type="button"
             onClick={onSwitchRole}

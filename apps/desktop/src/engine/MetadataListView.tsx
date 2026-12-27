@@ -238,7 +238,7 @@ export function MetadataListView({
         ].map((kpi) => (
           <div
             key={kpi.label}
-            className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-white/[0.03] px-5 py-4"
+            className="nomia-glass-panel rounded-[22px] px-5 py-4"
           >
             <div className="text-[12.5px] font-medium text-gray-500 dark:text-gray-400">
               {kpi.label}
@@ -252,7 +252,7 @@ export function MetadataListView({
 
       {/* Main Table Card + Right Insight Card */}
       <div className="flex gap-5 flex-1 min-h-0">
-        <section className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-white/[0.03] flex-1 flex flex-col min-w-0 overflow-hidden">
+        <section className="nomia-glass-panel rounded-[24px] flex-1 flex flex-col min-w-0 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-gray-100 dark:border-gray-800">
             <div className="flex items-center gap-2.5 px-3.5 h-10 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 flex-1 max-w-md focus-within:border-brand-500">
               <Search size={15} className="text-gray-400 shrink-0" />
@@ -339,7 +339,7 @@ export function MetadataListView({
         {showRightInsight && (
           <aside
             data-testid="right-insight-card"
-            className="hidden 2xl:flex rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-white/[0.03] w-[280px] shrink-0 p-5 flex-col gap-4 overflow-y-auto"
+            className="nomia-glass-panel hidden 2xl:flex rounded-[24px] w-[280px] shrink-0 p-5 flex-col gap-4 overflow-y-auto"
           >
             <h2 className="m-0 font-semibold text-[16px] text-gray-900 dark:text-white/90">
               Ringkasan Skema

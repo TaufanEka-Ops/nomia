@@ -312,7 +312,7 @@ function FieldCheckbox({
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
-        className="w-4 h-4 accent-[#465FFF]"
+        className="w-4 h-4 accent-[#4E6E1E] dark:accent-[#B4E338]"
       />
       <span>{label}</span>
     </label>
@@ -1083,7 +1083,7 @@ export function CompanySetupStudio({
                     }}
                   >
                     <label className="inline-flex items-center gap-2 text-[12.5px]" style={{ color: "var(--text-primary)" }}>
-                      <input type="checkbox" checked disabled className="w-4 h-4 accent-[#465FFF]" />
+                      <input type="checkbox" checked disabled className="w-4 h-4 accent-[#4E6E1E] dark:accent-[#B4E338]" />
                       <span>{field.label}</span>
                     </label>
                     <span

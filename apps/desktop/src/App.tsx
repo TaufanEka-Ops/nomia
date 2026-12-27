@@ -186,7 +186,7 @@ function ExperienceSettingsView() {
             Pengaturan Tampilan &amp; Pengalaman
           </h1>
           <p className="m-0 mt-1 text-[13.5px] text-gray-500 dark:text-gray-400">
-            Atur tema terang/gelap, kepadatan tipografi, dan optimasi animasi antarmuka TailAdmin Nomia.
+            Atur tema terang/gelap, kepadatan tipografi, dan optimasi animasi antarmuka Glassmorphism Nomia.
           </p>
         </div>
         <nav aria-label="breadcrumb" className="text-[13px] text-gray-500 dark:text-gray-400">
@@ -195,12 +195,12 @@ function ExperienceSettingsView() {
         </nav>
       </div>
 
-      <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-white/[0.03] divide-y divide-gray-100 dark:divide-gray-800">
+      <div className="nomia-glass-panel rounded-[24px] divide-y divide-black/[0.06] dark:divide-white/[0.08]">
         <div className="flex flex-wrap items-center justify-between gap-4 p-5 md:p-6">
           <div>
             <div className="font-semibold text-[14.5px] text-gray-900 dark:text-white">Tema Warna Antarmuka</div>
             <div className="text-[13px] text-gray-500 dark:text-gray-400 mt-0.5">
-              Pilih Mode Terang (Light) yang bersih atau Mode Gelap (Slate Navy) untuk kenyamanan mata.
+              Pilih Mode Terang (Frosted Ivory Glass) atau Mode Gelap (Dark Olive Glass) untuk kenyamanan mata.
             </div>
           </div>
           <div className="inline-flex p-1 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200/70 dark:border-gray-700/60 gap-1">
@@ -257,7 +257,7 @@ function ExperienceSettingsView() {
             type="checkbox"
             checked={reduceMotion}
             onChange={(e) => setReduceMotion(e.target.checked)}
-            className="w-4 h-4 accent-[#465FFF] cursor-pointer"
+            className="w-4 h-4 accent-[#4E6E1E] dark:accent-[#B4E338] cursor-pointer"
           />
         </label>
 
@@ -272,7 +272,7 @@ function ExperienceSettingsView() {
             type="checkbox"
             checked={beginnerGuideMode}
             onChange={(e) => setBeginnerGuideMode(e.target.checked)}
-            className="w-4 h-4 accent-[#465FFF] cursor-pointer"
+            className="w-4 h-4 accent-[#4E6E1E] dark:accent-[#B4E338] cursor-pointer"
           />
         </label>
       </div>
@@ -1146,7 +1146,7 @@ export function CountimoShell({
 
   return (
     <div
-      className="h-screen w-screen overflow-hidden flex bg-gray-50 dark:bg-gray-900"
+      className="nomia-ambient-bg h-screen w-screen overflow-hidden flex xl:p-3 xl:gap-3"
       data-countimo-route={
         viewKind === "admin_server"
           ? "/admin-server"
@@ -1168,7 +1168,7 @@ export function CountimoShell({
         enabledAreas={companyBlueprint?.enabled_areas_json}
       />
 
-      <div className="flex-1 flex flex-col min-w-0 min-h-0">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 gap-2 xl:gap-3">
         <AppHeader
           sidebarCollapsed={sidebarCollapsed}
           aiOpen={aiOpen}
@@ -1245,7 +1245,7 @@ export function CountimoShell({
         />
 
         <main className="flex-1 flex min-h-0 overflow-hidden">
-          <div className="flex-1 min-w-0 min-h-0 overflow-y-auto p-4 md:p-6">
+          <div className="flex-1 min-w-0 min-h-0 overflow-y-auto px-3 pb-3 pt-1 md:px-4 md:pb-4 xl:p-1">
             <div className="max-w-[1536px] mx-auto flex flex-col min-h-full">
             {activeForm && activeForm.mode === "fullscreen" && activeFormSchema ? (
               <MetadataFormView
@@ -1557,36 +1557,53 @@ export function CountimoShell({
   );
 }
 
-function AuthBrandPanel() {
+function AuthBrandPanel({
+  headline = "Kelola bisnis Anda",
+  tagline = "Akuntansi, stok, kasir POS & CoreTax DJP dalam satu ruang.",
+}: {
+  headline?: string;
+  tagline?: string;
+}) {
   return (
-    <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden bg-[#161950] text-white items-center justify-center p-12">
-      {/* Subtle geometric grid pattern matching TailAdmin auth */}
+    <div
+      className="hidden lg:flex lg:w-[46%] relative overflow-hidden text-[#F6F8F2] flex-col justify-between p-9 select-none"
+      style={{ backgroundColor: "#141A0D" }}
+    >
+      {/* Full-bleed custom minimalist frosted-glass ERP hero artwork */}
+      <img
+        src="/assets/nomia-auth-hero.jpg"
+        alt="Visual kaca minimalis Nomia ERP"
+        className="pointer-events-none absolute inset-0 w-full h-full object-cover object-[50%_58%] scale-[1.03]"
+      />
+      {/* Seamless olive-charcoal top & bottom scrim for crisp typography */}
       <div
-        className="absolute inset-0 opacity-[0.07]"
+        className="pointer-events-none absolute inset-0"
         style={{
-          backgroundImage:
-            "linear-gradient(to right, #fff 1px, transparent 1px), linear-gradient(to bottom, #fff 1px, transparent 1px)",
-          backgroundSize: "48px 48px",
+          background:
+            "linear-gradient(180deg, rgba(16,21,10,0.72) 0%, rgba(16,21,10,0.08) 34%, rgba(16,21,10,0.06) 72%, rgba(16,21,10,0.76) 100%)",
         }}
       />
-      <div className="relative z-10 max-w-lg text-center space-y-5">
-        <div className="flex items-center justify-center gap-3.5">
-          <CountimoLogoMark size={46} />
-          <span className="text-[32px] font-bold tracking-tight">Nomia</span>
-        </div>
-        <p className="m-0 text-[15px] leading-relaxed text-indigo-100/80 text-balance">
-          ERP Software for Your Business — Akuntansi, Persediaan, Manufaktur, Kasir (POS), CoreTax DJP &amp; Asisten AI Lokal.
+
+      {/* Minimalist top tagline & editorial headline */}
+      <div className="relative z-10 text-center space-y-4 pt-2">
+        <p className="m-0 text-[11.5px] tracking-wide text-[#C2CBB6]">
+          {tagline}
         </p>
-        <div className="flex flex-wrap justify-center gap-2 pt-2">
-          {["826 DocType", "PostgreSQL 16", "CoreTax Ready", "AI Lokal"].map((tag) => (
-            <span
-              key={tag}
-              className="px-3 py-1 rounded-full text-[12px] font-medium whitespace-nowrap bg-white/10 text-indigo-100 border border-white/15"
-            >
-              {tag}
-            </span>
-          ))}
-        </div>
+        <h1 className="m-0 text-[40px] leading-[1.06] font-medium tracking-[-0.03em] text-[#F6F8F2] text-balance drop-shadow-xs">
+          {headline}
+        </h1>
+      </div>
+
+      {/* Bottom subtle capability pills */}
+      <div className="relative z-10 flex flex-wrap items-center justify-center gap-1.5 pb-1">
+        {["826 DocType", "PostgreSQL 16", "CoreTax Ready", "AI Lokal"].map((tag) => (
+          <span
+            key={tag}
+            className="px-2.5 py-1 rounded-full text-[10.5px] font-medium whitespace-nowrap bg-black/25 backdrop-blur-md text-[#DDE4D4] border border-white/[0.14]"
+          >
+            {tag}
+          </span>
+        ))}
       </div>
     </div>
   );
@@ -1653,21 +1670,54 @@ function AuthGate() {
     );
   }
 
-  const wrap = (content: React.ReactNode) => (
-    <div className="min-h-screen w-screen flex bg-white dark:bg-gray-900">
-      <div className="w-full lg:w-1/2 flex items-center justify-center p-6 md:p-10 overflow-y-auto">
-        {content}
+  const wrap = (content: React.ReactNode, heroHeadline = "Kelola bisnis Anda") => (
+    <div className="nomia-ambient-bg min-h-screen w-screen flex items-center justify-center p-4 md:p-8 overflow-y-auto">
+      <div className="w-full max-w-[1040px] min-h-[620px] rounded-[30px] overflow-hidden flex flex-col lg:flex-row border border-white/70 dark:border-white/15 shadow-[0_30px_80px_-20px_rgba(16,22,10,0.34)] bg-[#141A0D]">
+        <AuthBrandPanel headline={heroHeadline} />
+
+        <div className="w-full lg:w-[54%] bg-[#F7F5EF]/90 dark:bg-[#1A2312]/88 backdrop-blur-2xl flex flex-col justify-between p-6 md:p-10 lg:rounded-l-[28px] border-l border-white/60 dark:border-white/10">
+          {/* Top brand header */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <CountimoLogoMark size={30} />
+              <span className="text-[19px] font-bold tracking-tight text-gray-900 dark:text-white flex items-center gap-1.5">
+                Nomia
+                <span className="w-1.5 h-1.5 rounded-full bg-[#96C528] dark:bg-[#B4E338]" />
+              </span>
+            </div>
+            <span className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-black/[0.05] dark:bg-white/[0.08] text-gray-600 dark:text-gray-300 border border-black/[0.05] dark:border-white/[0.08]">
+              ERP · CoreTax ID
+            </span>
+          </div>
+
+          {/* Main form content */}
+          <div className="my-auto py-6">{content}</div>
+
+          {/* Subtle footer row */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-[11.5px] text-gray-500 dark:text-gray-400">
+            <span>© 2026 Nomia ERP</span>
+            <span className="flex items-center gap-3">
+              <span>PostgreSQL 16</span>
+              <span>Bahasa Indonesia</span>
+            </span>
+          </div>
+        </div>
       </div>
-      <AuthBrandPanel />
     </div>
   );
 
   if (!machineRole) {
-    return wrap(<SetupRoleWizard onSelectRole={handleSelectRole} />);
+    return wrap(
+      <SetupRoleWizard onSelectRole={handleSelectRole} />,
+      "Siapkan ruang kerja",
+    );
   }
 
   if (machineRole === "server" && session.status === "bootstrap_required") {
-    return wrap(<BootstrapWizard onSwitchRole={handleSwitchRole} />);
+    return wrap(
+      <BootstrapWizard onSwitchRole={handleSwitchRole} />,
+      "Aktifkan pusat data",
+    );
   }
 
   const clientDefaultTab =

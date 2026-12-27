@@ -780,7 +780,7 @@ export function MetadataFormView({
               style={{
                 backgroundColor: fullMode ? "var(--brand-primary-soft, #eef2ff)" : "var(--bg-subtle)",
                 border: "1px solid var(--border-default)",
-                color: fullMode ? "var(--brand-primary, #465fff)" : "var(--text-primary)",
+                color: fullMode ? "var(--brand-primary, #4e6e1e)" : "var(--text-primary)",
               }}
             >
               <SlidersHorizontal size={12} />

@@ -19,9 +19,9 @@ export function DocTabRow({
   return (
     <div
       aria-label="Dokumen Terbuka"
-      className="flex items-center gap-2 px-4 md:px-6 py-2 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 overflow-x-auto shrink-0"
+      className="nomia-glass-panel flex items-center gap-2 px-4 md:px-5 py-2 rounded-2xl overflow-x-auto shrink-0"
     >
-      <span className="text-[11.5px] font-medium text-gray-400 dark:text-gray-500 shrink-0 mr-1">
+      <span className="text-[11.5px] font-medium text-gray-500 dark:text-gray-400 shrink-0 mr-1">
         Dokumen Aktif:
       </span>
       {chips.map((chip) => {
@@ -29,10 +29,10 @@ export function DocTabRow({
         return (
           <div
             key={chip.key}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px] font-medium shrink-0 border transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[12px] font-medium shrink-0 border transition-colors ${
               isActive
-                ? "bg-brand-50 text-brand-600 border-brand-200 dark:bg-brand-500/15 dark:text-brand-300 dark:border-brand-500/30"
-                : "bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100 dark:bg-white/[0.03] dark:text-gray-300 dark:border-gray-800"
+                ? "bg-[#1F2714] text-[#F6F8F2] border-[#1F2714] dark:bg-[#B4E338] dark:text-[#141A0C] dark:border-[#B4E338]"
+                : "bg-white/60 text-gray-700 border-white/70 hover:bg-white/90 dark:bg-white/[0.06] dark:text-gray-200 dark:border-white/15"
             }`}
           >
             <FileText size={12} className="shrink-0 opacity-70" />

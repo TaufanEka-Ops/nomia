@@ -54,10 +54,8 @@ export function ClientConfigSyncOverlay({
       style={{ backgroundColor: "var(--backdrop-modal)" }}
     >
       <div
-        className="w-full max-w-md rounded-2xl border p-6 space-y-4"
+        className="nomia-glass-panel w-full max-w-md rounded-3xl p-6 space-y-4"
         style={{
-          backgroundColor: "var(--bg-surface)",
-          borderColor: "var(--border-default)",
           boxShadow: "var(--shadow-modal)",
           color: "var(--text-primary)",
         }}

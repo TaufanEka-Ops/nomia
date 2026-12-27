@@ -657,7 +657,7 @@ export function EditableChildGrid({
                     setRollCalc(null);
                   }}
                   className="px-2.5 py-1 rounded-lg border-0 cursor-pointer text-[11px] font-semibold"
-                  style={{ backgroundColor: "var(--brand-primary, #465fff)", color: "#fff" }}
+                  style={{ backgroundColor: "var(--brand-primary, #4e6e1e)", color: "#fff" }}
                 >
                   Pakai {computedKg.toFixed(2)} KG ke Qty
                 </button>

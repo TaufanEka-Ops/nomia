@@ -50,11 +50,11 @@ interface AppSidebarProps {
 export function CountimoLogoMark({ size = 34 }: { size?: number }) {
   return (
     <div
-      className="flex items-center justify-center rounded-xl shrink-0"
+      className="flex items-center justify-center rounded-xl shrink-0 shadow-sm"
       style={{
         width: size,
         height: size,
-        backgroundColor: "#465FFF",
+        background: "linear-gradient(135deg, #A2CB3A 0%, #B4E338 100%)",
       }}
     >
       <svg
@@ -64,9 +64,9 @@ export function CountimoLogoMark({ size = 34 }: { size?: number }) {
         fill="none"
         aria-hidden="true"
       >
-        <rect x="2" y="9" width="4" height="9" rx="1.5" fill="#FFFFFF" />
-        <rect x="8" y="3" width="4" height="15" rx="1.5" fill="#FFFFFF" fillOpacity="0.9" />
-        <rect x="14" y="6" width="4" height="12" rx="1.5" fill="#FFFFFF" fillOpacity="0.72" />
+        <rect x="2" y="9" width="4" height="9" rx="1.5" fill="#17200D" />
+        <rect x="8" y="3" width="4" height="15" rx="1.5" fill="#17200D" fillOpacity="0.88" />
+        <rect x="14" y="6" width="4" height="12" rx="1.5" fill="#17200D" fillOpacity="0.68" />
       </svg>
     </div>
   );
@@ -101,13 +101,13 @@ export function AppSidebar({
     <aside
       aria-label="Navigasi Utama Nomia"
       data-countimo-action="rail_navigation"
-      className={`flex flex-col h-full bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 select-none transition-[width] duration-200 ease-out shrink-0 ${
-        isCompact ? "w-[80px]" : "w-[276px]"
+      className={`nomia-glass-panel flex flex-col h-full rounded-[24px] select-none transition-[width] duration-200 ease-out shrink-0 overflow-hidden ${
+        isCompact ? "w-[80px]" : "w-[268px]"
       }`}
     >
       {/* Brand header */}
       <div
-        className={`h-[72px] flex items-center shrink-0 border-b border-gray-100 dark:border-gray-800/80 ${
+        className={`h-[72px] flex items-center shrink-0 border-b border-black/[0.06] dark:border-white/[0.08] ${
           isCompact ? "justify-center px-2" : "justify-between px-5"
         }`}
       >
@@ -122,10 +122,11 @@ export function AppSidebar({
           <CountimoLogoMark size={34} />
           {!isCompact && (
             <div className="leading-tight">
-              <div className="text-[19px] font-bold tracking-tight text-gray-900 dark:text-white">
-                Nomia
+              <div className="text-[19px] font-bold tracking-tight text-gray-900 dark:text-white flex items-center gap-1.5">
+                <span>Nomia</span>
+                <span className="w-2 h-2 rounded-full bg-[#96C528] dark:bg-[#B4E338] inline-block" />
               </div>
-              <div className="text-[11px] font-medium text-gray-400 dark:text-gray-500">
+              <div className="text-[10.5px] font-medium text-gray-500 dark:text-gray-400">
                 ERP Software for Your Business
               </div>
             </div>
@@ -200,12 +201,12 @@ export function AppSidebar({
                             }
                           }
                         }}
-                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border-0 cursor-pointer text-[14px] font-medium transition-colors ${
+                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border-0 cursor-pointer text-[13.5px] font-medium transition-colors ${
                           isCompact ? "justify-center" : "justify-between"
                         } ${
                           isAreaActive
-                            ? "bg-brand-50 text-brand-500 dark:bg-brand-500/15 dark:text-brand-400"
-                            : "bg-transparent text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/5"
+                            ? "bg-black/[0.08] text-gray-900 font-semibold dark:bg-white/[0.11] dark:text-white"
+                            : "bg-transparent text-gray-700 hover:bg-black/[0.045] dark:text-gray-300 dark:hover:bg-white/[0.06]"
                         }`}
                       >
                         <span className="flex items-center gap-3 min-w-0">
@@ -214,7 +215,7 @@ export function AppSidebar({
                             strokeWidth={1.8}
                             className={`shrink-0 ${
                               isAreaActive
-                                ? "text-brand-500 dark:text-brand-400"
+                                ? "text-[#4E6E1E] dark:text-[#B4E338]"
                                 : "text-gray-500 dark:text-gray-400"
                             }`}
                           />
@@ -226,7 +227,7 @@ export function AppSidebar({
                         {!isCompact && (
                           <span className="flex items-center gap-1.5 shrink-0">
                             {area.badge && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400">
+                              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide bg-[#DAE4C8] text-[#3E5B16] dark:bg-[#B4E338] dark:text-[#17200D]">
                                 {area.badge}
                               </span>
                             )}
@@ -235,7 +236,7 @@ export function AppSidebar({
                                 size={15}
                                 className={`transition-transform duration-200 ${
                                   isOpen
-                                    ? "rotate-180 text-brand-500 dark:text-brand-400"
+                                    ? "rotate-180 text-[#4E6E1E] dark:text-[#B4E338]"
                                     : "text-gray-400"
                                 }`}
                               />
@@ -254,7 +255,7 @@ export function AppSidebar({
                             transition={{ duration: 0.18, ease: [0.4, 0, 0.2, 1] }}
                             className="overflow-hidden"
                           >
-                            <div className="mt-1 ml-6 pl-3 border-l border-gray-200 dark:border-gray-800 space-y-0.5">
+                            <div className="mt-1 ml-6 pl-3 border-l border-black/[0.08] dark:border-white/[0.1] space-y-0.5">
                               {visibleTabs.map((tab) => {
                                 const isTabActive =
                                   isAreaActive && tab.id === activeTabId;
@@ -290,8 +291,8 @@ export function AppSidebar({
                                       }}
                                       className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border-0 cursor-pointer text-[13px] font-medium transition-colors ${
                                         isTabActive
-                                          ? "bg-brand-50 text-brand-500 dark:bg-brand-500/15 dark:text-brand-400"
-                                          : "bg-transparent text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-gray-200"
+                                          ? "bg-[#DAE4C8]/80 text-[#2F4510] font-semibold dark:bg-[#B4E338]/15 dark:text-[#D9F390]"
+                                          : "bg-transparent text-gray-600 hover:bg-black/[0.045] hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/[0.06] dark:hover:text-gray-100"
                                       }`}
                                     >
                                       <span className="truncate">{tab.label}</span>
@@ -345,25 +346,25 @@ export function AppSidebar({
             </div>
           );
         })}
-        {/* Bottom AI Assistant Promo Card (scrolls cleanly with nav on shorter viewports) */}
+        {/* Bottom AI Assistant Promo Card (dark olive focal glass) */}
         {!isCompact && onToggleAi && (
           <div className="pt-2 pb-1">
-            <div className="rounded-2xl bg-gray-50 dark:bg-white/[0.03] border border-gray-200/80 dark:border-gray-800 p-4 text-center space-y-2.5">
-              <div className="mx-auto w-9 h-9 rounded-xl bg-brand-50 dark:bg-brand-500/15 flex items-center justify-center text-brand-500 dark:text-brand-400">
+            <div className="nomia-glass-dark rounded-2xl p-4 text-center space-y-2.5">
+              <div className="mx-auto w-9 h-9 rounded-xl bg-[#B4E338]/20 border border-[#B4E338]/30 flex items-center justify-center text-[#B4E338]">
                 <Sparkles size={17} />
               </div>
               <div>
-                <div className="text-[13.5px] font-semibold text-gray-900 dark:text-white">
+                <div className="text-[13.5px] font-semibold text-[#F6F8F2]">
                   Asisten AI Nomia
                 </div>
-                <p className="m-0 mt-0.5 text-[12px] leading-snug text-gray-500 dark:text-gray-400">
+                <p className="m-0 mt-0.5 text-[11.5px] leading-snug text-[#A7B09B]">
                   Bantu input faktur, cek stok, &amp; analisis keuangan lokal.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={onToggleAi}
-                className="countimo-btn-primary w-full py-2 px-3 cursor-pointer flex items-center justify-center gap-1.5"
+                className="countimo-btn-primary w-full py-2.5 px-3 cursor-pointer flex items-center justify-center gap-1.5"
               >
                 <Sparkles size={13} />
                 <span>Buka Asisten AI</span>
