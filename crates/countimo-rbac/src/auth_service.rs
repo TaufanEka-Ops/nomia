@@ -1070,10 +1070,30 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
             allowed_companies: code_meta.allowed_companies.clone(),
             ai_policy: AiAccountPolicy {
                 ai_enabled: true,
-                ai_mode: AiMode::DraftOnly,
+                ai_mode: match tier {
+                    UserTier::Tier4Auditor => AiMode::ReadOnly,
+                    UserTier::Tier3Staff => AiMode::DraftOnly,
+                    UserTier::Tier0AdminServer | UserTier::Tier1AdminOps | UserTier::Tier2Head => {
+                        AiMode::FullWithConfirmation
+                    }
+                },
                 allowed_llm_providers: vec!["ollama".to_owned()],
-                max_transaction_amount_ai: rust_decimal::Decimal::from(25_000_000u64),
-                blocked_tools: vec![],
+                max_transaction_amount_ai: if tier == UserTier::Tier4Auditor {
+                    rust_decimal::Decimal::ZERO
+                } else {
+                    rust_decimal::Decimal::from(25_000_000u64)
+                },
+                blocked_tools: if tier == UserTier::Tier4Auditor {
+                    vec![
+                        "buat_dokumen_draf".to_owned(),
+                        "ubah_dokumen_draf".to_owned(),
+                        "hapus_dokumen_draf".to_owned(),
+                        "jalankan_aksi_dokumen".to_owned(),
+                        "eksekusi_kalkulasi_terbatas".to_owned(),
+                    ]
+                } else {
+                    vec![]
+                },
                 require_pin_above_amount: None,
             },
             last_login_at: Some(now),

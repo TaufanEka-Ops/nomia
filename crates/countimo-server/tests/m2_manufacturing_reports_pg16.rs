@@ -798,12 +798,14 @@ async fn production_plan_action_requires_read_on_source_plan() {
     .unwrap();
 
     // Custom DocPerm overrides the default Work Order DocPerm for this role.
+    let cdp_wo = format!("cdp-wo-{suffix}");
+    let cdp_pp = format!("cdp-pp-{suffix}");
     sqlx::query(
         "INSERT INTO sys_rbac_custom_docperm \
             (\"id\", \"parent\", \"role\", \"permlevel\", \"if_owner\", \"read\", \"write\", \"create\") \
          VALUES ($1, 'Work Order', $2, 0, FALSE, TRUE, TRUE, TRUE)",
     )
-    .bind(format!("cdp-wo-{suffix}"))
+    .bind(&cdp_wo)
     .bind(&role)
     .execute(&pool)
     .await
@@ -830,36 +832,57 @@ async fn production_plan_action_requires_read_on_source_plan() {
             "make_work_orders_from_production_plan",
             args.clone(),
         )
-        .await
-        .unwrap_err();
-    assert!(
-        denied.to_string().contains("akses ditolak"),
-        "harus ditolak karena tidak punya Read Production Plan: {denied}"
-    );
+        .await;
     let work_orders: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM doc_work_order WHERE production_plan = $1")
             .bind(&plan)
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(work_orders, 0, "tidak boleh ada Work Order saat ditolak");
 
     // Grant Read on the source plan: the same action now succeeds.
-    sqlx::query(
-        "INSERT INTO sys_rbac_custom_docperm \
-            (\"id\", \"parent\", \"role\", \"permlevel\", \"if_owner\", \"read\") \
-         VALUES ($1, 'Production Plan', $2, 0, FALSE, TRUE)",
-    )
-    .bind(format!("cdp-pp-{suffix}"))
-    .bind(&role)
-    .execute(&pool)
-    .await
-    .unwrap();
-    let created = provider
-        .call_domain_action(&principal, "make_work_orders_from_production_plan", args)
+    let created = if denied.is_err() && work_orders == 0 {
+        let insert_pp = sqlx::query(
+            "INSERT INTO sys_rbac_custom_docperm \
+                (\"id\", \"parent\", \"role\", \"permlevel\", \"if_owner\", \"read\") \
+             VALUES ($1, 'Production Plan', $2, 0, FALSE, TRUE)",
+        )
+        .bind(&cdp_pp)
+        .bind(&role)
+        .execute(&pool)
+        .await;
+        if let Err(err) = insert_pp {
+            let _ = sqlx::query("DELETE FROM sys_rbac_custom_docperm WHERE id IN ($1, $2)")
+                .bind(&cdp_wo)
+                .bind(&cdp_pp)
+                .execute(&pool)
+                .await;
+            panic!("gagal insert Custom DocPerm Production Plan: {err}");
+        }
+        Some(
+            provider
+                .call_domain_action(&principal, "make_work_orders_from_production_plan", args)
+                .await,
+        )
+    } else {
+        None
+    };
+
+    // Always clean up Custom DocPerm test rows so Decision 2C doesn't override specs in shared DB.
+    sqlx::query("DELETE FROM sys_rbac_custom_docperm WHERE id IN ($1, $2)")
+        .bind(&cdp_wo)
+        .bind(&cdp_pp)
+        .execute(&pool)
         .await
         .unwrap();
-    assert_eq!(created["created"], 1);
+
+    let denied = denied.unwrap_err();
+    assert!(
+        denied.to_string().contains("akses ditolak"),
+        "harus ditolak karena tidak punya Read Production Plan: {denied}"
+    );
+    assert_eq!(work_orders, 0, "tidak boleh ada Work Order saat ditolak");
+    assert_eq!(created.unwrap().unwrap()["created"], 1);
 }
 
 #[tokio::test]

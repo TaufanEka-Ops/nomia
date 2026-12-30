@@ -28,17 +28,15 @@ impl<'a> AuthorizedTx<'a> {
             .await
             .map_err(|err| RbacError::Storage(err.to_string()))?;
 
-        sqlx::query("SELECT set_config('countimo.allowed_companies', $1, true)")
-            .bind(companies)
-            .execute(&mut *tx)
-            .await
-            .map_err(|err| RbacError::Storage(err.to_string()))?;
-
-        sqlx::query("SELECT set_config('countimo.bypass_rls', $1, true)")
-            .bind(bypass)
-            .execute(&mut *tx)
-            .await
-            .map_err(|err| RbacError::Storage(err.to_string()))?;
+        sqlx::query(
+            "SELECT set_config('countimo.allowed_companies', $1, true), \
+                    set_config('countimo.bypass_rls', $2, true)",
+        )
+        .bind(companies)
+        .bind(bypass)
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| RbacError::Storage(err.to_string()))?;
 
         Ok(Self { tx })
     }
@@ -56,15 +54,14 @@ impl<'a> AuthorizedTx<'a> {
             .execute(&mut *tx)
             .await
             .map_err(|err| RbacError::Storage(err.to_string()))?;
-        sqlx::query("SELECT set_config('countimo.allowed_companies', $1, true)")
-            .bind(company)
-            .execute(&mut *tx)
-            .await
-            .map_err(|err| RbacError::Storage(err.to_string()))?;
-        sqlx::query("SELECT set_config('countimo.bypass_rls', 'off', true)")
-            .execute(&mut *tx)
-            .await
-            .map_err(|err| RbacError::Storage(err.to_string()))?;
+        sqlx::query(
+            "SELECT set_config('countimo.allowed_companies', $1, true), \
+                    set_config('countimo.bypass_rls', 'off', true)",
+        )
+        .bind(company)
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| RbacError::Storage(err.to_string()))?;
 
         Ok(Self { tx })
     }

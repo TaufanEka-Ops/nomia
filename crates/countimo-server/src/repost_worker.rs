@@ -119,6 +119,9 @@ impl RepostItemValuationWorker {
                 let posting_date: Option<NaiveDate> = row.try_get("posting_date")?;
                 let posting_date = posting_date.unwrap_or_else(|| chrono::Utc::now().date_naive());
 
+                sqlx::query("SAVEPOINT sp_repost")
+                    .execute(&mut **tx.tx_mut())
+                    .await?;
                 match process_queue_row(
                     tx.tx_mut(),
                     &company,
@@ -130,6 +133,9 @@ impl RepostItemValuationWorker {
                 .await
                 {
                     Ok(_) => {
+                        sqlx::query("RELEASE SAVEPOINT sp_repost")
+                            .execute(&mut **tx.tx_mut())
+                            .await?;
                         sqlx::query(
                             "UPDATE doc_repost_item_valuation \
                              SET status = 'Completed', error_log = NULL, modified = NOW() \
@@ -142,6 +148,12 @@ impl RepostItemValuationWorker {
                         processed += 1;
                     }
                     Err(err) => {
+                        sqlx::query("ROLLBACK TO SAVEPOINT sp_repost")
+                            .execute(&mut **tx.tx_mut())
+                            .await?;
+                        sqlx::query("RELEASE SAVEPOINT sp_repost")
+                            .execute(&mut **tx.tx_mut())
+                            .await?;
                         sqlx::query(
                             "UPDATE doc_repost_item_valuation \
                              SET status = 'Failed', error_log = $2, modified = NOW() \

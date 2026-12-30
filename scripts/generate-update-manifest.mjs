@@ -58,8 +58,12 @@ function register(key, dir, file) {
   return true;
 }
 
+const productPrefix = (tauriConf.productName || "Nomia").toLowerCase();
+const matchesProduct = (file) => file.toLowerCase().startsWith(productPrefix);
+
 const linuxDir = path.join(root, "dist/linux");
 for (const file of listFiles(linuxDir)) {
+  if (!matchesProduct(file)) continue;
   if (file.endsWith(".AppImage.tar.gz")) {
     register("linux-x86_64-appimage", linuxDir, file);
   } else if (file.endsWith(".deb")) {
@@ -71,6 +75,7 @@ for (const file of listFiles(linuxDir)) {
 
 const windowsDir = path.join(root, "dist/windows");
 for (const file of listFiles(windowsDir)) {
+  if (!matchesProduct(file)) continue;
   if (file.endsWith("-setup.exe") || file.endsWith("-setup.exe.zip") || file.endsWith(".nsis.zip")) {
     register("windows-x86_64-nsis", windowsDir, file);
   } else if (file.endsWith(".msi") || file.endsWith(".msi.zip")) {

@@ -526,11 +526,39 @@ async fn list_stages(
     Ok(Json(json!({ "items": items, "total": total })))
 }
 
+fn require_tracking_config_writer(
+    principal: &countimo_types::AuthPrincipal,
+) -> Result<(), ServerError> {
+    if matches!(
+        principal.tier,
+        countimo_types::UserTier::Tier0AdminServer
+            | countimo_types::UserTier::Tier1AdminOps
+            | countimo_types::UserTier::Tier2Head
+    ) {
+        Ok(())
+    } else {
+        Err(ServerError::Forbidden(
+            "pengaturan divisi/templat produksi hanya diizinkan untuk Tier 0–2".to_owned(),
+        ))
+    }
+}
+
+fn require_tracking_operator(principal: &countimo_types::AuthPrincipal) -> Result<(), ServerError> {
+    if matches!(principal.tier, countimo_types::UserTier::Tier4Auditor) {
+        Err(ServerError::Forbidden(
+            "akun Auditor (hanya-baca) tidak dapat mengubah tracking produksi".to_owned(),
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 async fn create_stage(
     State(state): State<AppState>,
     ApiV1Principal(principal): ApiV1Principal,
     Json(req): Json<StageRequest>,
 ) -> Result<Json<Value>, ServerError> {
+    require_tracking_config_writer(&principal)?;
     let name =
         nonempty(Some(req.name)).ok_or_else(|| validation("nama divisi/tahap wajib diisi"))?;
     let sort_order = req.sort_order.unwrap_or(0);
@@ -567,6 +595,7 @@ async fn update_stage(
     ApiV1Principal(principal): ApiV1Principal,
     Json(req): Json<StageRequest>,
 ) -> Result<Json<Value>, ServerError> {
+    require_tracking_config_writer(&principal)?;
     let name =
         nonempty(Some(req.name)).ok_or_else(|| validation("nama divisi/tahap wajib diisi"))?;
     let sort_order = req.sort_order.unwrap_or(0);
@@ -608,6 +637,7 @@ async fn delete_stage(
     Path(id): Path<String>,
     ApiV1Principal(principal): ApiV1Principal,
 ) -> Result<Json<Value>, ServerError> {
+    require_tracking_config_writer(&principal)?;
     let mut tx = AuthorizedTx::begin(&state.pool, &principal).await?;
     let result = {
         let conn: &mut PgConnection = tx.tx_mut();
@@ -651,6 +681,7 @@ async fn create_template(
     ApiV1Principal(principal): ApiV1Principal,
     Json(req): Json<TemplateRequest>,
 ) -> Result<Json<Value>, ServerError> {
+    require_tracking_config_writer(&principal)?;
     let name =
         nonempty(Some(req.name)).ok_or_else(|| validation("nama template alur wajib diisi"))?;
     let empty_steps = json!([]);
@@ -680,6 +711,7 @@ async fn delete_template(
     Path(id): Path<String>,
     ApiV1Principal(principal): ApiV1Principal,
 ) -> Result<Json<Value>, ServerError> {
+    require_tracking_config_writer(&principal)?;
     let mut tx = AuthorizedTx::begin(&state.pool, &principal).await?;
     let result = {
         let conn: &mut PgConnection = tx.tx_mut();
@@ -795,6 +827,7 @@ async fn create_order(
     ApiV1Principal(principal): ApiV1Principal,
     Json(req): Json<CreateOrderRequest>,
 ) -> Result<Json<Value>, ServerError> {
+    require_tracking_operator(&principal)?;
     let customer_name =
         nonempty(req.customer_name).ok_or_else(|| validation("nama customer wajib diisi"))?;
     let product_name =
@@ -951,6 +984,7 @@ async fn submit_order_update(
     ApiV1Principal(principal): ApiV1Principal,
     Json(req): Json<UpdateOrderRequest>,
 ) -> Result<Json<Value>, ServerError> {
+    require_tracking_operator(&principal)?;
     let status = normalize_status(&req.status)?;
     let note = req.note.clone().unwrap_or_default().trim().to_owned();
     if status == STATUS_TERKENDALA && note.is_empty() {

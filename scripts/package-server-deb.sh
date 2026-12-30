@@ -56,9 +56,8 @@ Version: ${VERSION}
 Section: erp
 Priority: optional
 Architecture: ${ARCH}
-Maintainer: Countimo <support@countimo.id>
-Depends: postgresql-client, ca-certificates
-Recommends: postgresql
+Maintainer: Nomia <support@nomia.id>
+Depends: postgresql, postgresql-client, ca-certificates
 Description: Nomia Server - ERP Software for Your Business
  Server HTTP Axum + PostgreSQL 16 untuk aplikasi desktop Nomia.
  Menyediakan API metadata, akuntansi, stok, manufaktur, CoreTax, dan

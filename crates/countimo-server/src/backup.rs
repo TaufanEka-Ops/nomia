@@ -190,11 +190,21 @@ impl HostPgCliBackend {
 
 impl Default for HostPgCliBackend {
     fn default() -> Self {
+        let default_dump = if cfg!(windows) {
+            "pg_dump.exe"
+        } else {
+            "pg_dump"
+        };
+        let default_restore = if cfg!(windows) {
+            "pg_restore.exe"
+        } else {
+            "pg_restore"
+        };
         Self {
             pg_dump_bin: std::env::var("COUNTIMO_PG_DUMP_BIN")
-                .unwrap_or_else(|_| "pg_dump".to_owned()),
+                .unwrap_or_else(|_| default_dump.to_owned()),
             pg_restore_bin: std::env::var("COUNTIMO_PG_RESTORE_BIN")
-                .unwrap_or_else(|_| "pg_restore".to_owned()),
+                .unwrap_or_else(|_| default_restore.to_owned()),
         }
     }
 }
@@ -506,11 +516,25 @@ impl BackupBackend for FakeBackupBackend {
 }
 
 fn command_exists(bin: &str) -> bool {
-    if Path::new(bin).is_absolute() {
-        return Path::new(bin).exists();
+    let candidate = Path::new(bin);
+    if candidate.is_absolute() {
+        #[cfg(windows)]
+        if !candidate.exists() && candidate.extension().is_none() {
+            return candidate.with_extension("exe").exists();
+        }
+        return candidate.exists();
     }
     std::env::var_os("PATH")
-        .map(|paths| std::env::split_paths(&paths).any(|dir| dir.join(bin).exists()))
+        .map(|paths| {
+            std::env::split_paths(&paths).any(|dir| {
+                let full = dir.join(bin);
+                #[cfg(windows)]
+                if !full.exists() && Path::new(bin).extension().is_none() {
+                    return full.with_extension("exe").exists();
+                }
+                full.exists()
+            })
+        })
         .unwrap_or(false)
 }
 

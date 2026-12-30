@@ -689,6 +689,7 @@ dependencies = [
  "countimo-rbac",
  "countimo-stock",
  "countimo-types",
+ "flate2",
  "http-body-util",
  "reqwest",
  "rust_decimal",

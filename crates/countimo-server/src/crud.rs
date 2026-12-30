@@ -185,8 +185,10 @@ pub(crate) fn row_to_json(
         let col = f.fieldname.as_str();
         let val = match f.fieldtype {
             FieldType::Currency | FieldType::Float | FieldType::Percent => {
-                let dec: Decimal = row.try_get(col)?;
-                Value::String(dec.normalize().to_string())
+                match row.try_get::<Option<Decimal>, _>(col)? {
+                    Some(dec) => Value::String(dec.normalize().to_string()),
+                    None => Value::Null,
+                }
             }
             FieldType::Check => Value::Bool(row.try_get::<bool, _>(col)?),
             FieldType::Int | FieldType::Duration => json!(row.try_get::<i64, _>(col)?),
@@ -1460,11 +1462,28 @@ async fn v1_delete_doc_inner(
     authz::enforce_authorization_rules(state, principal, spec, &Map::new(), Some(&existing_doc))
         .await?;
 
-    let ds: i16 = row.get("docstatus");
+    let ds: i16 = row.try_get("docstatus")?;
     if ds != 0 {
         return Err(ServerError::Validation(
             "hanya dokumen berstatus Draf (0) yang boleh dihapus".to_owned(),
         ));
+    }
+
+    if spec.kind == EntityKind::Tree
+        && let Some(ref pfield) = spec.tree_parent_field
+    {
+        let child_count: i64 = sqlx::query_scalar(&format!(
+            "SELECT COUNT(*) FROM \"{table}\" WHERE \"{pfield}\" = $1"
+        ))
+        .bind(name)
+        .fetch_one(&mut **auth_tx.tx_mut())
+        .await?;
+        if child_count > 0 {
+            return Err(ServerError::Validation(format!(
+                "{} '{name}' tidak dapat dihapus karena masih memiliki {child_count} turunan aktif",
+                spec.label_id
+            )));
+        }
     }
 
     for f in &spec.fields {

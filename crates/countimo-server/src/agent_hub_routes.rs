@@ -120,6 +120,21 @@ pub fn router() -> axum::Router<AppState> {
 // Skills CRUD
 // ---------------------------------------------------------------------------
 
+fn require_hub_writer(principal: &countimo_types::AuthPrincipal) -> Result<(), ServerError> {
+    if matches!(
+        principal.tier,
+        countimo_types::UserTier::Tier0AdminServer
+            | countimo_types::UserTier::Tier1AdminOps
+            | countimo_types::UserTier::Tier2Head
+    ) {
+        Ok(())
+    } else {
+        Err(ServerError::Forbidden(
+            "perubahan konfigurasi Agent Hub hanya diizinkan untuk Tier 0–2".to_owned(),
+        ))
+    }
+}
+
 #[derive(Debug, Deserialize)]
 struct SkillRequest {
     name: String,
@@ -172,6 +187,7 @@ async fn create_skill(
     ApiV1Principal(principal): ApiV1Principal,
     Json(req): Json<SkillRequest>,
 ) -> Result<Json<Value>, ServerError> {
+    require_hub_writer(&principal)?;
     let name = nonempty(Some(req.name))
         .ok_or_else(|| ServerError::Validation("nama skill wajib diisi".to_owned()))?;
     let slug = normalize_slug(&name);
@@ -237,6 +253,7 @@ async fn update_skill(
     ApiV1Principal(principal): ApiV1Principal,
     Json(req): Json<SkillRequest>,
 ) -> Result<Json<Value>, ServerError> {
+    require_hub_writer(&principal)?;
     let name = nonempty(Some(req.name))
         .ok_or_else(|| ServerError::Validation("nama skill wajib diisi".to_owned()))?;
     let category = nonempty(req.category).unwrap_or_else(|| "umum".to_owned());
@@ -296,6 +313,7 @@ async fn delete_skill(
     Path(id): Path<String>,
     ApiV1Principal(principal): ApiV1Principal,
 ) -> Result<Json<Value>, ServerError> {
+    require_hub_writer(&principal)?;
     let mut tx = AuthorizedTx::begin(&state.pool, &principal).await?;
     let conn = tx.tx_mut();
     let row = sqlx::query("SELECT is_builtin, name FROM sys_agent_skill WHERE id = $1")
@@ -424,6 +442,7 @@ async fn create_mcp(
     ApiV1Principal(principal): ApiV1Principal,
     Json(req): Json<McpRequest>,
 ) -> Result<Json<Value>, ServerError> {
+    require_hub_writer(&principal)?;
     let (name, direction, transport, endpoint) = validate_mcp_fields(&req)?;
     let id = format!("mcp-{}", &Uuid::new_v4().to_string()[..8]);
     let args = req.args.unwrap_or_default();
@@ -469,6 +488,7 @@ async fn update_mcp(
     ApiV1Principal(principal): ApiV1Principal,
     Json(req): Json<McpRequest>,
 ) -> Result<Json<Value>, ServerError> {
+    require_hub_writer(&principal)?;
     let (name, direction, transport, endpoint) = validate_mcp_fields(&req)?;
     let args = req.args.unwrap_or_default();
     let description = req.description.unwrap_or_default().trim().to_owned();
@@ -503,6 +523,7 @@ async fn delete_mcp(
     Path(id): Path<String>,
     ApiV1Principal(principal): ApiV1Principal,
 ) -> Result<Json<Value>, ServerError> {
+    require_hub_writer(&principal)?;
     if id == "mcp-countimo-server" {
         return Err(ServerError::Validation(
             "Nomia MCP Server bawaan tidak dapat dihapus; silakan nonaktifkan jika tidak dipakai."
@@ -527,6 +548,7 @@ async fn ping_mcp(
     Path(id): Path<String>,
     ApiV1Principal(principal): ApiV1Principal,
 ) -> Result<Json<Value>, ServerError> {
+    require_hub_writer(&principal)?;
     let mut tx = AuthorizedTx::begin(&state.pool, &principal).await?;
     let row = sqlx::query(
         "SELECT id, name, direction, transport, endpoint_or_cmd FROM sys_agent_mcp_server WHERE id = $1",
@@ -723,6 +745,7 @@ async fn create_memory(
     ApiV1Principal(principal): ApiV1Principal,
     Json(req): Json<MemoryRequest>,
 ) -> Result<Json<Value>, ServerError> {
+    require_hub_writer(&principal)?;
     let title = nonempty(Some(req.title))
         .ok_or_else(|| ServerError::Validation("judul memori wajib diisi".to_owned()))?;
     let content = nonempty(Some(req.content))
@@ -804,6 +827,7 @@ async fn update_memory(
     ApiV1Principal(principal): ApiV1Principal,
     Json(req): Json<MemoryUpdateRequest>,
 ) -> Result<Json<Value>, ServerError> {
+    require_hub_writer(&principal)?;
     let mut tx = AuthorizedTx::begin(&state.pool, &principal).await?;
     let conn = tx.tx_mut();
     let existing = sqlx::query(
@@ -858,6 +882,7 @@ async fn delete_memory(
     Path(id): Path<String>,
     ApiV1Principal(principal): ApiV1Principal,
 ) -> Result<Json<Value>, ServerError> {
+    require_hub_writer(&principal)?;
     let mut tx = AuthorizedTx::begin(&state.pool, &principal).await?;
     let conn = tx.tx_mut();
     let affected = sqlx::query("DELETE FROM sys_agent_memory WHERE id = $1")

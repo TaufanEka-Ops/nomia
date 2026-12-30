@@ -1194,12 +1194,7 @@ async fn create_registration_code(
         .expires_in_hours
         .filter(|h| *h > 0)
         .map(|h| now + chrono::Duration::hours(h));
-    let roles = vec![
-        "All".to_owned(),
-        "Desk User".to_owned(),
-        "Employee".to_owned(),
-        "Flow User".to_owned(),
-    ];
+    let (roles, _) = default_preset_for_tier(req.default_tier);
     let rec = RegistrationCodeRecord {
         code_id: Uuid::new_v4().to_string(),
         code: generate_registration_code(),

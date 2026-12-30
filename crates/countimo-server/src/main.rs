@@ -353,7 +353,10 @@ async fn shutdown_signal() {
 async fn run_serve(config: &RuntimeConfig) -> Result<(), Box<dyn std::error::Error>> {
     let registry = Arc::new(MetadataRegistry::load_from_dir(&config.specs_dir)?);
     let pool = PgPoolOptions::new()
-        .max_connections(10)
+        .min_connections(2)
+        .max_connections(20)
+        .acquire_timeout(std::time::Duration::from_secs(5))
+        .idle_timeout(std::time::Duration::from_secs(120))
         .connect(&config.database_url)
         .await?;
     let backup_manager = Arc::new(BackupManager::auto_detect());
@@ -371,6 +374,9 @@ async fn run_serve(config: &RuntimeConfig) -> Result<(), Box<dyn std::error::Err
 
     let state = countimo_server::AppState::new(pool.clone(), registry.clone())
         .with_backup_manager(Arc::clone(&backup_manager));
+    if let Ok(ks) = state.auth_store.get_kill_switch().await {
+        state.session_gate.set_kill_switch(ks);
+    }
     if !state.auth_store.get_bootstrap_state().await?.is_locked
         && state.auth_store.count_tier0_accounts().await? == 0
         && let Ok(token) = state

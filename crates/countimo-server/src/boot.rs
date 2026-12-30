@@ -213,25 +213,20 @@ impl BootService {
         principal: &AuthPrincipal,
         spec: &DoctypeSpec,
     ) -> Result<(UiDoctypeSchema, String), ServerError> {
-        let perm = authz::evaluate_doctype_decision(state, principal, spec, PermissionAction::Read)
-            .await?;
-        let module_blocked = match principal
-            .module_profile
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            Some(mp_name) if !principal.tier.is_admin_server() => state
-                .auth_store
-                .get_module_profile(mp_name)
-                .await?
-                .is_some_and(|mp: ModuleProfileRecord| {
-                    mp.blocked_modules
-                        .iter()
-                        .any(|m| m.eq_ignore_ascii_case(&spec.module))
-                }),
-            _ => false,
-        };
+        let (mp, custom) = authz::load_policy_context(state, principal, &spec.name).await?;
+        let perm = countimo_rbac::PolicyGate::evaluate_doctype_with_context(
+            principal,
+            spec,
+            PermissionAction::Read,
+            &custom,
+            mp.as_ref(),
+        )?;
+        let module_blocked = !principal.tier.is_admin_server()
+            && mp.as_ref().is_some_and(|m: &ModuleProfileRecord| {
+                m.blocked_modules
+                    .iter()
+                    .any(|bm| bm.eq_ignore_ascii_case(&spec.module))
+            });
         if !perm.allowed && (spec.kind != EntityKind::ChildTable || module_blocked) {
             return Err(ServerError::Forbidden(format!(
                 "akses baca metadata '{}' ditolak untuk peran Anda",
@@ -413,12 +408,24 @@ async fn http_link_search(
         .get(slug.as_str())
         .ok_or_else(|| ServerError::NotFound(format!("DocType '{slug_str}' tidak ditemukan")))?;
 
-    let read_perm =
-        authz::evaluate_doctype_decision(&state, &principal, spec, PermissionAction::Read).await?;
+    let (mp, custom) = authz::load_policy_context(&state, &principal, &spec.name).await?;
+    let read_perm = countimo_rbac::PolicyGate::evaluate_doctype_with_context(
+        &principal,
+        spec,
+        PermissionAction::Read,
+        &custom,
+        mp.as_ref(),
+    )?;
     let perm = if read_perm.allowed {
         read_perm
     } else {
-        authz::evaluate_doctype_decision(&state, &principal, spec, PermissionAction::Select).await?
+        countimo_rbac::PolicyGate::evaluate_doctype_with_context(
+            &principal,
+            spec,
+            PermissionAction::Select,
+            &custom,
+            mp.as_ref(),
+        )?
     };
     if !perm.allowed {
         return Err(ServerError::Forbidden(format!(

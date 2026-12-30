@@ -49,12 +49,19 @@ pub mod workflow_transition_routes;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::http::{HeaderValue, Method};
+use axum::body::Body;
+use axum::extract::Request;
+use axum::http::{HeaderValue, Method, header};
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use axum::routing::get;
 use countimo_agent_core::DomainProvider;
 use countimo_metadata::MetadataRegistry;
 use countimo_rbac::{AuthService, PgAuthStore, SessionGate, SystemClock};
+use flate2::Compression;
+use flate2::write::GzEncoder;
 use sqlx::PgPool;
+use std::io::Write;
 use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 use tower_http::trace::TraceLayer;
 
@@ -142,8 +149,6 @@ pub fn build_app_with_state(state: AppState) -> Router {
 
     Router::new()
         .route("/api/v0/health", get(crud::health))
-        .route("/api/v0/meta/doctypes", get(crud::list_meta_doctypes))
-        .route("/api/v0/meta/doctypes/{slug}", get(crud::get_meta_doctype))
         .route(
             "/api/v1/docs/{slug}",
             get(crud::v1_list_docs).post(crud::v1_create_doc),
@@ -178,9 +183,58 @@ pub fn build_app_with_state(state: AppState) -> Router {
         .merge(setup_routes::router())
         .merge(workflow_transition_routes::router())
         .merge(automation_runner::router())
+        .layer(middleware::from_fn(gzip_json_middleware))
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
+}
+
+/// Lightweight zero-dep gzip middleware for large JSON responses (e.g. `/api/v1/boot` ~650 KB → ~60 KB).
+async fn gzip_json_middleware(req: Request, next: Next) -> Response {
+    let accepts_gzip = req
+        .headers()
+        .get(header::ACCEPT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|s| s.contains("gzip"));
+
+    let resp = next.run(req).await;
+    if !accepts_gzip {
+        return resp;
+    }
+    let already_encoded = resp.headers().contains_key(header::CONTENT_ENCODING);
+    let is_json = resp
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|ct| ct.contains("application/json"));
+    if already_encoded || !is_json {
+        return resp;
+    }
+
+    let (mut parts, body) = resp.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, 16 * 1024 * 1024).await else {
+        return Response::from_parts(parts, Body::empty());
+    };
+    if bytes.len() < 1024 {
+        return Response::from_parts(parts, Body::from(bytes));
+    }
+
+    let mut encoder = GzEncoder::new(Vec::with_capacity(bytes.len() / 5), Compression::fast());
+    if encoder.write_all(&bytes).is_err() {
+        return Response::from_parts(parts, Body::from(bytes));
+    }
+    let Ok(compressed) = encoder.finish() else {
+        return Response::from_parts(parts, Body::from(bytes));
+    };
+
+    parts.headers.remove(header::CONTENT_LENGTH);
+    parts
+        .headers
+        .insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+    parts
+        .headers
+        .append(header::VARY, HeaderValue::from_static("Accept-Encoding"));
+    Response::from_parts(parts, Body::from(compressed))
 }
 
 #[cfg(test)]

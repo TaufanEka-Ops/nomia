@@ -1,0 +1,54 @@
+services:
+  postgres:
+    image: docker.io/library/postgres:16-alpine
+    container_name: nomia-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${NOMIA_DB_USER:-nomia}
+      POSTGRES_PASSWORD: ${NOMIA_DB_PASSWORD:?Set NOMIA_DB_PASSWORD in .env}
+      POSTGRES_DB: ${NOMIA_DB_NAME:-nomia}
+    # Low-memory tuning suitable for 2-4 GB VPS / UMKM server
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=64MB"
+      - "-c"
+      - "work_mem=4MB"
+      - "-c"
+      - "max_connections=25"
+      - "-c"
+      - "effective_cache_size=256MB"
+    volumes:
+      - nomia_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${NOMIA_DB_USER:-nomia} -d ${NOMIA_DB_NAME:-nomia}"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  nomia-server:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    container_name: nomia-server
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${NOMIA_DB_USER:-nomia}:${NOMIA_DB_PASSWORD}@postgres:5432/${NOMIA_DB_NAME:-nomia}
+      COUNTIMO_BIND_ADDR: 0.0.0.0:8443
+      COUNTIMO_SPECS_DIR: /opt/nomia/specs
+      COUNTIMO_BACKUP_DIR: /var/lib/nomia/backups
+      COUNTIMO_BACKUP_BEFORE_MIGRATION: "false"
+      COUNTIMO_SERVER_SIGNING_KEY_HEX: ${COUNTIMO_SERVER_SIGNING_KEY_HEX:-}
+    ports:
+      - "${NOMIA_PORT:-8443}:8443"
+    volumes:
+      - nomia_backups:/var/lib/nomia/backups
+      - nomia_state:/var/lib/nomia
+
+volumes:
+  nomia_pgdata:
+  nomia_backups:
+  nomia_state:

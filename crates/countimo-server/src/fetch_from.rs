@@ -46,6 +46,34 @@ impl FetchTargetLookup for Transaction<'_, Postgres> {
     }
 }
 
+/// Per-transaction memoizing wrapper so repeated `fetch_from` lookups on the same
+/// `(target_doctype, link_name)` across multi-line invoices hit PostgreSQL at most once.
+struct CachedTxLookup<'a, 'b> {
+    tx: &'a mut Transaction<'b, Postgres>,
+    cache: HashMap<(String, String, String), Option<Value>>,
+}
+
+impl FetchTargetLookup for CachedTxLookup<'_, '_> {
+    async fn fetch_column(
+        &mut self,
+        target_spec: &DoctypeSpec,
+        link_name: &str,
+        target_field: &str,
+    ) -> Result<Option<Value>, ServerError> {
+        let key = (
+            target_spec.slug.clone(),
+            link_name.to_owned(),
+            target_field.to_owned(),
+        );
+        if let Some(cached) = self.cache.get(&key) {
+            return Ok(cached.clone());
+        }
+        let val = fetch_target_column(self.tx, target_spec, link_name, target_field).await?;
+        self.cache.insert(key, val.clone());
+        Ok(val)
+    }
+}
+
 /// Server-authoritative `fetch_from` evaluator (respecting target PG RLS via caller transaction).
 ///
 /// Precedence rules:
@@ -61,7 +89,11 @@ impl FetchFromResolver {
         spec: &DoctypeSpec,
         payload: &mut Map<String, Value>,
     ) -> Result<Vec<String>, ServerError> {
-        Self::resolve_for_write_with(tx, registry, spec, payload).await
+        let mut cached = CachedTxLookup {
+            tx,
+            cache: HashMap::new(),
+        };
+        Self::resolve_for_write_with(&mut cached, registry, spec, payload).await
     }
 
     async fn resolve_for_write_with<L: FetchTargetLookup>(
@@ -253,8 +285,10 @@ async fn fetch_target_column(
     let fspec = target_fspec.expect("validated above");
     let val = match fspec.fieldtype {
         FieldType::Currency | FieldType::Float | FieldType::Percent => {
-            let d: Decimal = row.try_get(0)?;
-            Value::String(d.normalize().to_string())
+            match row.try_get::<Option<Decimal>, _>(0)? {
+                Some(d) => Value::String(d.normalize().to_string()),
+                None => Value::Null,
+            }
         }
         FieldType::Check => Value::Bool(row.try_get::<bool, _>(0)?),
         FieldType::Int | FieldType::Duration => json!(row.try_get::<i64, _>(0)?),
@@ -296,6 +330,15 @@ async fn http_resolve_fetch(
         state.registry.get_by_name(&req.doctype)
     }
     .ok_or_else(|| ServerError::NotFound(format!("DocType '{}' tidak ditemukan", req.doctype)))?;
+
+    // Guard source DocType Read permission (prevents cross-module metadata/data probing)
+    let _perm = crate::authz::authorize_doctype_action(
+        &state,
+        &principal,
+        spec,
+        countimo_types::PermissionAction::Read,
+    )
+    .await?;
 
     let mut doc = req.doc;
     let mut auth_tx = AuthorizedTx::begin(&state.pool, &principal).await?;

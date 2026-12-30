@@ -1,0 +1,55 @@
+name: Build Windows GUI Wizard Installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Nomia Server (release)
+        run: cargo build --release --bin countimo-server
+
+      - name: Build Nomia Desktop (Tauri v2)
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run build
+          npx tauri build --no-bundle
+
+      - name: Download & Strip Portable PostgreSQL 16 (Windows x64)
+        shell: pwsh
+        run: |
+          $url = "https://get.enterprisedb.com/postgresql/postgresql-16.4-1-windows-x64-binaries.zip"
+          Invoke-WebRequest -Uri $url -OutFile "$env:TEMP\pg16.zip"
+          Expand-Archive "$env:TEMP\pg16.zip" -DestinationPath "$env:TEMP\pg16_extract" -Force
+          New-Item -ItemType Directory -Force -Path "packaging\windows\vendor\pgsql" | Out-Null
+          Copy-Item "$env:TEMP\pg16_extract\pgsql\bin" "packaging\windows\vendor\pgsql\bin" -Recurse -Force
+          Copy-Item "$env:TEMP\pg16_extract\pgsql\lib" "packaging\windows\vendor\pgsql\lib" -Recurse -Force
+          Copy-Item "$env:TEMP\pg16_extract\pgsql\share" "packaging\windows\vendor\pgsql\share" -Recurse -Force
+          Remove-Item "packaging\windows\vendor\pgsql\bin\pgAdmin*" -Recurse -Force -ErrorAction SilentlyContinue
+
+      - name: Compile Inno Setup 6 GUI Wizard (Nomia-Setup-x64.exe)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "packaging\windows\nomia-setup.iss"
+
+      - name: Upload Windows Installer Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nomia-windows-x64-wizard
+          path: dist/windows/Nomia-Setup-*-x64.exe

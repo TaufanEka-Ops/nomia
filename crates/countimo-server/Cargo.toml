@@ -19,6 +19,7 @@ countimo-print = { path = "../countimo-print" }
 countimo-rbac = { path = "../countimo-rbac" }
 countimo-stock = { path = "../countimo-stock" }
 countimo-types = { path = "../countimo-types" }
+flate2 = { workspace = true }
 sha2 = { workspace = true }
 reqwest = { workspace = true }
 rust_decimal = { workspace = true }

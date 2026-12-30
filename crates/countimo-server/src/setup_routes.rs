@@ -134,6 +134,43 @@ pub async fn seed_company(
     .execute(&mut **tx.tx_mut())
     .await?;
 
+    sqlx::query(
+        "INSERT INTO doc_country (name, country_name, code) \
+         VALUES ('Indonesia', 'Indonesia', 'id') \
+         ON CONFLICT DO NOTHING",
+    )
+    .execute(&mut **tx.tx_mut())
+    .await?;
+
+    for (mop, mop_type) in [
+        ("Tunai", "Cash"),
+        ("Transfer Bank", "Bank"),
+        ("QRIS", "Bank"),
+    ] {
+        sqlx::query(
+            "INSERT INTO doc_mode_of_payment (name, mode_of_payment, enabled, type) \
+             VALUES ($1, $1, TRUE, $2) ON CONFLICT DO NOTHING",
+        )
+        .bind(mop)
+        .bind(mop_type)
+        .execute(&mut **tx.tx_mut())
+        .await?;
+    }
+
+    let year_str = chrono::Utc::now().format("%Y").to_string();
+    let fy_start = chrono::NaiveDate::from_ymd_opt(year_str.parse::<i32>().unwrap_or(2026), 1, 1);
+    let fy_end = chrono::NaiveDate::from_ymd_opt(year_str.parse::<i32>().unwrap_or(2026), 12, 31);
+    sqlx::query(
+        "INSERT INTO doc_fiscal_year \
+            (name, year, year_start_date, year_end_date, disabled) \
+         VALUES ($1, $1, $2, $3, FALSE) ON CONFLICT DO NOTHING",
+    )
+    .bind(&year_str)
+    .bind(fy_start)
+    .bind(fy_end)
+    .execute(&mut **tx.tx_mut())
+    .await?;
+
     for (uom, whole) in DEFAULT_UOMS {
         sqlx::query(
             "INSERT INTO doc_uom (name, uom_name, enabled, must_be_whole_number) \
