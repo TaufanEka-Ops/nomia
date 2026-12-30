@@ -499,7 +499,7 @@ export function LinkSearchInput({
                     disabled={createSaving}
                     onClick={() => void handleQuickCreateSubmit()}
                     className="px-3 py-1 rounded-lg text-[11.5px] font-semibold border-0 cursor-pointer"
-                    style={{ backgroundColor: "var(--brand-primary, #4e6e1e)", color: "#ffffff" }}
+                    style={{ backgroundColor: "var(--brand-primary, #2e6b9e)", color: "var(--cta-primary-fg, #ffffff)" }}
                   >
                     {createSaving ? "Menyimpan..." : "Simpan & Pilih"}
                   </button>
@@ -584,7 +584,7 @@ export function LinkSearchInput({
                         openQuickCreate();
                       }}
                       className="w-full flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border-0 bg-transparent cursor-pointer text-[12px] font-semibold text-left"
-                      style={{ color: "var(--brand-primary, #4e6e1e)" }}
+                      style={{ color: "var(--brand-primary, #2e6b9e)" }}
                     >
                       <Plus size={13} />
                       <span>

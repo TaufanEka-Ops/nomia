@@ -312,7 +312,7 @@ function FieldCheckbox({
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
-        className="w-4 h-4 accent-[#4E6E1E] dark:accent-[#B4E338]"
+        className="w-4 h-4 accent-[#2E6B9E] dark:accent-[#7CC4FA]"
       />
       <span>{label}</span>
     </label>
@@ -338,6 +338,7 @@ export function CompanySetupStudio({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [stageSubDrafts, setStageSubDrafts] = useState<Record<number, string>>({});
 
   const loadSnapshots = useCallback(
     async (targetCompany?: string) => {
@@ -691,7 +692,10 @@ export function CompanySetupStudio({
           <button
             type="button"
             aria-label="Muat ulang setup perusahaan"
-            onClick={() => window.location.reload()}
+            onClick={() => {
+              void onBlueprintChanged?.();
+              setStatus("Konfigurasi perusahaan dimuat ulang dari server.");
+            }}
             className="countimo-btn-secondary inline-flex items-center gap-1.5 h-9 px-3 cursor-pointer"
           >
             <RefreshCw size={14} />
@@ -1083,7 +1087,7 @@ export function CompanySetupStudio({
                     }}
                   >
                     <label className="inline-flex items-center gap-2 text-[12.5px]" style={{ color: "var(--text-primary)" }}>
-                      <input type="checkbox" checked disabled className="w-4 h-4 accent-[#4E6E1E] dark:accent-[#B4E338]" />
+                      <input type="checkbox" checked disabled className="w-4 h-4 accent-[#2E6B9E] dark:accent-[#7CC4FA]" />
                       <span>{field.label}</span>
                     </label>
                     <span
@@ -1399,16 +1403,25 @@ export function CompanySetupStudio({
                       type="text"
                       aria-label={`Sub-proses tahap ${idx + 1}`}
                       disabled={!editable}
-                      value={stage.sub_processes.join(", ")}
+                      value={stageSubDrafts[idx] ?? stage.sub_processes.join(", ")}
                       placeholder="Pisahkan dengan koma: Desain, Plat, Mesin Potong"
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setStageSubDrafts((prev) => ({ ...prev, [idx]: raw }));
                         updateStage(idx, {
-                          sub_processes: e.target.value
+                          sub_processes: raw
                             .split(",")
                             .map((s) => s.trim())
                             .filter(Boolean),
-                        })
-                      }
+                        });
+                      }}
+                      onBlur={() => {
+                        setStageSubDrafts((prev) => {
+                          const next = { ...prev };
+                          delete next[idx];
+                          return next;
+                        });
+                      }}
                       className="countimo-input h-9 px-3 text-[12.5px]"
                     />
                     <div className="flex items-center gap-1">

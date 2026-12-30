@@ -19,6 +19,7 @@ export type SchemaFetcher = (slug: string, etag?: string) => Promise<MetaSchemaF
 export class LruSchemaCache {
   private readonly maxEntries: number;
   private readonly cache = new Map<string, CachedSchemaEntry>();
+  private readonly inflight = new Map<string, Promise<UiDoctypeSchema>>();
 
   constructor(maxEntries = SCHEMA_CACHE_MAX_ENTRIES) {
     this.maxEntries = maxEntries;
@@ -65,17 +66,27 @@ export class LruSchemaCache {
     slug: string,
     fetcher: SchemaFetcher = (s, etag) => apiClient.getMetaDoctype(s, etag),
   ): Promise<UiDoctypeSchema> {
+    const existing = this.inflight.get(slug);
+    if (existing) return existing;
+
     const cached = this.cache.get(slug);
-    const result = await fetcher(slug, cached?.etag);
-    if (result.status === 304) {
-      if (!cached) {
-        throw new Error(`Server mengembalikan 304 untuk '${slug}' tanpa entri cache lokal`);
-      }
-      this.get(slug);
-      return cached.schema;
-    }
-    this.set(slug, result.schema, result.etag);
-    return result.schema;
+    const promise = fetcher(slug, cached?.etag)
+      .then((result) => {
+        if (result.status === 304) {
+          if (!cached) {
+            throw new Error(`Server mengembalikan 304 untuk '${slug}' tanpa entri cache lokal`);
+          }
+          this.get(slug);
+          return cached.schema;
+        }
+        this.set(slug, result.schema, result.etag);
+        return result.schema;
+      })
+      .finally(() => {
+        this.inflight.delete(slug);
+      });
+    this.inflight.set(slug, promise);
+    return promise;
   }
 }
 

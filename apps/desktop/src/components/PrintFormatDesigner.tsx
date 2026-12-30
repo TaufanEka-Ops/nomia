@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { motion } from "framer-motion";
 import {
   ArrowDown,
   ArrowUp,
@@ -40,6 +42,7 @@ import {
 } from "../engine/apiClient";
 import { errorMessage } from "./domainViewUtils";
 import { ErrorBanner, PageHeader, inputStyle } from "./phase3/Phase3Shared";
+import { PILL_SPRING } from "../theme/motion";
 
 type EditorTab = "paper" | "letterhead" | "columns" | "fields" | "canvas";
 
@@ -605,7 +608,12 @@ export function PrintFormatDesigner() {
       });
     } else if (target === "title") {
       updateLayout({ custom_title: `${layout.custom_title ?? ""}${token}` });
-    } else if (target === "element" && selectedEl?.kind === "text") {
+    } else if (
+      target === "element" &&
+      (selectedEl?.kind === "text" ||
+        selectedEl?.kind === "textbox" ||
+        selectedEl?.kind === "signature_box")
+    ) {
       updateCanvasElement(selectedEl.id, { text: `${selectedEl.text ?? ""}${token}` });
     }
     setStatusMsg(`Field ${token} disisipkan.`);
@@ -989,14 +997,24 @@ export function PrintFormatDesigner() {
       type="button"
       onClick={() => setTab(id)}
       data-countimo-action={`designer-tab-${id}`}
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium cursor-pointer transition-colors ${
+      className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-medium cursor-pointer transition-colors ${
         tab === id
-          ? "bg-brand-500 text-white shadow-sm"
+          ? "text-[#F5F9FD] dark:text-[#0D1622]"
           : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
       }`}
     >
-      {icon}
-      {label}
+      {tab === id && (
+        <motion.span
+          layoutId="nomia-print-tab-pill"
+          transition={PILL_SPRING}
+          aria-hidden="true"
+          className="absolute inset-0 rounded-full bg-[#182B40] dark:bg-[#7CC4FA] shadow-xs pointer-events-none"
+        />
+      )}
+      <span className="relative z-10 inline-flex items-center gap-1.5">
+        {icon}
+        {label}
+      </span>
     </button>
   );
 
@@ -1016,7 +1034,7 @@ export function PrintFormatDesigner() {
           <select
             value={selectedName}
             onChange={(e) => void handleLoadFormat(e.target.value)}
-            className="px-2.5 h-8 rounded-[9px] text-[12px] min-w-[210px]"
+            className="px-3 h-9 rounded-[10px] text-[12.5px] min-w-[240px]"
             style={inputStyle}
             aria-label="Pilih Format Tersimpan"
           >
@@ -1033,7 +1051,7 @@ export function PrintFormatDesigner() {
           <button
             type="button"
             onClick={handleNew}
-            className="inline-flex items-center gap-1 px-2.5 h-8 rounded-[9px] text-[12px] font-medium cursor-pointer border"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 h-9 rounded-[10px] text-[12.5px] font-medium whitespace-nowrap cursor-pointer border"
             style={{ borderColor: "var(--border-default)", backgroundColor: "var(--bg-subtle)" }}
           >
             <FilePlus2 size={13} /> Baru
@@ -1042,7 +1060,7 @@ export function PrintFormatDesigner() {
             type="button"
             onClick={() => void handleDuplicate()}
             disabled={saving}
-            className="inline-flex items-center gap-1 px-2.5 h-8 rounded-[9px] text-[12px] font-medium cursor-pointer border disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 h-9 rounded-[10px] text-[12.5px] font-medium whitespace-nowrap cursor-pointer border disabled:opacity-50"
             style={{ borderColor: "var(--border-default)", backgroundColor: "var(--bg-subtle)" }}
           >
             <Copy size={13} /> Duplikasi
@@ -1052,7 +1070,7 @@ export function PrintFormatDesigner() {
               type="button"
               onClick={() => void handleDelete()}
               disabled={saving}
-              className="inline-flex items-center gap-1 px-2.5 h-8 rounded-[9px] text-[12px] font-medium cursor-pointer border border-red-300 text-red-600 dark:border-red-800 dark:text-red-400"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 h-9 rounded-[10px] text-[12.5px] font-medium whitespace-nowrap cursor-pointer border border-red-300 text-red-600 dark:border-red-800 dark:text-red-400"
             >
               <Trash2 size={13} /> Hapus
             </button>
@@ -1060,10 +1078,19 @@ export function PrintFormatDesigner() {
 
           <div className="flex-1" />
 
+          <span
+            data-testid="active-print-format-badge"
+            className="hidden sm:inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full text-[11.5px] font-semibold bg-[#DCEBFA] text-[#1D4567] dark:bg-[#7CC4FA]/18 dark:text-[#7CC4FA] border border-[#2E6B9E]/20 dark:border-[#7CC4FA]/30 whitespace-nowrap"
+            title={`Format aktif: ${formatName || selectedName || "Format Baru"} (${docType})`}
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-[#2E6B9E] dark:bg-[#7CC4FA]" />
+            Aktif: {formatName || selectedName || "Format Baru"} · {docType}
+          </span>
+
           <button
             type="button"
             onClick={() => void handleExportPdf()}
-            className="inline-flex items-center gap-1.5 px-3 h-8 rounded-[9px] text-[12px] font-medium cursor-pointer border"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 h-9 rounded-[10px] text-[12.5px] font-medium whitespace-nowrap cursor-pointer border"
             style={{ borderColor: "var(--border-default)", backgroundColor: "var(--bg-subtle)" }}
           >
             <Download size={13} /> Unduh PDF Uji
@@ -1073,7 +1100,7 @@ export function PrintFormatDesigner() {
             onClick={() => void handleSave()}
             disabled={saving}
             data-countimo-action="save-print-format"
-            className="countimo-btn-primary inline-flex items-center gap-1.5 px-4 h-8 text-[12px] cursor-pointer disabled:opacity-60"
+            className="countimo-btn-primary inline-flex items-center justify-center gap-1.5 px-4 h-9 text-[12.5px] whitespace-nowrap cursor-pointer disabled:opacity-60"
           >
             {saving ? <RefreshCw size={13} className="animate-spin" /> : <Save size={13} />}
             Simpan Format
@@ -1128,7 +1155,7 @@ export function PrintFormatDesigner() {
                   <select
                     value={docType}
                     onChange={(e) => setDocType(e.target.value)}
-                    className="px-2.5 h-8 rounded-[9px]"
+                    className="px-3 h-9 rounded-[10px]"
                     style={inputStyle}
                   >
                     {DOC_TYPE_OPTIONS.map((d) => (
@@ -1165,7 +1192,7 @@ export function PrintFormatDesigner() {
                           updateLayout({ paper_size: val as PrintPaperSize });
                         }
                       }}
-                      className="px-2 h-8 rounded-[9px]"
+                      className="px-2.5 h-9 rounded-[10px]"
                       style={inputStyle}
                     >
                       <option value="A4">A4 (210 × 297 mm)</option>
@@ -1184,7 +1211,7 @@ export function PrintFormatDesigner() {
                       onChange={(e) =>
                         updateLayout({ orientation: e.target.value as "Portrait" | "Landscape" })
                       }
-                      className="px-2 h-8 rounded-[9px]"
+                      className="px-2.5 h-9 rounded-[10px]"
                       style={inputStyle}
                     >
                       <option value="Portrait">Portrait (Tegak)</option>
@@ -1290,7 +1317,7 @@ export function PrintFormatDesigner() {
                     <select
                       value={layout.font_name}
                       onChange={(e) => updateLayout({ font_name: e.target.value })}
-                      className="px-2 h-8 rounded-[9px]"
+                      className="px-2.5 h-9 rounded-[10px]"
                       style={inputStyle}
                     >
                       {FONT_OPTIONS.map((f) => (
@@ -1570,7 +1597,7 @@ export function PrintFormatDesigner() {
                             onChange={(e) =>
                               updateColumn(idx, { width_pct: Number(e.target.value) || 10 })
                             }
-                            className="px-1.5 h-6 w-16 rounded"
+                            className="px-2 h-8 rounded-lg w-16"
                             style={inputStyle}
                           />
                         </label>
@@ -1581,7 +1608,7 @@ export function PrintFormatDesigner() {
                             onChange={(e) =>
                               updateColumn(idx, { align: e.target.value as PrintAlign })
                             }
-                            className="px-1.5 h-6 rounded flex-1"
+                            className="px-2 h-8 rounded-lg flex-1 min-w-[78px]"
                             style={inputStyle}
                           >
                             <option value="Left">Kiri</option>
@@ -1667,7 +1694,7 @@ export function PrintFormatDesigner() {
                     onClick={() => setFieldModalOpen(true)}
                     className="inline-flex items-center gap-1 px-2.5 h-8 rounded-[9px] text-[11.5px] font-medium bg-brand-500 text-white cursor-pointer shrink-0"
                   >
-                    <Plus size={12} /> + Tambah Field
+                    <Plus size={12} /> Tambah Field
                   </button>
                 </div>
 
@@ -1717,7 +1744,8 @@ export function PrintFormatDesigner() {
                   ))}
                 </div>
 
-                {fieldModalOpen && (
+                {fieldModalOpen &&
+                  createPortal(
                   <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
                     <div
                       className="absolute inset-0 bg-gray-900/50"
@@ -1867,8 +1895,9 @@ export function PrintFormatDesigner() {
                         )}
                       </div>
                     </div>
-                  </div>
-                )}
+                  </div>,
+                  document.body,
+                  )}
               </div>
             )}
 
@@ -2289,7 +2318,7 @@ export function PrintFormatDesigner() {
                                   align: e.target.value as PrintAlign,
                                 })
                               }
-                              className="px-1 h-7 rounded"
+                              className="px-2 h-8 rounded-lg min-w-[78px]"
                               style={inputStyle}
                             >
                               <option value="Left">Kiri</option>
@@ -2425,7 +2454,7 @@ export function PrintFormatDesigner() {
                 <Move size={12} />
                 {dragMode ? "Drag & Resize Aktif" : "Geser Elemen"}
               </button>
-              <label className="inline-flex items-center gap-1 px-2 h-7 rounded-lg border cursor-pointer" style={{ borderColor: "var(--border-default)" }}>
+              <label className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg border cursor-pointer whitespace-nowrap" style={{ borderColor: "var(--border-default)" }}>
                 <input
                   type="checkbox"
                   checked={snapToGrid}
@@ -2437,7 +2466,7 @@ export function PrintFormatDesigner() {
                 type="button"
                 onClick={resetCoreBlockPositions}
                 title="Reset posisi blok inti ke tata letak standar"
-                className="inline-flex items-center gap-1 px-2 h-7 rounded-lg border cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg border cursor-pointer whitespace-nowrap"
                 style={{ borderColor: "var(--border-default)" }}
               >
                 <RotateCcw size={11} /> Reset Posisi
@@ -2445,7 +2474,7 @@ export function PrintFormatDesigner() {
               <select
                 value={zoom}
                 onChange={(e) => setZoom(Number(e.target.value))}
-                className="px-2 h-7 rounded-lg"
+                className="px-2.5 h-8 min-w-[78px] rounded-lg text-[12px]"
                 style={inputStyle}
                 aria-label="Zoom pratinjau"
               >
@@ -2514,7 +2543,7 @@ export function PrintFormatDesigner() {
                         step={1}
                         value={Math.round((box[field] ?? 12) * 10) / 10}
                         onChange={(e) => updateCoreBlock(selectedBlockKey, { [field]: Number(e.target.value) || 0 })}
-                        className="w-14 px-1.5 h-6 rounded border bg-white dark:bg-gray-900 text-[11px]"
+                        className="w-16 px-2 h-7 rounded-md border bg-white dark:bg-[#182638] text-[11px]"
                         style={{ borderColor: "var(--border-default)" }}
                       />
                     </label>

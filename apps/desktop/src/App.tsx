@@ -1,8 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence } from "framer-motion";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2, Layers, X } from "lucide-react";
-import { AdminServerConsole } from "./admin-server";
-import { AiHubView } from "./ai/AiHubView";
 import { SemanticActionRegistry } from "./ai/SemanticActionRegistry";
 import {
   AuthProvider,
@@ -19,24 +17,67 @@ import {
 import { MetadataFormView } from "./components/MetadataFormView";
 import { MetadataTreeView } from "./components/MetadataTreeView";
 import { WorkspaceRenderer } from "./components/WorkspaceRenderer";
-import { ReportViewer } from "./components/ReportViewer";
-import { PrintPreview } from "./components/PrintPreview";
-import { PrintFormatDesigner } from "./components/PrintFormatDesigner";
-import { BankReconcileView } from "./components/BankReconcileView";
-import { ManufacturingProgressView } from "./components/ManufacturingProgressView";
-import { ProductionTrackingView } from "./components/ProductionTrackingView";
-import { PosView } from "./components/PosView";
 import { UpdaterPanel } from "./components/UpdaterPanel";
-import { Phase3AssetsView } from "./components/phase3/Phase3AssetsView";
-import { Phase3SubcontractingView } from "./components/phase3/Phase3SubcontractingView";
-import { Phase3OperationsView } from "./components/phase3/Phase3OperationsView";
-import { Phase3QualityView } from "./components/phase3/Phase3QualityView";
-import { Phase3AutomationView } from "./components/phase3/Phase3AutomationView";
-import { Phase3MessagingView } from "./components/phase3/Phase3MessagingView";
-import { Phase3ContactsView } from "./components/phase3/Phase3ContactsView";
-import { Phase3AnalyticsView } from "./components/phase3/Phase3AnalyticsView";
-import { Phase3KnowledgeView } from "./components/phase3/Phase3KnowledgeView";
+
+const AdminServerConsole = lazy(() =>
+  import("./admin-server").then((m) => ({ default: m.AdminServerConsole })),
+);
+const AiHubView = lazy(() =>
+  import("./ai/AiHubView").then((m) => ({ default: m.AiHubView })),
+);
+const ReportViewer = lazy(() =>
+  import("./components/ReportViewer").then((m) => ({ default: m.ReportViewer })),
+);
+const PrintPreview = lazy(() =>
+  import("./components/PrintPreview").then((m) => ({ default: m.PrintPreview })),
+);
+const PrintFormatDesigner = lazy(() =>
+  import("./components/PrintFormatDesigner").then((m) => ({ default: m.PrintFormatDesigner })),
+);
+const BankReconcileView = lazy(() =>
+  import("./components/BankReconcileView").then((m) => ({ default: m.BankReconcileView })),
+);
+const ManufacturingProgressView = lazy(() =>
+  import("./components/ManufacturingProgressView").then((m) => ({ default: m.ManufacturingProgressView })),
+);
+const ProductionTrackingView = lazy(() =>
+  import("./components/ProductionTrackingView").then((m) => ({ default: m.ProductionTrackingView })),
+);
+const PosView = lazy(() =>
+  import("./components/PosView").then((m) => ({ default: m.PosView })),
+);
+const CompanySetupStudio = lazy(() =>
+  import("./components/CompanySetupStudio").then((m) => ({ default: m.CompanySetupStudio })),
+);
+const Phase3AssetsView = lazy(() =>
+  import("./components/phase3/Phase3AssetsView").then((m) => ({ default: m.Phase3AssetsView })),
+);
+const Phase3SubcontractingView = lazy(() =>
+  import("./components/phase3/Phase3SubcontractingView").then((m) => ({ default: m.Phase3SubcontractingView })),
+);
+const Phase3OperationsView = lazy(() =>
+  import("./components/phase3/Phase3OperationsView").then((m) => ({ default: m.Phase3OperationsView })),
+);
+const Phase3QualityView = lazy(() =>
+  import("./components/phase3/Phase3QualityView").then((m) => ({ default: m.Phase3QualityView })),
+);
+const Phase3AutomationView = lazy(() =>
+  import("./components/phase3/Phase3AutomationView").then((m) => ({ default: m.Phase3AutomationView })),
+);
+const Phase3MessagingView = lazy(() =>
+  import("./components/phase3/Phase3MessagingView").then((m) => ({ default: m.Phase3MessagingView })),
+);
+const Phase3ContactsView = lazy(() =>
+  import("./components/phase3/Phase3ContactsView").then((m) => ({ default: m.Phase3ContactsView })),
+);
+const Phase3AnalyticsView = lazy(() =>
+  import("./components/phase3/Phase3AnalyticsView").then((m) => ({ default: m.Phase3AnalyticsView })),
+);
+const Phase3KnowledgeView = lazy(() =>
+  import("./components/phase3/Phase3KnowledgeView").then((m) => ({ default: m.Phase3KnowledgeView })),
+);
 import {
+  ApiHttpError,
   apiClient,
   getApiAccessToken,
   resolveBaseUrl,
@@ -57,8 +98,9 @@ import { CommandPalette } from "./shell/CommandPalette";
 import { DocTabRow } from "./shell/DocTabRow";
 import { NAV_AREAS, type NavSubTab } from "./shell/navConfig";
 import { BerandaDashboard } from "./components/BerandaDashboard";
-import { CompanySetupStudio } from "./components/CompanySetupStudio";
+import { FeedbackModal } from "./components/FeedbackModal";
 import { ThemeProvider, useTheme } from "./theme/ThemeProvider";
+import { PAGE_TRANSITION } from "./theme/motion";
 
 interface ActiveFormState {
   slug: string;
@@ -200,7 +242,7 @@ function ExperienceSettingsView() {
           <div>
             <div className="font-semibold text-[14.5px] text-gray-900 dark:text-white">Tema Warna Antarmuka</div>
             <div className="text-[13px] text-gray-500 dark:text-gray-400 mt-0.5">
-              Pilih Mode Terang (Frosted Ivory Glass) atau Mode Gelap (Dark Olive Glass) untuk kenyamanan mata.
+              Pilih Mode Terang (Mist Alabaster Glass) atau Mode Gelap (Deep Fjord Slate Glass) untuk kenyamanan mata.
             </div>
           </div>
           <div className="inline-flex p-1 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200/70 dark:border-gray-700/60 gap-1">
@@ -257,7 +299,7 @@ function ExperienceSettingsView() {
             type="checkbox"
             checked={reduceMotion}
             onChange={(e) => setReduceMotion(e.target.checked)}
-            className="w-4 h-4 accent-[#4E6E1E] dark:accent-[#B4E338] cursor-pointer"
+            className="w-4 h-4 accent-[#2E6B9E] dark:accent-[#7CC4FA] cursor-pointer"
           />
         </label>
 
@@ -272,7 +314,7 @@ function ExperienceSettingsView() {
             type="checkbox"
             checked={beginnerGuideMode}
             onChange={(e) => setBeginnerGuideMode(e.target.checked)}
-            className="w-4 h-4 accent-[#4E6E1E] dark:accent-[#B4E338] cursor-pointer"
+            className="w-4 h-4 accent-[#2E6B9E] dark:accent-[#7CC4FA] cursor-pointer"
           />
         </label>
       </div>
@@ -313,7 +355,7 @@ function OverviewWorkspace({
           { label: "DocType Aktif", val: `${manifestCount}`, note: "Lazy loader LRU 64" },
           { label: "Tabel Fisik & Virtual", val: "760 + 62 + 4", note: "Migrasi 31 modul" },
           { label: "Kamus Istilah Awam", val: `${glossaryCount}`, note: "4 posisi hint aktif" },
-          { label: "Desain Antarmuka", val: "TailAdmin v2", note: "Mode Terang & Gelap" },
+          { label: "Desain Antarmuka", val: "Glassmorphism", note: "Mode Terang & Gelap" },
         ].map((card) => (
           <div key={card.label} className="countimo-card p-4">
             <div style={{ fontSize: "var(--fs-hint)", color: "var(--text-muted)" }}>
@@ -402,6 +444,8 @@ export function CountimoShell({
   const [loading, setLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [listOffset, setListOffset] = useState(0);
+  const listReqSeqRef = useRef(0);
   const [catalogQuery, setCatalogQuery] = useState("");
   const [serverOnline, setServerOnline] = useState<boolean | null>(null);
 
@@ -413,6 +457,7 @@ export function CountimoShell({
 
   const [commandOpen, setCommandOpen] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [selectedWorkspaceName, setSelectedWorkspaceName] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -423,9 +468,19 @@ export function CountimoShell({
   const isTier0 = session.principal?.tier === "tier0_admin_server";
 
   useEffect(() => {
-    const onResize = () => setViewportWidth(window.innerWidth);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    let rafId = 0;
+    const onResize = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        setViewportWidth(window.innerWidth);
+      });
+    };
+    window.addEventListener("resize", onResize, { passive: true });
+    return () => {
+      window.removeEventListener("resize", onResize);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }, []);
 
   useEffect(() => {
@@ -515,21 +570,28 @@ export function CountimoShell({
     [activeDoctypeSlug, loadedSchemas],
   );
 
-  const fetchList = useCallback(async (slug: string, q: string) => {
+  const fetchList = useCallback(async (slug: string, q: string, offset = 0) => {
+    const seq = ++listReqSeqRef.current;
     setLoading(true);
     setListError(null);
     try {
-      const res = await apiClient.listDocs(slug, q);
+      const res = await apiClient.listDocs(slug, q, 50, offset);
+      if (seq !== listReqSeqRef.current) return;
       setRows(res.items);
       setTotal(res.total);
       setServerOnline(true);
     } catch (err) {
+      if (seq !== listReqSeqRef.current) return;
       setRows([]);
       setTotal(0);
-      setServerOnline(false);
+      if (!(err instanceof ApiHttpError)) {
+        setServerOnline(false);
+      } else {
+        setServerOnline(true);
+      }
       setListError(err instanceof Error ? err.message : "Gagal menghubungi server");
     } finally {
-      setLoading(false);
+      if (seq === listReqSeqRef.current) setLoading(false);
     }
   }, []);
 
@@ -549,14 +611,17 @@ export function CountimoShell({
   }, []);
 
   useEffect(() => {
-    if (viewKind === "doctype" && activeDoctypeSlug) {
-      if (treeMode && currentSchema?.kind === "tree") {
-        void fetchTree(activeDoctypeSlug);
-      } else {
-        void fetchList(activeDoctypeSlug, searchQuery);
-      }
+    if (viewKind !== "doctype" || !activeDoctypeSlug) return;
+    if (treeMode && currentSchema?.kind === "tree") {
+      void fetchTree(activeDoctypeSlug);
+      return;
     }
-  }, [viewKind, activeDoctypeSlug, searchQuery, treeMode, currentSchema?.kind, fetchList, fetchTree]);
+    const delay = searchQuery.trim() ? 180 : 0;
+    const timer = window.setTimeout(() => {
+      void fetchList(activeDoctypeSlug, searchQuery, listOffset);
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [viewKind, activeDoctypeSlug, searchQuery, listOffset, treeMode, currentSchema?.kind, fetchList, fetchTree]);
 
   const navigateToDoctype = useCallback(
     (slug: string) => {
@@ -577,6 +642,7 @@ export function CountimoShell({
       setActiveForm(null);
       setActiveChipKey(null);
       setSearchQuery("");
+      setListOffset(0);
       void ensureSchema(slug);
     },
     [activeManifest, ensureSchema],
@@ -1166,6 +1232,7 @@ export function CountimoShell({
         onSelectTab={handleSelectSidebarTab}
         onToggleAi={() => setAiOpen((v) => !v)}
         enabledAreas={companyBlueprint?.enabled_areas_json}
+        userTier={session.principal?.tier ?? null}
       />
 
       <div className="flex-1 flex flex-col min-w-0 min-h-0 gap-2 xl:gap-3">
@@ -1198,6 +1265,7 @@ export function CountimoShell({
             setActiveForm(null);
             setViewKind("experience");
           }}
+          onOpenFeedback={() => setFeedbackOpen(true)}
           onLogout={() => void logout()}
           onToggleAi={() => setAiOpen((v) => !v)}
         />
@@ -1244,9 +1312,28 @@ export function CountimoShell({
           }}
         />
 
-        <main className="flex-1 flex min-h-0 overflow-hidden">
+        <main className="flex-1 flex min-h-0 overflow-hidden gap-2 xl:gap-3">
           <div className="flex-1 min-w-0 min-h-0 overflow-y-auto px-3 pb-3 pt-1 md:px-4 md:pb-4 xl:p-1">
-            <div className="max-w-[1536px] mx-auto flex flex-col min-h-full">
+              <motion.div
+                key={
+                  activeForm && activeForm.mode === "fullscreen" && activeFormSchema
+                    ? `form:${activeForm.slug}:${activeForm.docName}`
+                    : `${activeAreaId}:${viewKind}:${activeDoctypeSlug ?? activeTabId}`
+                }
+                initial={{ opacity: 0, y: 5 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={PAGE_TRANSITION}
+                className={`max-w-[1536px] mx-auto flex flex-col ${
+                  viewKind === "print_designer" ? "h-full min-h-[600px]" : "min-h-full"
+                }`}
+              >
+                <Suspense
+                  fallback={
+                    <div className="nomia-glass-panel rounded-[22px] p-8 text-center text-[13px] text-gray-500 dark:text-gray-400">
+                      Memuat modul...
+                    </div>
+                  }
+                >
             {activeForm && activeForm.mode === "fullscreen" && activeFormSchema ? (
               <MetadataFormView
                 schema={activeFormSchema}
@@ -1277,6 +1364,8 @@ export function CountimoShell({
                   setActiveAreaId("setelan");
                   setActiveTabId("format_dokumen");
                   setActiveDoctypeSlug(null);
+                  setActiveForm(null);
+                  setViewKind("print_designer");
                 }}
               />
             ) : viewKind === "print_designer" ? (
@@ -1298,7 +1387,20 @@ export function CountimoShell({
             ) : viewKind === "quality" ? (
               <Phase3QualityView />
             ) : viewKind === "automation" ? (
-              <Phase3AutomationView />
+              ["tier0_admin_server", "tier1_admin_ops", "tier2_head"].includes(
+                session.principal?.tier ?? "",
+              ) ? (
+                <Phase3AutomationView />
+              ) : (
+                <div className="nomia-glass-panel rounded-[24px] p-8 max-w-lg mx-auto my-8 text-center space-y-2">
+                  <h2 className="m-0 text-[18px] font-semibold text-gray-900 dark:text-white">
+                    Akses Workflow &amp; Otomasi Dibatasi
+                  </h2>
+                  <p className="m-0 text-[13.5px] text-gray-500 dark:text-gray-400">
+                    Menu ini hanya tersedia untuk Admin Server (Tier 0), Admin Operasional (Tier 1), dan Kepala Divisi (Tier 2).
+                  </p>
+                </div>
+              )
             ) : viewKind === "messaging" ? (
               <Phase3MessagingView isTier0={isTier0} />
             ) : viewKind === "contacts" ? (
@@ -1366,8 +1468,14 @@ export function CountimoShell({
                 searchQuery={searchQuery}
                 aiOpen={aiOpen}
                 isNarrowViewport={isNarrowViewport}
-                onSearchChange={setSearchQuery}
-                onRefresh={() => void fetchList(currentSchema.slug, searchQuery)}
+                offset={listOffset}
+                pageSize={50}
+                onPageChange={(nextOffset) => setListOffset(nextOffset)}
+                onSearchChange={(q) => {
+                  setSearchQuery(q);
+                  setListOffset(0);
+                }}
+                onRefresh={() => void fetchList(currentSchema.slug, searchQuery, listOffset)}
                 onCreateNew={handleCreateNew}
                 onOpenRow={(name) => void handleOpenRow(name)}
                 onSwitchToTree={
@@ -1375,6 +1483,28 @@ export function CountimoShell({
                 }
                 onAskAi={() => setAiOpen(true)}
               />
+            ) : viewKind === "doctype" && activeDoctypeSlug ? (
+              <div className="nomia-glass-panel rounded-[24px] p-8 max-w-xl mx-auto my-8 text-center space-y-3">
+                <h2 className="m-0 text-[18px] font-semibold text-gray-900 dark:text-white">
+                  {listError ? "Gagal Memuat Modul" : "Memuat Skema Modul..."}
+                </h2>
+                <p className="m-0 text-[13.5px] text-gray-500 dark:text-gray-400">
+                  {listError || `Sedang mengambil definisi formulir untuk "${activeDoctypeSlug}".`}
+                </p>
+                {listError && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setListError(null);
+                      void ensureSchema(activeDoctypeSlug);
+                      void fetchList(activeDoctypeSlug, searchQuery);
+                    }}
+                    className="countimo-btn-primary px-4 h-9 cursor-pointer"
+                  >
+                    Coba Muat Ulang
+                  </button>
+                )}
+              </div>
             ) : viewKind === "overview" && activeAreaId === "beranda" ? (
               <BerandaDashboard
                 manifestCount={activeManifest.length}
@@ -1426,7 +1556,8 @@ export function CountimoShell({
                 onSelectDoctype={navigateToDoctype}
               />
             )}
-            </div>
+                </Suspense>
+              </motion.div>
           </div>
 
           <AiPanelOverlay
@@ -1535,6 +1666,17 @@ export function CountimoShell({
         </div>
       )}
 
+      <FeedbackModal
+        open={feedbackOpen}
+        onClose={() => setFeedbackOpen(false)}
+        activeContext={
+          activeDoctypeSlug
+            ? `${currentArea.label} / ${currentSchema?.label_id ?? activeDoctypeSlug}`
+            : `${currentArea.label} (${viewKind})`
+        }
+        lastError={formError || listError}
+      />
+
       <CommandPalette
         open={commandOpen}
         manifest={activeManifest}
@@ -1566,8 +1708,8 @@ function AuthBrandPanel({
 }) {
   return (
     <div
-      className="hidden lg:flex lg:w-[46%] relative overflow-hidden text-[#F6F8F2] flex-col justify-between p-9 select-none"
-      style={{ backgroundColor: "#141A0D" }}
+      className="hidden lg:flex lg:w-[46%] relative overflow-hidden text-[#EDF3F9] flex-col justify-between p-9 select-none"
+      style={{ backgroundColor: "#0D1724" }}
     >
       {/* Full-bleed custom minimalist frosted-glass ERP hero artwork */}
       <img
@@ -1575,21 +1717,21 @@ function AuthBrandPanel({
         alt="Visual kaca minimalis Nomia ERP"
         className="pointer-events-none absolute inset-0 w-full h-full object-cover object-[50%_58%] scale-[1.03]"
       />
-      {/* Seamless olive-charcoal top & bottom scrim for crisp typography */}
+      {/* Seamless deep fjord-slate top & bottom scrim for crisp typography */}
       <div
         className="pointer-events-none absolute inset-0"
         style={{
           background:
-            "linear-gradient(180deg, rgba(16,21,10,0.72) 0%, rgba(16,21,10,0.08) 34%, rgba(16,21,10,0.06) 72%, rgba(16,21,10,0.76) 100%)",
+            "linear-gradient(180deg, rgba(11,19,30,0.74) 0%, rgba(11,19,30,0.10) 34%, rgba(11,19,30,0.08) 72%, rgba(11,19,30,0.78) 100%)",
         }}
       />
 
       {/* Minimalist top tagline & editorial headline */}
       <div className="relative z-10 text-center space-y-4 pt-2">
-        <p className="m-0 text-[11.5px] tracking-wide text-[#C2CBB6]">
+        <p className="m-0 text-[11.5px] tracking-wide text-[#B8CBE0]">
           {tagline}
         </p>
-        <h1 className="m-0 text-[40px] leading-[1.06] font-medium tracking-[-0.03em] text-[#F6F8F2] text-balance drop-shadow-xs">
+        <h1 className="m-0 text-[40px] leading-[1.06] font-medium tracking-[-0.03em] text-[#F2F7FC] text-balance drop-shadow-xs">
           {headline}
         </h1>
       </div>
@@ -1599,7 +1741,7 @@ function AuthBrandPanel({
         {["826 DocType", "PostgreSQL 16", "CoreTax Ready", "AI Lokal"].map((tag) => (
           <span
             key={tag}
-            className="px-2.5 py-1 rounded-full text-[10.5px] font-medium whitespace-nowrap bg-black/25 backdrop-blur-md text-[#DDE4D4] border border-white/[0.14]"
+            className="px-2.5 py-1 rounded-full text-[10.5px] font-medium whitespace-nowrap bg-[#0B1420]/35 backdrop-blur-md text-[#D4E3F2] border border-white/[0.15]"
           >
             {tag}
           </span>
@@ -1671,18 +1813,18 @@ function AuthGate() {
   }
 
   const wrap = (content: React.ReactNode, heroHeadline = "Kelola bisnis Anda") => (
-    <div className="nomia-ambient-bg min-h-screen w-screen flex items-center justify-center p-4 md:p-8 overflow-y-auto">
-      <div className="w-full max-w-[1040px] min-h-[620px] rounded-[30px] overflow-hidden flex flex-col lg:flex-row border border-white/70 dark:border-white/15 shadow-[0_30px_80px_-20px_rgba(16,22,10,0.34)] bg-[#141A0D]">
+    <div className="nomia-ambient-bg min-h-screen w-full flex items-center justify-center p-4 md:p-8 overflow-y-auto">
+      <div className="w-full max-w-[1040px] min-h-[620px] rounded-[30px] overflow-hidden flex flex-col lg:flex-row border border-white/75 dark:border-white/15 shadow-[0_30px_80px_-20px_rgba(11,22,36,0.36)] bg-[#0D1724]">
         <AuthBrandPanel headline={heroHeadline} />
 
-        <div className="w-full lg:w-[54%] bg-[#F7F5EF]/90 dark:bg-[#1A2312]/88 backdrop-blur-2xl flex flex-col justify-between p-6 md:p-10 lg:rounded-l-[28px] border-l border-white/60 dark:border-white/10">
+        <div className="w-full lg:w-[54%] bg-[#F4F7FB]/90 dark:bg-[#132030]/88 backdrop-blur-2xl flex flex-col justify-between p-6 md:p-10 lg:rounded-l-[28px] border-l border-white/65 dark:border-white/10">
           {/* Top brand header */}
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <CountimoLogoMark size={30} />
               <span className="text-[19px] font-bold tracking-tight text-gray-900 dark:text-white flex items-center gap-1.5">
                 Nomia
-                <span className="w-1.5 h-1.5 rounded-full bg-[#96C528] dark:bg-[#B4E338]" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[#5CA4E4] dark:bg-[#7CC4FA]" />
               </span>
             </div>
             <span className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-black/[0.05] dark:bg-white/[0.08] text-gray-600 dark:text-gray-300 border border-black/[0.05] dark:border-white/[0.08]">

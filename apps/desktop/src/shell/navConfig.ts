@@ -29,6 +29,8 @@ export interface NavSubTab {
   slug?: string;
   /** Hide technical tabs from the default business sidebar while keeping the route testable */
   hidden?: boolean;
+  /** Restrict sidebar visibility to specific user tiers (omit to allow all tiers) */
+  allowedTiers?: string[];
   /** Optional level-3 dropdown sub-items inside this tab */
   dropdown?: { label: string; slug: string }[];
 }
@@ -91,8 +93,8 @@ export const NAV_AREAS: NavAreaConfig[] = [
         id: "penjualan_lainnya",
         label: "Lainnya",
         targetType: "doctype",
-        slug: "sales_taxes_and_charges",
-        dropdown: [{ label: "Rincian Pajak Jual", slug: "sales_taxes_and_charges" }],
+        slug: "sales_taxes_and_charges_template",
+        dropdown: [{ label: "Templat Pajak Jual", slug: "sales_taxes_and_charges_template" }],
       },
     ],
   },
@@ -254,7 +256,12 @@ export const NAV_AREAS: NavAreaConfig[] = [
     icon: "grid",
     tabs: [
       { id: "operasional_fase3", label: "CRM & Proyek", targetType: "operations" },
-      { id: "otomasi_fase3", label: "Workflow & Otomasi", targetType: "automation", hidden: true },
+      {
+        id: "otomasi_fase3",
+        label: "Workflow & Otomasi",
+        targetType: "automation",
+        allowedTiers: ["tier0_admin_server", "tier1_admin_ops", "tier2_head"],
+      },
       { id: "pesan_fase3", label: "Email & Webhook", targetType: "messaging", hidden: true },
       { id: "kontak_fase3", label: "Kontak & EDI", targetType: "contacts", hidden: true },
       { id: "analitik_fase3", label: "Dasbor & Onboarding", targetType: "analytics", hidden: true },

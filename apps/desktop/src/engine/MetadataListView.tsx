@@ -18,6 +18,9 @@ interface MetadataListViewProps {
   searchQuery: string;
   aiOpen: boolean;
   isNarrowViewport: boolean;
+  offset?: number;
+  pageSize?: number;
+  onPageChange?: (nextOffset: number) => void;
   onSearchChange: (q: string) => void;
   onRefresh: () => void;
   onCreateNew: () => void;
@@ -49,6 +52,8 @@ function docStatusBadge(status: unknown) {
   };
 }
 
+const rowColumnHelper = createColumnHelper<Record<string, unknown>>();
+
 export function MetadataListView({
   schema,
   rows,
@@ -58,6 +63,9 @@ export function MetadataListView({
   searchQuery,
   aiOpen,
   isNarrowViewport,
+  offset = 0,
+  pageSize = 50,
+  onPageChange,
   onSearchChange,
   onRefresh,
   onCreateNew,
@@ -65,7 +73,7 @@ export function MetadataListView({
   onSwitchToTree,
   onAskAi,
 }: MetadataListViewProps) {
-  const columnHelper = createColumnHelper<Record<string, unknown>>();
+  const columnHelper = rowColumnHelper;
 
   const columns = useMemo(() => {
     const cols = [
@@ -334,6 +342,31 @@ export function MetadataListView({
               </tbody>
             </table>
           </div>
+          {onPageChange && total > pageSize && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 border-t border-black/[0.06] dark:border-white/[0.08] text-[12px] text-gray-500 dark:text-gray-400">
+              <span className="tabular-nums">
+                Menampilkan {rows.length === 0 ? 0 : offset + 1}–{Math.min(offset + rows.length, total)} dari {total}
+              </span>
+              <div className="inline-flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={offset <= 0 || loading}
+                  onClick={() => onPageChange(Math.max(0, offset - pageSize))}
+                  className="countimo-btn-secondary h-8 px-3 cursor-pointer disabled:opacity-45"
+                >
+                  Sebelumnya
+                </button>
+                <button
+                  type="button"
+                  disabled={offset + pageSize >= total || loading}
+                  onClick={() => onPageChange(offset + pageSize)}
+                  className="countimo-btn-secondary h-8 px-3 cursor-pointer disabled:opacity-45"
+                >
+                  Berikutnya
+                </button>
+              </div>
+            </div>
+          )}
         </section>
 
         {showRightInsight && (

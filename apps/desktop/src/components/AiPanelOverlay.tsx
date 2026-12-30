@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Brain,
   FileText,
@@ -14,6 +15,7 @@ import {
 import { AiConfirmationDialog } from "../ai/AiConfirmationDialog";
 import { LlmSettingsModal, type MaskedLlmProviderConfig } from "../ai/LlmSettingsModal";
 import type { PreparedChallenge, UiAction } from "../engine/contracts";
+import { MOTION_EASING, OVERLAY_TRANSITION } from "../theme/motion";
 
 export type ThinkingEffort = "low" | "medium" | "high" | "xhigh";
 
@@ -255,8 +257,6 @@ export function AiPanelOverlay({
     };
   }, []);
 
-  if (!open) return null;
-
   const startPanelResize = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
@@ -373,32 +373,39 @@ export function AiPanelOverlay({
 
   return (
     <>
-      <aside
-        aria-label="Panel Asisten AI Nomia"
-        data-testid="panel-ai"
-        data-narrow={isNarrowViewport ? "true" : "false"}
-        style={{ width: `${panelWidth}px` }}
-        className="relative shrink-0 flex flex-col justify-between p-4 gap-3 bg-white dark:bg-gray-900 border-l border-gray-200 dark:border-gray-800"
-      >
-        <div
-          data-testid="ai-panel-resize-handle"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Ubah lebar Panel Asisten AI"
-          title="Seret untuk mengubah lebar panel; klik dua kali untuk mengatur ulang"
-          onPointerDown={startPanelResize}
-          onDoubleClick={resetPanelWidth}
-          className="absolute left-0 top-0 bottom-0 w-1.5 z-10 cursor-col-resize touch-none hover:bg-brand-500/40 active:bg-brand-500"
-        />
-        <div className="flex items-center justify-between gap-2 pb-3 border-b border-gray-100 dark:border-gray-800">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-brand-50 dark:bg-brand-500/15 text-brand-500 dark:text-brand-400 flex items-center justify-center shrink-0">
-              <Sparkles size={16} />
-            </div>
-            <span className="font-semibold text-[15px] truncate text-gray-900 dark:text-white">
-              Asisten AI Nomia
-            </span>
-          </div>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.aside
+            key="nomia-ai-panel"
+            aria-label="Panel Asisten AI Nomia"
+            data-testid="panel-ai"
+            data-narrow={isNarrowViewport ? "true" : "false"}
+            initial={{ opacity: 0, x: 24 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 20 }}
+            transition={{ ...OVERLAY_TRANSITION, duration: 0.24, ease: MOTION_EASING.smartAnimate }}
+            style={{ width: `${panelWidth}px` }}
+            className="nomia-glass-panel relative shrink-0 flex flex-col justify-between p-4 gap-3 rounded-[24px] overflow-hidden"
+          >
+            <div
+              data-testid="ai-panel-resize-handle"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Ubah lebar Panel Asisten AI"
+              title="Seret untuk mengubah lebar panel; klik dua kali untuk mengatur ulang"
+              onPointerDown={startPanelResize}
+              onDoubleClick={resetPanelWidth}
+              className="absolute left-0 top-0 bottom-0 w-1.5 z-10 cursor-col-resize touch-none hover:bg-[#5CA4E4]/40 active:bg-[#7CC4FA]"
+            />
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-black/[0.06] dark:border-white/[0.08]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-[#DCEBFA] dark:bg-[#7CC4FA]/18 text-[#1D4567] dark:text-[#7CC4FA] flex items-center justify-center shrink-0">
+                  <Sparkles size={16} />
+                </div>
+                <span className="font-semibold text-[15px] truncate text-gray-900 dark:text-white">
+                  Asisten AI Nomia
+                </span>
+              </div>
           <div className="flex items-center gap-1">
             <button
               type="button"
@@ -624,7 +631,7 @@ export function AiPanelOverlay({
                 setThinkingEffort(next);
                 persistThinkingEffort(next);
               }}
-              className="h-6 bg-transparent border-0 outline-none text-[11.5px] cursor-pointer"
+              className="h-6 !min-h-0 !bg-transparent !border-0 !pr-6 outline-none text-[11.5px] cursor-pointer"
               style={{ color: "var(--text-primary)" }}
             >
               {THINKING_EFFORT_VALUES.map((effort) => (
@@ -650,7 +657,9 @@ export function AiPanelOverlay({
             + Provider
           </button>
         </div>
-      </aside>
+          </motion.aside>
+        )}
+      </AnimatePresence>
 
       <LlmSettingsModal
         open={settingsOpen}

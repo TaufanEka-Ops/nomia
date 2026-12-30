@@ -156,7 +156,7 @@ export function InteractiveKnowledgeGraph({
 
     rafId = window.requestAnimationFrame(step);
     return () => window.cancelAnimationFrame(rafId);
-  }, [nodes, edges, hoveredId, selectedNodeId]);
+  }, [nodes, edges]);
 
   const toGraphCoords = (clientX: number, clientY: number) => {
     const svg = svgRef.current;

@@ -189,7 +189,7 @@ describe("Phase 1B Shell, WorkspaceRenderer, MetadataTreeView & TC-UI-03 (S1B-3)
     expect(document.documentElement.getAttribute("data-reduce-motion")).toBe("true");
   });
 
-  it("opens the notification popover with offline warning, empty state, and closes on outside click", () => {
+  it("opens the notification popover with offline warning, empty state, and closes on outside click", async () => {
     render(
       <ThemeProvider>
         <AppHeader
@@ -213,7 +213,9 @@ describe("Phase 1B Shell, WorkspaceRenderer, MetadataTreeView & TC-UI-03 (S1B-3)
     expect(screen.getByText("Belum ada notifikasi atau pengumuman baru.")).toBeInTheDocument();
 
     fireEvent.mouseDown(document.body);
-    expect(screen.queryByText("Notifikasi & Pengumuman")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByText("Notifikasi & Pengumuman")).not.toBeInTheDocument(),
+    );
   });
 
   it("loads latest notifications when the server is online", async () => {

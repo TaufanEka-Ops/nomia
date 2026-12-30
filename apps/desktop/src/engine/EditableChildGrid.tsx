@@ -657,7 +657,7 @@ export function EditableChildGrid({
                     setRollCalc(null);
                   }}
                   className="px-2.5 py-1 rounded-lg border-0 cursor-pointer text-[11px] font-semibold"
-                  style={{ backgroundColor: "var(--brand-primary, #4e6e1e)", color: "#fff" }}
+                  style={{ backgroundColor: "var(--brand-primary, #2e6b9e)", color: "var(--cta-primary-fg, #fff)" }}
                 >
                   Pakai {computedKg.toFixed(2)} KG ke Qty
                 </button>
@@ -670,7 +670,7 @@ export function EditableChildGrid({
                     setRollCalc(null);
                   }}
                   className="px-2.5 py-1 rounded-lg border-0 cursor-pointer text-[11px] font-semibold"
-                  style={{ backgroundColor: "var(--accent-emerald)", color: "#fff" }}
+                  style={{ backgroundColor: "var(--accent-emerald)", color: "var(--cta-primary-fg)" }}
                 >
                   Pakai {computedMeters.toFixed(1)} Meter ke Qty
                 </button>

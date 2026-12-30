@@ -31,7 +31,7 @@ export function DocTabRow({
             key={chip.key}
             className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[12px] font-medium shrink-0 border transition-colors ${
               isActive
-                ? "bg-[#1F2714] text-[#F6F8F2] border-[#1F2714] dark:bg-[#B4E338] dark:text-[#141A0C] dark:border-[#B4E338]"
+                ? "bg-[#182B40] text-[#F5F9FD] border-[#182B40] dark:bg-[#7CC4FA] dark:text-[#0D1622] dark:border-[#7CC4FA]"
                 : "bg-white/60 text-gray-700 border-white/70 hover:bg-white/90 dark:bg-white/[0.06] dark:text-gray-200 dark:border-white/15"
             }`}
           >

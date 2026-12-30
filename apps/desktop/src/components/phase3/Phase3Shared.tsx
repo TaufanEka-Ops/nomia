@@ -112,7 +112,7 @@ export function Field({
   children: ReactNode;
 }) {
   return (
-    <label className="flex flex-col gap-1 text-[12px]">
+    <label className="flex flex-col gap-1 text-[12px] min-w-0">
       <span style={{ color: "var(--text-secondary)" }}>{label}</span>
       {children}
     </label>
@@ -120,12 +120,16 @@ export function Field({
 }
 
 export const inputStyle: React.CSSProperties = {
-  backgroundColor: "var(--bg-surface)",
-  border: "1px solid var(--border-strong)",
+  backgroundColor: "var(--control-bg)",
+  border: "1px solid var(--control-border)",
   color: "var(--text-primary)",
-  borderRadius: "8px",
-  padding: "7px 11px",
+  borderRadius: "10px",
+  padding: "6px 11px",
+  minHeight: "34px",
+  lineHeight: "1.25",
   fontSize: "13px",
+  width: "100%",
+  minWidth: 0,
 };
 
 export function StatCard({

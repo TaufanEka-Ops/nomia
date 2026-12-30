@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Bell,
   BookOpenCheck,
+  Bug,
   ChevronDown,
   Database,
   LogOut,
@@ -16,6 +18,7 @@ import {
 } from "lucide-react";
 import { apiClient } from "../engine/apiClient";
 import { useTheme } from "../theme/ThemeProvider";
+import { POPOVER_TRANSITION } from "../theme/motion";
 
 function relativeNotificationTime(raw: unknown): string {
   if (typeof raw !== "string" || !raw) return "Terbaru";
@@ -60,6 +63,7 @@ interface AppHeaderProps {
   onOpenCatalogModal: () => void;
   onOpenAdminConsole?: () => void;
   onOpenSettings?: () => void;
+  onOpenFeedback?: () => void;
   onLogout?: () => void;
   onToggleAi: () => void;
 }
@@ -78,6 +82,7 @@ export function AppHeader({
   onOpenCatalogModal,
   onOpenAdminConsole,
   onOpenSettings,
+  onOpenFeedback,
   onLogout,
   onToggleAi,
 }: AppHeaderProps) {
@@ -205,7 +210,7 @@ export function AppHeader({
           onClick={onOpenCatalogModal}
           className="hidden md:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-white/70 dark:border-white/15 bg-white/60 dark:bg-white/[0.06] text-gray-700 dark:text-gray-200 hover:bg-white/90 dark:hover:bg-white/10 text-[12.5px] font-medium cursor-pointer transition-colors"
         >
-          <Database size={14} className="text-[#4E6E1E] dark:text-[#B4E338]" />
+          <Database size={14} className="text-[#2E6B9E] dark:text-[#7CC4FA]" />
           <span className="hidden lg:inline">Kelola data</span>
         </button>
 
@@ -216,7 +221,7 @@ export function AppHeader({
             data-countimo-action="open_admin_server_console"
             className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border text-[12.5px] font-medium cursor-pointer transition-colors ${
               adminOpen
-                ? "border-[#4E6E1E]/30 bg-[#DAE4C8] text-[#2F4510] dark:border-[#B4E338]/40 dark:bg-[#B4E338]/20 dark:text-[#D9F390]"
+                ? "border-[#2E6B9E]/30 bg-[#DCEBFA] text-[#1D4567] dark:border-[#7CC4FA]/40 dark:bg-[#7CC4FA]/20 dark:text-[#B9E0FD]"
                 : "border-white/70 dark:border-white/15 bg-white/60 dark:bg-white/[0.06] text-gray-700 dark:text-gray-200 hover:bg-white/90 dark:hover:bg-white/10"
             }`}
           >
@@ -231,19 +236,31 @@ export function AppHeader({
           title="Mode Panduan Pemula: tampilkan ikon (?) & penjelasan ramah awam"
           className={`hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full border cursor-pointer transition-colors ${
             beginnerGuideMode
-              ? "border-[#4E6E1E]/30 bg-[#DAE4C8] text-[#2F4510] dark:border-[#B4E338]/35 dark:bg-[#B4E338]/20 dark:text-[#B4E338]"
+              ? "border-[#2E6B9E]/30 bg-[#DCEBFA] text-[#1D4567] dark:border-[#7CC4FA]/35 dark:bg-[#7CC4FA]/20 dark:text-[#7CC4FA]"
               : "border-white/70 dark:border-white/15 bg-white/60 dark:bg-white/[0.06] text-gray-600 dark:text-gray-300 hover:bg-white/90 dark:hover:bg-white/10"
           }`}
         >
           <BookOpenCheck size={16} />
         </button>
 
+        {onOpenFeedback && (
+          <button
+            type="button"
+            onClick={onOpenFeedback}
+            aria-label="Lapor Bug atau Saran"
+            title="Lapor Bug / Kirim Saran Fitur"
+            className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full border border-white/70 dark:border-white/15 bg-white/60 dark:bg-white/[0.06] text-gray-600 dark:text-gray-300 hover:bg-white/90 dark:hover:bg-white/10 cursor-pointer transition-colors"
+          >
+            <Bug size={15} />
+          </button>
+        )}
+
         <button
           type="button"
           onClick={toggleTheme}
           aria-label="Ganti Tema Terang/Gelap"
           title={theme === "light" ? "Aktifkan Mode Gelap" : "Aktifkan Mode Terang"}
-          className="w-9 h-9 rounded-full border border-white/70 dark:border-white/15 bg-white/60 dark:bg-white/[0.06] text-gray-600 dark:text-[#B4E338] hover:bg-white/90 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer transition-colors"
+          className="w-9 h-9 rounded-full border border-white/70 dark:border-white/15 bg-white/60 dark:bg-white/[0.06] text-gray-600 dark:text-[#7CC4FA] hover:bg-white/90 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer transition-colors"
         >
           {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
         </button>
@@ -260,22 +277,28 @@ export function AppHeader({
             }}
             className={`relative w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
               notifOpen
-                ? "border-[#4E6E1E]/30 bg-[#DAE4C8] text-[#2F4510] dark:border-[#B4E338]/40 dark:bg-[#B4E338]/20 dark:text-[#B4E338]"
+                ? "border-[#2E6B9E]/30 bg-[#DCEBFA] text-[#1D4567] dark:border-[#7CC4FA]/40 dark:bg-[#7CC4FA]/20 dark:text-[#7CC4FA]"
                 : "border-white/70 dark:border-white/15 bg-white/60 dark:bg-white/[0.06] text-gray-600 dark:text-gray-300 hover:bg-white/90 dark:hover:bg-white/10"
             }`}
           >
             <Bell size={16} />
             {serverOnline === false && (
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-orange-400 ring-2 ring-white dark:ring-[#182011]" />
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-orange-400 ring-2 ring-white dark:ring-[#142030]" />
             )}
           </button>
 
-          {notifOpen && (
-            <div
-              data-testid="notif-popover"
-              className="nomia-glass-panel absolute right-0 mt-2 w-80 rounded-2xl p-2 z-50"
-              style={{ boxShadow: "var(--shadow-popover)" }}
-            >
+          <AnimatePresence>
+            {notifOpen && (
+              <motion.div
+                key="notif-popover"
+                data-testid="notif-popover"
+                initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                transition={POPOVER_TRANSITION}
+                className="nomia-glass-panel absolute right-0 mt-2 w-80 rounded-2xl p-2 z-50 origin-top-right"
+                style={{ boxShadow: "var(--shadow-popover)" }}
+              >
               <div className="flex items-center justify-between gap-2 px-2.5 py-2 border-b border-gray-100 dark:border-gray-800">
                 <span className="text-[13px] font-semibold text-gray-900 dark:text-white">
                   Notifikasi &amp; Pengumuman
@@ -340,8 +363,9 @@ export function AppHeader({
                   })}
                 </ul>
               )}
-            </div>
-          )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
         <button
@@ -350,7 +374,7 @@ export function AppHeader({
           data-countimo-action="toggle_ai_panel"
           className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-[12.5px] font-semibold cursor-pointer transition-all ${
             aiOpen
-              ? "bg-[#1F2714] text-[#B4E338] border border-[#B4E338]/40"
+              ? "bg-[#16273B] text-[#7CC4FA] border border-[#7CC4FA]/40"
               : "countimo-btn-primary"
           }`}
         >
@@ -366,8 +390,8 @@ export function AppHeader({
             className="flex items-center gap-2 p-1 pr-2 rounded-full border-0 bg-transparent hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer transition-colors"
           >
             <div
-              className="w-8 h-8 rounded-full text-[#17200D] text-[12px] font-bold flex items-center justify-center shrink-0"
-              style={{ background: "linear-gradient(135deg, #A2CB3A 0%, #B4E338 100%)" }}
+              className="w-8 h-8 rounded-full text-[#0D1B2A] text-[12px] font-bold flex items-center justify-center shrink-0"
+              style={{ background: "linear-gradient(135deg, #6EB8F5 0%, #9BD2FC 100%)" }}
             >
               {initials}
             </div>
@@ -382,11 +406,17 @@ export function AppHeader({
             />
           </button>
 
-          {profileOpen && (
-            <div
-              className="nomia-glass-panel absolute right-0 mt-2 w-60 rounded-2xl p-2 z-50"
-              style={{ boxShadow: "var(--shadow-popover)" }}
-            >
+          <AnimatePresence>
+            {profileOpen && (
+              <motion.div
+                key="profile-popover"
+                initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                transition={POPOVER_TRANSITION}
+                className="nomia-glass-panel absolute right-0 mt-2 w-60 rounded-2xl p-2 z-50 origin-top-right"
+                style={{ boxShadow: "var(--shadow-popover)" }}
+              >
               <div className="px-3 py-2.5 border-b border-gray-100 dark:border-gray-800 mb-1">
                 <div className="text-[13.5px] font-semibold text-gray-900 dark:text-white truncate">
                   {displayName}
@@ -432,8 +462,9 @@ export function AppHeader({
                   <span>Keluar</span>
                 </button>
               )}
-            </div>
-          )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
     </header>

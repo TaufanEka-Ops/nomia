@@ -711,7 +711,7 @@ export function AdminServerConsole() {
               className="px-4 py-2 rounded-full text-[12.5px] font-semibold cursor-pointer"
               style={{
                 backgroundColor: killSwitch.global_disabled ? "var(--accent-emerald)" : "#B42318",
-                color: "#FFFFFF",
+                color: killSwitch.global_disabled ? "var(--cta-primary-fg)" : "#FFFFFF",
                 border: "none",
               }}
             >
@@ -920,7 +920,7 @@ export function AdminServerConsole() {
               <button
                 type="submit"
                 className="px-4 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer"
-                style={{ backgroundColor: "var(--accent-emerald)", color: "#FFFFFF", border: "none" }}
+                style={{ backgroundColor: "var(--accent-emerald)", color: "var(--cta-primary-fg)", border: "none" }}
               >
                 Buat &amp; Simpan Profil
               </button>

@@ -246,7 +246,7 @@ export function BankReconcileView() {
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11.5px] font-medium cursor-pointer disabled:opacity-60"
                           style={{
                             backgroundColor: matched ? "var(--bg-subtle)" : "var(--brand-primary)",
-                            color: matched ? "var(--text-primary)" : "#FFFFFF",
+                            color: matched ? "var(--text-primary)" : "var(--cta-primary-fg)",
                             border: matched ? "1px solid var(--border-default)" : "none",
                           }}
                         >

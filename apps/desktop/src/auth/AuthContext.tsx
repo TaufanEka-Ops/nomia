@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   apiClient,
   clearApiSession,
@@ -36,7 +36,9 @@ interface AuthContextValue {
     totpCode?: string;
     totpSecretB32?: string;
     deviceName: string;
+    holdSession?: boolean;
   }) => Promise<BootstrapResponse>;
+  commitPendingBootstrap?: () => void;
   logout: () => Promise<void>;
 }
 
@@ -113,6 +115,7 @@ export function AuthProvider({
     },
   );
   const [bootstrapStatus, setBootstrapStatus] = useState<BootstrapStatus | null>(null);
+  const pendingBootstrapRef = useRef<BootstrapResponse | null>(null);
 
   const applyLoginResponse = useCallback((resp: LoginResponse) => {
     const expiresAt = new Date(
@@ -228,6 +231,7 @@ export function AuthProvider({
       totpCode?: string;
       totpSecretB32?: string;
       deviceName: string;
+      holdSession?: boolean;
     }) => {
       const dev = await deviceBridge.getOrCreateDeviceKey("server");
       const resp = await apiClient.auth.bootstrap({
@@ -243,7 +247,11 @@ export function AuthProvider({
       });
       setStoredDeviceProfile("server");
       setStoredMachineRole("server");
-      applyLoginResponse(resp);
+      if (params.holdSession) {
+        pendingBootstrapRef.current = resp;
+      } else {
+        applyLoginResponse(resp);
+      }
       setBootstrapStatus((prev) =>
         prev ? { ...prev, locked: true, tier0_exists: true } : prev,
       );
@@ -251,6 +259,13 @@ export function AuthProvider({
     },
     [deviceBridge, applyLoginResponse],
   );
+
+  const commitPendingBootstrap = useCallback(() => {
+    const resp = pendingBootstrapRef.current;
+    if (!resp) return;
+    pendingBootstrapRef.current = null;
+    applyLoginResponse(resp);
+  }, [applyLoginResponse]);
 
   const logout = useCallback(async () => {
     try {
@@ -275,6 +290,7 @@ export function AuthProvider({
       login,
       registerWithCode,
       bootstrapTier0,
+      commitPendingBootstrap,
       logout,
     }),
     [
@@ -285,6 +301,7 @@ export function AuthProvider({
       login,
       registerWithCode,
       bootstrapTier0,
+      commitPendingBootstrap,
       logout,
     ],
   );

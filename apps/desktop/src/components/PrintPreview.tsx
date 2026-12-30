@@ -103,14 +103,18 @@ export function PrintPreview({
         subtitle="Pilih jenis dokumen, nomor dokumen, dan ukuran kertas untuk pratinjau PDF."
       />
 
-      <section className="countimo-card p-4 space-y-3">
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
-          <label className="flex flex-col gap-1 text-[12px]">
+      <section className="countimo-card p-5 space-y-4">
+        <div
+          className={`grid grid-cols-1 md:grid-cols-2 ${
+            slug === "pos_invoice" ? "xl:grid-cols-4" : "xl:grid-cols-3"
+          } gap-3`}
+        >
+          <label className="flex flex-col gap-1 text-[12px] min-w-0">
             <span style={{ color: "var(--text-secondary)" }}>Jenis Dokumen</span>
             <select
               value={slug}
               onChange={(e) => setSlug(e.target.value)}
-              className="px-2.5 py-1.5 rounded-[10px]"
+              className="h-9 px-3 rounded-[10px]"
               style={inputStyle}
             >
               {DOC_SLUGS.map((doc) => (
@@ -121,24 +125,24 @@ export function PrintPreview({
             </select>
           </label>
 
-          <label className="flex flex-col gap-1 text-[12px]">
+          <label className="flex flex-col gap-1 text-[12px] min-w-0">
             <span style={{ color: "var(--text-secondary)" }}>Nomor Dokumen</span>
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="mis. POS-INV-0001"
-              className="px-2.5 py-1.5 rounded-[10px]"
+              className="h-9 px-3 rounded-[10px]"
               style={inputStyle}
             />
           </label>
 
           {slug === "pos_invoice" && (
-            <label className="flex flex-col gap-1 text-[12px]">
+            <label className="flex flex-col gap-1 text-[12px] min-w-0">
               <span style={{ color: "var(--text-secondary)" }}>Ukuran Kertas</span>
               <select
                 value={paper}
                 onChange={(e) => setPaper(e.target.value)}
-                className="px-2.5 py-1.5 rounded-[10px]"
+                className="h-9 px-3 rounded-[10px]"
                 style={inputStyle}
               >
                 <option value="58">58 mm</option>
@@ -147,12 +151,12 @@ export function PrintPreview({
             </label>
           )}
 
-          <label className="flex flex-col gap-1 text-[12px]">
+          <label className="flex flex-col gap-1 text-[12px] min-w-0">
             <span style={{ color: "var(--text-secondary)" }}>Format Cetak</span>
             <select
               value={selectedFormat}
               onChange={(e) => setSelectedFormat(e.target.value)}
-              className="px-2.5 py-1.5 rounded-[10px]"
+              className="h-9 px-3 rounded-[10px]"
               style={inputStyle}
             >
               <option value="">Otomatis (Default)</option>
@@ -166,34 +170,29 @@ export function PrintPreview({
                 ))}
             </select>
           </label>
+        </div>
 
-          <div className="flex items-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2.5 pt-3 border-t border-black/[0.06] dark:border-white/[0.08]">
+          {onOpenDesigner && (
             <button
               type="button"
-              onClick={() => void loadPdf()}
-              disabled={loading}
-              className="countimo-btn-primary inline-flex items-center gap-1.5 px-4 h-9 cursor-pointer disabled:opacity-60"
+              onClick={onOpenDesigner}
+              data-countimo-action="open-print-designer"
+              className="countimo-btn-secondary inline-flex items-center justify-center gap-2 px-5 h-9 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {loading ? <RefreshCw size={13} className="animate-spin" /> : <Printer size={13} />}
-              {loading ? "Memuat..." : "Muat Pratinjau PDF"}
+              <Palette size={14} />
+              <span>Desain Format</span>
             </button>
-            {onOpenDesigner && (
-              <button
-                type="button"
-                onClick={onOpenDesigner}
-                data-countimo-action="open-print-designer"
-                className="inline-flex items-center gap-1.5 px-3 h-9 rounded-[10px] text-[12px] font-medium cursor-pointer"
-                style={{
-                  border: "1px solid var(--border-default)",
-                  backgroundColor: "var(--bg-subtle)",
-                  color: "var(--text-primary)",
-                }}
-              >
-                <Palette size={13} />
-                Desain Format
-              </button>
-            )}
-          </div>
+          )}
+          <button
+            type="button"
+            onClick={() => void loadPdf()}
+            disabled={loading}
+            className="countimo-btn-primary inline-flex items-center justify-center gap-2 px-5 h-9 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+          >
+            {loading ? <RefreshCw size={14} className="animate-spin" /> : <Printer size={14} />}
+            <span>{loading ? "Memuat..." : "Muat Pratinjau PDF"}</span>
+          </button>
         </div>
       </section>
 

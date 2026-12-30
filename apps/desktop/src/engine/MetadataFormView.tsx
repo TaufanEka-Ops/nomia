@@ -778,9 +778,9 @@ export function MetadataFormView({
               onClick={() => setFullMode((v) => !v)}
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11.5px] font-medium cursor-pointer"
               style={{
-                backgroundColor: fullMode ? "var(--brand-primary-soft, #eef2ff)" : "var(--bg-subtle)",
+                backgroundColor: fullMode ? "var(--brand-soft, #dcebfa)" : "var(--bg-subtle)",
                 border: "1px solid var(--border-default)",
-                color: fullMode ? "var(--brand-primary, #4e6e1e)" : "var(--text-primary)",
+                color: fullMode ? "var(--brand-primary, #2e6b9e)" : "var(--text-primary)",
               }}
             >
               <SlidersHorizontal size={12} />
@@ -1055,7 +1055,7 @@ export function MetadataFormView({
               className="flex items-center gap-1.5 px-4 py-1.5 rounded-full border-0 cursor-pointer text-[12px] font-semibold"
               style={{
                 backgroundColor: "var(--accent-emerald)",
-                color: "#FFFFFF",
+                color: "var(--cta-primary-fg)",
               }}
             >
               <Send size={14} />
@@ -1071,7 +1071,7 @@ export function MetadataFormView({
               onClick={() => void onCancelDoc()}
               className="flex items-center gap-1.5 px-4 py-1.5 rounded-full border-0 cursor-pointer text-[12px] font-semibold"
               style={{
-                backgroundColor: "var(--status-danger)",
+                backgroundColor: "#C23B32",
                 color: "#FFFFFF",
               }}
             >
@@ -1089,7 +1089,7 @@ export function MetadataFormView({
               className="flex items-center gap-1.5 px-4 py-1.5 rounded-full border-0 cursor-pointer text-[12px] font-semibold"
               style={{
                 backgroundColor: "var(--accent-emerald)",
-                color: "#FFFFFF",
+                color: "var(--cta-primary-fg)",
               }}
             >
               <RotateCcw size={14} />

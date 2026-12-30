@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import type { AreaNavId } from "../engine/types";
 import { NAV_AREAS, NAV_GROUPS, type NavAreaConfig, type NavSubTab } from "./navConfig";
+import { MOTION_EASING, PILL_SPRING } from "../theme/motion";
 
 const ICONS: Record<NavAreaConfig["icon"], typeof Home> = {
   home: Home,
@@ -45,30 +46,20 @@ interface AppSidebarProps {
   onSelectTab: (areaId: AreaNavId, tab: NavSubTab, overrideSlug?: string) => void;
   onToggleAi?: () => void;
   enabledAreas?: string[];
+  userTier?: string | null;
 }
 
 export function CountimoLogoMark({ size = 34 }: { size?: number }) {
   return (
-    <div
-      className="flex items-center justify-center rounded-xl shrink-0 shadow-sm"
-      style={{
-        width: size,
-        height: size,
-        background: "linear-gradient(135deg, #A2CB3A 0%, #B4E338 100%)",
-      }}
-    >
-      <svg
-        width={Math.round(size * 0.56)}
-        height={Math.round(size * 0.56)}
-        viewBox="0 0 20 20"
-        fill="none"
-        aria-hidden="true"
-      >
-        <rect x="2" y="9" width="4" height="9" rx="1.5" fill="#17200D" />
-        <rect x="8" y="3" width="4" height="15" rx="1.5" fill="#17200D" fillOpacity="0.88" />
-        <rect x="14" y="6" width="4" height="12" rx="1.5" fill="#17200D" fillOpacity="0.68" />
-      </svg>
-    </div>
+    <img
+      src="/assets/nomia-logo.png"
+      alt="Logo Nomia"
+      width={size}
+      height={size}
+      draggable={false}
+      className="shrink-0 object-contain select-none shadow-sm rounded-[22%]"
+      style={{ width: size, height: size }}
+    />
   );
 }
 
@@ -83,6 +74,7 @@ export function AppSidebar({
   onSelectTab,
   onToggleAi,
   enabledAreas,
+  userTier,
 }: AppSidebarProps) {
   const [expandedArea, setExpandedArea] = useState<AreaNavId | null>(activeArea);
   const [expandedDropdownTab, setExpandedDropdownTab] = useState<string | null>(null);
@@ -124,7 +116,7 @@ export function AppSidebar({
             <div className="leading-tight">
               <div className="text-[19px] font-bold tracking-tight text-gray-900 dark:text-white flex items-center gap-1.5">
                 <span>Nomia</span>
-                <span className="w-2 h-2 rounded-full bg-[#96C528] dark:bg-[#B4E338] inline-block" />
+                <span className="w-2 h-2 rounded-full bg-[#5CA4E4] dark:bg-[#7CC4FA] inline-block" />
               </div>
               <div className="text-[10.5px] font-medium text-gray-500 dark:text-gray-400">
                 ERP Software for Your Business
@@ -176,7 +168,12 @@ export function AppSidebar({
                   const Icon = ICONS[area.icon];
                   const isAreaActive = area.id === activeArea;
                   const isOpen = !isCompact && expandedArea === area.id;
-                  const visibleTabs = area.tabs.filter((tab) => !tab.hidden);
+                  const visibleTabs = area.tabs.filter(
+                    (tab) =>
+                      !tab.hidden &&
+                      (!tab.allowedTiers ||
+                        (Boolean(userTier) && tab.allowedTiers.includes(userTier!))),
+                  );
                   const hasMultipleTabs = visibleTabs.length > 0;
 
                   return (
@@ -201,21 +198,29 @@ export function AppSidebar({
                             }
                           }
                         }}
-                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border-0 cursor-pointer text-[13.5px] font-medium transition-colors ${
+                        className={`relative w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border-0 cursor-pointer text-[13.5px] font-medium transition-colors ${
                           isCompact ? "justify-center" : "justify-between"
                         } ${
                           isAreaActive
-                            ? "bg-black/[0.08] text-gray-900 font-semibold dark:bg-white/[0.11] dark:text-white"
+                            ? "text-gray-900 font-semibold dark:text-white"
                             : "bg-transparent text-gray-700 hover:bg-black/[0.045] dark:text-gray-300 dark:hover:bg-white/[0.06]"
                         }`}
                       >
-                        <span className="flex items-center gap-3 min-w-0">
+                        {isAreaActive && (
+                          <motion.span
+                            layoutId={mobileOpen ? "nomia-sidebar-mobile-active" : "nomia-sidebar-active-pill"}
+                            transition={PILL_SPRING}
+                            aria-hidden="true"
+                            className="absolute inset-0 rounded-xl bg-black/[0.08] dark:bg-white/[0.11] pointer-events-none"
+                          />
+                        )}
+                        <span className="relative z-10 flex items-center gap-3 min-w-0">
                           <Icon
                             size={19}
                             strokeWidth={1.8}
                             className={`shrink-0 ${
                               isAreaActive
-                                ? "text-[#4E6E1E] dark:text-[#B4E338]"
+                                ? "text-[#2E6B9E] dark:text-[#7CC4FA]"
                                 : "text-gray-500 dark:text-gray-400"
                             }`}
                           />
@@ -225,9 +230,9 @@ export function AppSidebar({
                         </span>
 
                         {!isCompact && (
-                          <span className="flex items-center gap-1.5 shrink-0">
+                          <span className="relative z-10 flex items-center gap-1.5 shrink-0">
                             {area.badge && (
-                              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide bg-[#DAE4C8] text-[#3E5B16] dark:bg-[#B4E338] dark:text-[#17200D]">
+                              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide bg-[#DCEBFA] text-[#1D4567] dark:bg-[#7CC4FA] dark:text-[#0D1622]">
                                 {area.badge}
                               </span>
                             )}
@@ -236,7 +241,7 @@ export function AppSidebar({
                                 size={15}
                                 className={`transition-transform duration-200 ${
                                   isOpen
-                                    ? "rotate-180 text-[#4E6E1E] dark:text-[#B4E338]"
+                                    ? "rotate-180 text-[#2E6B9E] dark:text-[#7CC4FA]"
                                     : "text-gray-400"
                                 }`}
                               />
@@ -252,7 +257,7 @@ export function AppSidebar({
                             initial={{ opacity: 0, height: 0 }}
                             animate={{ opacity: 1, height: "auto" }}
                             exit={{ opacity: 0, height: 0 }}
-                            transition={{ duration: 0.18, ease: [0.4, 0, 0.2, 1] }}
+                            transition={{ duration: 0.24, ease: MOTION_EASING.smartAnimate }}
                             className="overflow-hidden"
                           >
                             <div className="mt-1 ml-6 pl-3 border-l border-black/[0.08] dark:border-white/[0.1] space-y-0.5">
@@ -291,7 +296,7 @@ export function AppSidebar({
                                       }}
                                       className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border-0 cursor-pointer text-[13px] font-medium transition-colors ${
                                         isTabActive
-                                          ? "bg-[#DAE4C8]/80 text-[#2F4510] font-semibold dark:bg-[#B4E338]/15 dark:text-[#D9F390]"
+                                          ? "bg-[#DCEBFA]/85 text-[#1D4567] font-semibold dark:bg-[#7CC4FA]/16 dark:text-[#B9E0FD]"
                                           : "bg-transparent text-gray-600 hover:bg-black/[0.045] hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/[0.06] dark:hover:text-gray-100"
                                       }`}
                                     >
@@ -346,18 +351,18 @@ export function AppSidebar({
             </div>
           );
         })}
-        {/* Bottom AI Assistant Promo Card (dark olive focal glass) */}
+        {/* Bottom AI Assistant Promo Card (deep fjord focal glass) */}
         {!isCompact && onToggleAi && (
           <div className="pt-2 pb-1">
             <div className="nomia-glass-dark rounded-2xl p-4 text-center space-y-2.5">
-              <div className="mx-auto w-9 h-9 rounded-xl bg-[#B4E338]/20 border border-[#B4E338]/30 flex items-center justify-center text-[#B4E338]">
+              <div className="mx-auto w-9 h-9 rounded-xl bg-[#7CC4FA]/18 border border-[#7CC4FA]/30 flex items-center justify-center text-[#7CC4FA]">
                 <Sparkles size={17} />
               </div>
               <div>
-                <div className="text-[13.5px] font-semibold text-[#F6F8F2]">
+                <div className="text-[13.5px] font-semibold text-[#EDF3F9]">
                   Asisten AI Nomia
                 </div>
-                <p className="m-0 mt-0.5 text-[11.5px] leading-snug text-[#A7B09B]">
+                <p className="m-0 mt-0.5 text-[11.5px] leading-snug text-[#9EB0C2]">
                   Bantu input faktur, cek stok, &amp; analisis keuangan lokal.
                 </p>
               </div>

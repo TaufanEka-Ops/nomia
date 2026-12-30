@@ -9,7 +9,7 @@ export function BootstrapWizard({
   onCompleted?: (recoveryCodes: string[]) => void;
   onSwitchRole?: () => void;
 }) {
-  const { bootstrapTier0 } = useAuth();
+  const { bootstrapTier0, commitPendingBootstrap } = useAuth();
   const [setupToken, setSetupToken] = useState("");
   const [username, setUsername] = useState("admin_server");
   const [password, setPassword] = useState("");
@@ -35,6 +35,7 @@ export function BootstrapWizard({
         password,
         securityPin: pinClean,
         deviceName: deviceName.trim(),
+        holdSession: true,
       });
       setRecoveryCodes(resp.recovery_codes);
       onCompleted?.(resp.recovery_codes);
@@ -48,23 +49,31 @@ export function BootstrapWizard({
   if (recoveryCodes) {
     return (
       <div className="nomia-glass-dark w-full max-w-md mx-auto rounded-3xl p-6 space-y-4">
-        <div className="flex items-center gap-2.5 text-[16px] font-semibold text-[#B4E338]">
+        <div className="flex items-center gap-2.5 text-[16px] font-semibold text-[#7CC4FA]">
           <ShieldCheck size={20} />
           <span>Komputer Server Berhasil Diaktifkan &amp; Terkunci</span>
         </div>
-        <p className="text-[13px] m-0 text-[#C8CEC0]">
+        <p className="text-[13px] m-0 text-[#B5C6D8]">
           Simpan 8 kode pemulihan (<em>Recovery Codes</em>) di tempat aman. Kode hanya ditampilkan satu kali ini:
         </p>
         <div className="grid grid-cols-2 gap-2.5" data-testid="recovery-codes-grid">
           {recoveryCodes.map((code) => (
             <code
               key={code}
-              className="px-3 py-2.5 rounded-xl text-[13px] font-mono text-center bg-white/[0.08] border border-white/[0.14] text-[#F6F8F2]"
+              className="px-3 py-2.5 rounded-xl text-[13px] font-mono text-center bg-white/[0.08] border border-white/[0.14] text-[#EDF3F9]"
             >
               {code}
             </code>
           ))}
         </div>
+        <button
+          type="button"
+          data-testid="recovery-codes-continue"
+          onClick={() => commitPendingBootstrap?.()}
+          className="countimo-btn-primary w-full h-11 text-[13.5px] font-semibold cursor-pointer"
+        >
+          Saya Sudah Menyimpan Kode → Masuk ke Nomia
+        </button>
       </div>
     );
   }

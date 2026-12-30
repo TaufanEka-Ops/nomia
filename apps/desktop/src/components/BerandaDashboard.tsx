@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { motion } from "framer-motion";
 import {
   Area,
   AreaChart,
@@ -28,6 +29,7 @@ import {
 import { apiClient } from "../engine/apiClient";
 import type { UiManifestEntry } from "../engine/types";
 import { useTheme } from "../theme/ThemeProvider";
+import { PILL_SPRING, TAB_TRANSITION } from "../theme/motion";
 
 interface BerandaDashboardProps {
   manifestCount: number;
@@ -106,18 +108,18 @@ function statusPill(docstatus: unknown) {
   if (n === 1) {
     return {
       label: "Disubmit",
-      cls: "bg-[#DAE4C8] text-[#3E5B16] dark:bg-[#B4E338]/18 dark:text-[#B4E338]",
+      cls: "bg-[#DCF2E8] text-[#1E7A56] dark:bg-[#62D4A3]/16 dark:text-[#62D4A3]",
     };
   }
   if (n === 2) {
     return {
       label: "Dibatalkan",
-      cls: "bg-[#F4D6D0] text-[#C93B2B] dark:bg-[#C93B2B]/25 dark:text-[#FF9A8E]",
+      cls: "bg-[#F7DCD9] text-[#C23B32] dark:bg-[#C23B32]/24 dark:text-[#F78C83]",
     };
   }
   return {
     label: "Draf",
-    cls: "bg-[#EFE0CD] text-[#9E5A28] dark:bg-[#9E5A28]/25 dark:text-[#F7BC7E]",
+    cls: "bg-[#F7E8D4] text-[#9A5B1D] dark:bg-[#9A5B1D]/26 dark:text-[#F2B872]",
   };
 }
 
@@ -138,9 +140,9 @@ function DashboardKpiCard({
     <button
       type="button"
       onClick={onClick}
-      className="nomia-glass-panel text-left rounded-[22px] p-5 md:p-6 hover:border-[#A2CB3A] dark:hover:border-[#B4E338]/40 transition-all cursor-pointer"
+      className="nomia-glass-panel text-left rounded-[22px] p-5 md:p-6 hover:border-[#5CA4E4] dark:hover:border-[#7CC4FA]/40 transition-all cursor-pointer"
     >
-      <div className="flex items-center justify-center w-11 h-11 rounded-2xl bg-black/[0.06] dark:bg-white/[0.08] text-[#3E5B16] dark:text-[#B4E338]">
+      <div className="flex items-center justify-center w-11 h-11 rounded-2xl bg-black/[0.06] dark:bg-white/[0.08] text-[#245680] dark:text-[#7CC4FA]">
         <Icon size={20} strokeWidth={1.8} />
       </div>
       <div className="mt-5">
@@ -221,6 +223,7 @@ function MonthlyBarChartCard({
                   border: `1px solid ${tooltipBorder}`,
                   borderRadius: "10px",
                   fontSize: "12.5px",
+                  color: "#EDF3F9",
                   boxShadow: "0 4px 12px rgba(16,24,40,0.08)",
                 }}
                 formatter={(val) => [formatRupiahFull(val), seriesLabel]}
@@ -229,7 +232,7 @@ function MonthlyBarChartCard({
             </BarChart>
           </ResponsiveContainer>
         ) : (
-          <div className="h-full rounded-xl border border-dashed border-gray-200 dark:border-gray-800 flex flex-col items-center justify-center text-center px-6">
+          <div className="h-full rounded-2xl border border-dashed border-black/[0.12] dark:border-white/[0.12] bg-black/[0.02] dark:bg-white/[0.025] flex flex-col items-center justify-center text-center px-6">
             <Receipt size={26} className="text-gray-300 dark:text-gray-600 mb-2" />
             <div className="text-[13.5px] font-medium text-gray-700 dark:text-gray-300">
               {emptyTitle}
@@ -564,12 +567,12 @@ export function BerandaDashboard({
       };
     }, [stats.recentInvoices, stats.purchaseInvoices]);
 
-  const radialData = [{ name: "Rasio", value: collectionPct, fill: "#B4E338" }];
+  const radialData = [{ name: "Rasio", value: collectionPct, fill: "#7CC4FA" }];
 
-  const gridColor = isDark ? "rgba(255,255,255,0.08)" : "rgba(20,23,17,0.07)";
-  const tickColor = isDark ? "#9FA895" : "#5C6256";
-  const tooltipBg = isDark ? "rgba(26, 29, 22, 0.94)" : "rgba(26, 29, 22, 0.94)";
-  const tooltipBorder = "rgba(255, 255, 255, 0.14)";
+  const gridColor = isDark ? "rgba(255,255,255,0.08)" : "rgba(19,32,48,0.07)";
+  const tickColor = isDark ? "#92A5B8" : "#526478";
+  const tooltipBg = "rgba(17, 28, 42, 0.95)";
+  const tooltipBorder = "rgba(124, 196, 250, 0.18)";
 
   const quickShortcuts = useMemo(() => {
     const preferred = [
@@ -600,13 +603,21 @@ export function BerandaDashboard({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setDashboardTab(tab.id)}
-                className={`px-4 py-1.5 rounded-full border-0 text-[12.5px] font-medium cursor-pointer transition-all ${
+                className={`relative px-4 py-1.5 rounded-full border-0 text-[12.5px] font-medium cursor-pointer transition-colors ${
                   active
-                    ? "bg-[#1F2714] text-[#F6F8F2] dark:bg-[#B4E338] dark:text-[#141A0C] shadow-xs"
+                    ? "text-[#F5F9FD] dark:text-[#0D1622]"
                     : "bg-transparent text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white"
                 }`}
               >
-                {tab.label}
+                {active && (
+                  <motion.span
+                    layoutId="nomia-beranda-tab-pill"
+                    transition={PILL_SPRING}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-full bg-[#182B40] dark:bg-[#7CC4FA] shadow-xs pointer-events-none"
+                  />
+                )}
+                <span className="relative z-10">{tab.label}</span>
               </button>
             );
           })}
@@ -622,6 +633,13 @@ export function BerandaDashboard({
         </button>
       </div>
 
+      <motion.div
+        key={dashboardTab}
+        initial={{ opacity: 0, x: 10 }}
+        animate={{ opacity: 1, x: 0 }}
+        transition={TAB_TRANSITION}
+        className="space-y-4 md:space-y-5"
+      >
       {dashboardTab === "summary" && (
         <>
       {/* Top 12-col Nomia Glass Dashboard Grid */}
@@ -633,9 +651,9 @@ export function BerandaDashboard({
             <button
               type="button"
               onClick={() => onSelectDoctype("customer")}
-              className="nomia-glass-panel text-left rounded-[24px] p-5 md:p-6 hover:border-[#A2CB3A] dark:hover:border-[#B4E338]/40 transition-all cursor-pointer"
+              className="nomia-glass-panel text-left rounded-[24px] p-5 md:p-6 hover:border-[#5CA4E4] dark:hover:border-[#7CC4FA]/40 transition-all cursor-pointer"
             >
-              <div className="flex items-center justify-center w-11 h-11 rounded-2xl bg-black/[0.06] dark:bg-white/[0.08] text-[#3E5B16] dark:text-[#B4E338]">
+              <div className="flex items-center justify-center w-11 h-11 rounded-2xl bg-black/[0.06] dark:bg-white/[0.08] text-[#245680] dark:text-[#7CC4FA]">
                 <Users size={20} strokeWidth={1.8} />
               </div>
               <div className="flex items-end justify-between mt-5 gap-3">
@@ -651,28 +669,28 @@ export function BerandaDashboard({
                         : "0"}
                   </h4>
                 </div>
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-semibold bg-[#DAE4C8] text-[#3E5B16] dark:bg-[#B4E338]/18 dark:text-[#B4E338]">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-semibold bg-[#DCEBFA] text-[#1D4567] dark:bg-[#7CC4FA]/18 dark:text-[#7CC4FA]">
                   <ArrowUpRight size={13} />
                   Aktif
                 </span>
               </div>
             </button>
 
-            {/* KPI 2: Sales Orders / Invoices (Sky-to-Cream Signature Gradient Highlight Card) */}
+            {/* KPI 2: Sales Orders / Invoices (Sky-to-Pearl Light / Deep Cerulean Dark Highlight Card) */}
             <button
               type="button"
               onClick={() => onSelectDoctype("sales_order")}
-              className="nomia-glass-gradient text-left rounded-[24px] p-5 md:p-6 hover:brightness-[0.98] transition-all cursor-pointer"
+              className="nomia-glass-gradient text-left rounded-[24px] p-5 md:p-6 hover:brightness-[0.98] dark:hover:brightness-[1.06] transition-all cursor-pointer"
             >
-              <div className="flex items-center justify-center w-11 h-11 rounded-2xl bg-white/55 text-[#142230]">
+              <div className="flex items-center justify-center w-11 h-11 rounded-2xl bg-white/60 dark:bg-[#7CC4FA]/18 text-[#142230] dark:text-[#9FD4FC]">
                 <Boxes size={20} strokeWidth={1.8} />
               </div>
               <div className="flex items-end justify-between mt-5 gap-3">
                 <div>
-                  <span className="text-[13.5px] font-medium text-[#1A2835]/80">
+                  <span className="text-[13.5px] font-medium text-[#1A2835]/80 dark:text-[#C5DCF0]">
                     Pesanan Penjualan
                   </span>
-                  <h4 className="m-0 mt-1 text-[34px] leading-tight font-medium tracking-[-0.03em] tabular-nums text-[#121920]">
+                  <h4 className="m-0 mt-1 text-[34px] leading-tight font-medium tracking-[-0.03em] tabular-nums text-[#121920] dark:text-[#EDF4FB]">
                     {stats.ordersTotal != null
                       ? stats.ordersTotal.toLocaleString("id-ID")
                       : serverOnline === false
@@ -680,7 +698,7 @@ export function BerandaDashboard({
                         : "0"}
                   </h4>
                 </div>
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-semibold bg-[#C6DBC2] text-[#2E5224]">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-semibold bg-white/65 dark:bg-[#7CC4FA]/20 text-[#1D4567] dark:text-[#CBE6FC] border border-white/60 dark:border-[#7CC4FA]/30">
                   {stats.itemsTotal != null ? `${stats.itemsTotal} item` : `${manifestCount} tipe`}
                 </span>
               </div>
@@ -726,26 +744,27 @@ export function BerandaDashboard({
                       tickFormatter={(v) => formatRupiahCompact(Number(v)).replace("Rp ", "")}
                     />
                     <Tooltip
-                      cursor={{ fill: isDark ? "rgba(255,255,255,0.04)" : "#F2F4F7" }}
+                      cursor={{ fill: isDark ? "rgba(255,255,255,0.04)" : "rgba(46,107,158,0.06)" }}
                       contentStyle={{
                         backgroundColor: tooltipBg,
                         border: `1px solid ${tooltipBorder}`,
                         borderRadius: "10px",
                         fontSize: "12.5px",
+                        color: "#EDF3F9",
                         boxShadow: "0 4px 12px rgba(16,24,40,0.08)",
                       }}
                       formatter={(val) => [formatRupiahFull(val), "Penjualan"]}
                     />
                     <Bar
                       dataKey="penjualan"
-                      fill={isDark ? "#B4E338" : "#1F2714"}
+                      fill={isDark ? "#7CC4FA" : "#2E6B9E"}
                       radius={[8, 8, 8, 8]}
                       maxBarSize={24}
                     />
                   </BarChart>
                 </ResponsiveContainer>
               ) : (
-                <div className="h-full rounded-xl border border-dashed border-gray-200 dark:border-gray-800 flex flex-col items-center justify-center text-center px-6">
+                <div className="h-full rounded-2xl border border-dashed border-black/[0.12] dark:border-white/[0.12] bg-black/[0.02] dark:bg-white/[0.025] flex flex-col items-center justify-center text-center px-6">
                   <Receipt size={26} className="text-gray-300 dark:text-gray-600 mb-2" />
                   <div className="text-[13.5px] font-medium text-gray-700 dark:text-gray-300">
                     Belum ada transaksi faktur penjualan
@@ -766,16 +785,16 @@ export function BerandaDashboard({
           </div>
         </div>
 
-        {/* Right 5 columns: Signature Dark Olive-Glass Focal Gauge Card */}
+        {/* Right 5 columns: Signature Deep Fjord Slate-Glass Focal Gauge Card */}
         <div className="col-span-12 xl:col-span-5">
           <div className="nomia-glass-dark rounded-[24px] flex flex-col h-full overflow-hidden">
             <div className="p-5 md:p-6 flex-1 flex flex-col">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <h3 className="m-0 text-[18px] font-semibold text-[#F6F8F2]">
+                  <h3 className="m-0 text-[18px] font-semibold text-[#EDF3F9]">
                     Rasio Penyelesaian Faktur
                   </h3>
-                  <p className="m-0 mt-1 text-[13px] text-[#A7B09B]">
+                  <p className="m-0 mt-1 text-[13px] text-[#9EB0C2]">
                     Persentase faktur penjualan berstatus Disubmit
                   </p>
                 </div>
@@ -783,7 +802,7 @@ export function BerandaDashboard({
                   type="button"
                   onClick={() => onSelectDoctype("sales_invoice")}
                   aria-label="Lihat semua faktur"
-                  className="w-8 h-8 rounded-full border border-white/15 bg-white/10 text-[#F6F8F2] hover:bg-white/20 flex items-center justify-center cursor-pointer"
+                  className="w-8 h-8 rounded-full border border-white/15 bg-white/10 text-[#EDF3F9] hover:bg-white/20 flex items-center justify-center cursor-pointer"
                 >
                   <MoreHorizontal size={18} />
                 </button>
@@ -816,16 +835,16 @@ export function BerandaDashboard({
                 </ResponsiveContainer>
 
                 <div className="absolute inset-x-0 bottom-[26px] flex flex-col items-center pointer-events-none">
-                  <span className="text-[36px] font-medium tracking-tight tabular-nums text-[#F6F8F2]">
+                  <span className="text-[36px] font-medium tracking-tight tabular-nums text-[#EDF3F9]">
                     {collectionPct.toFixed(1)}%
                   </span>
-                  <span className="mt-1 inline-flex items-center px-3 py-0.5 rounded-full text-[11.5px] font-semibold bg-[#B4E338]/20 text-[#B4E338] border border-[#B4E338]/30">
+                  <span className="mt-1 inline-flex items-center px-3 py-0.5 rounded-full text-[11.5px] font-semibold bg-[#7CC4FA]/18 text-[#7CC4FA] border border-[#7CC4FA]/30">
                     {stats.invoicesTotal ?? 0} total faktur
                   </span>
                 </div>
               </div>
 
-              <p className="m-0 mt-auto pt-2 text-center text-[13px] text-[#A7B09B] leading-relaxed">
+              <p className="m-0 mt-auto pt-2 text-center text-[13px] text-[#9EB0C2] leading-relaxed">
                 {totalRevenue > 0
                   ? `Total nilai penjualan tercatat ${formatRupiahFull(totalRevenue)} pada faktur yang dimuat.`
                   : `Belum ada transaksi bulan ini. Klik tombol di bawah untuk mencatat penjualan pertama. ${glossaryCount} istilah bisnis tersedia di kamus.`}
@@ -835,26 +854,26 @@ export function BerandaDashboard({
             {/* Bottom 3-column dark glass summary band */}
             <div className="grid grid-cols-3 divide-x divide-white/10 bg-white/[0.06] border-t border-white/10 py-4 px-2 text-center">
               <div>
-                <div className="text-[11.5px] text-[#A7B09B] mb-1">
+                <div className="text-[11.5px] text-[#9EB0C2] mb-1">
                   Disubmit
                 </div>
-                <div className="text-[16px] font-semibold tabular-nums text-[#F6F8F2]">
+                <div className="text-[16px] font-semibold tabular-nums text-[#EDF3F9]">
                   {submittedCount}
                 </div>
               </div>
               <div>
-                <div className="text-[11.5px] text-[#A7B09B] mb-1">
+                <div className="text-[11.5px] text-[#9EB0C2] mb-1">
                   Draf
                 </div>
-                <div className="text-[16px] font-semibold tabular-nums text-[#F6F8F2]">
+                <div className="text-[16px] font-semibold tabular-nums text-[#EDF3F9]">
                   {draftCount}
                 </div>
               </div>
               <div>
-                <div className="text-[11.5px] text-[#A7B09B] mb-1">
+                <div className="text-[11.5px] text-[#9EB0C2] mb-1">
                   Total Omzet
                 </div>
-                <div className="text-[15px] font-semibold tabular-nums text-[#B4E338]">
+                <div className="text-[15px] font-semibold tabular-nums text-[#7CC4FA]">
                   {formatRupiahCompact(totalRevenue)}
                 </div>
               </div>
@@ -904,12 +923,12 @@ export function BerandaDashboard({
             <AreaChart data={monthlyData} margin={{ top: 8, right: 20, left: -8, bottom: 0 }}>
               <defs>
                 <linearGradient id="countimoSalesGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={isDark ? "#B4E338" : "#4E6E1E"} stopOpacity={0.32} />
-                  <stop offset="100%" stopColor={isDark ? "#B4E338" : "#4E6E1E"} stopOpacity={0} />
+                  <stop offset="0%" stopColor={isDark ? "#7CC4FA" : "#2E6B9E"} stopOpacity={0.32} />
+                  <stop offset="100%" stopColor={isDark ? "#7CC4FA" : "#2E6B9E"} stopOpacity={0} />
                 </linearGradient>
                 <linearGradient id="countimoPurchaseGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#D4AE79" stopOpacity={0.32} />
-                  <stop offset="100%" stopColor="#D4AE79" stopOpacity={0} />
+                  <stop offset="0%" stopColor={isDark ? "#F0B775" : "#C88A4B"} stopOpacity={0.28} />
+                  <stop offset="100%" stopColor={isDark ? "#F0B775" : "#C88A4B"} stopOpacity={0} />
                 </linearGradient>
               </defs>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridColor} />
@@ -931,6 +950,7 @@ export function BerandaDashboard({
                   border: `1px solid ${tooltipBorder}`,
                   borderRadius: "10px",
                   fontSize: "12.5px",
+                  color: "#EDF3F9",
                   boxShadow: "0 4px 12px rgba(16,24,40,0.08)",
                 }}
                 formatter={(val, name) => [
@@ -942,7 +962,7 @@ export function BerandaDashboard({
                 <Area
                   type="monotone"
                   dataKey="penjualan"
-                  stroke={isDark ? "#B4E338" : "#4E6E1E"}
+                  stroke={isDark ? "#7CC4FA" : "#2E6B9E"}
                   strokeWidth={2.2}
                   fill="url(#countimoSalesGrad)"
                 />
@@ -951,7 +971,7 @@ export function BerandaDashboard({
                 <Area
                   type="monotone"
                   dataKey="pembelian"
-                  stroke="#C99652"
+                  stroke={isDark ? "#F0B775" : "#C88A4B"}
                   strokeWidth={2}
                   fill="url(#countimoPurchaseGrad)"
                 />
@@ -1155,7 +1175,7 @@ export function BerandaDashboard({
             data={monthlyData}
             dataKey="penjualan"
             seriesLabel="Penjualan"
-            color={isDark ? "#B4E338" : "#1F2714"}
+            color={isDark ? "#7CC4FA" : "#2E6B9E"}
             hasSeries={hasSalesSeries}
             emptyTitle="Belum ada transaksi bulan ini"
             emptyText="Klik tombol di bawah untuk mencatat penjualan pertama."
@@ -1240,7 +1260,7 @@ export function BerandaDashboard({
             data={monthlyData}
             dataKey="pembelian"
             seriesLabel="Pembelian"
-            color="#C99652"
+            color={isDark ? "#F0B775" : "#C88A4B"}
             hasSeries={hasPurchaseSeries}
             emptyTitle="Belum ada transaksi pembelian bulan ini"
             emptyText="Klik tombol di bawah untuk mencatat pembelian pertama."
@@ -1474,6 +1494,7 @@ export function BerandaDashboard({
           </div>
         </div>
       )}
+      </motion.div>
     </div>
   );
 }

@@ -136,7 +136,7 @@ describe("PrintFormatDesigner (Phase A/B/C)", () => {
     expect(screen.getByText("Nama Pelanggan")).toBeInTheDocument();
     expect(screen.queryByText("Amended From")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /\+ Tambah Field/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Tambah Field/i }));
     expect(screen.getByRole("dialog", { name: "Tambah Field" })).toBeInTheDocument();
     expect(screen.getByText("Keuangan & Pajak")).toBeInTheDocument();
     expect(screen.queryByText("Amended From")).not.toBeInTheDocument();

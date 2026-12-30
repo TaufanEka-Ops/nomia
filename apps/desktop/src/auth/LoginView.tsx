@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { motion } from "framer-motion";
 import { KeyRound, Monitor, Server, Settings2, Shield } from "lucide-react";
 import {
   getConfiguredServerUrl,
@@ -6,6 +7,7 @@ import {
   setConfiguredServerUrl,
 } from "../engine/apiClient";
 import { useAuth } from "./AuthContext";
+import { PILL_SPRING } from "../theme/motion";
 
 type AuthTab = "login" | "register";
 
@@ -146,7 +148,7 @@ export function LoginView({
           title={`Server: ${serverUrl}`}
           className={`mt-1 w-9 h-9 shrink-0 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
             showServerConfig
-              ? "border-[#4E6E1E]/35 bg-[#DAE4C8] text-[#2F4510] dark:border-[#B4E338]/40 dark:bg-[#B4E338]/20 dark:text-[#B4E338]"
+              ? "border-[#2E6B9E]/35 bg-[#DCEBFA] text-[#1D4567] dark:border-[#7CC4FA]/40 dark:bg-[#7CC4FA]/20 dark:text-[#7CC4FA]"
               : "border-black/10 dark:border-white/15 bg-white/70 dark:bg-white/[0.06] text-gray-500 hover:text-gray-800 dark:hover:text-white"
           }`}
         >
@@ -165,26 +167,42 @@ export function LoginView({
           role="tab"
           aria-selected={tab === "login"}
           onClick={() => switchTab("login")}
-          className={`h-9 rounded-full border-0 text-[13px] font-medium cursor-pointer transition-colors ${
+          className={`relative h-9 rounded-full border-0 text-[13px] font-medium cursor-pointer transition-colors ${
             tab === "login"
-              ? "bg-[#1F2714] text-[#F6F8F2] dark:bg-[#B4E338] dark:text-[#141A0C] shadow-xs"
+              ? "text-[#F5F9FD] dark:text-[#0D1622]"
               : "bg-transparent text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white"
           }`}
         >
-          Masuk
+          {tab === "login" && (
+            <motion.span
+              layoutId="nomia-auth-mode-pill"
+              transition={PILL_SPRING}
+              aria-hidden="true"
+              className="absolute inset-0 rounded-full bg-[#182B40] dark:bg-[#7CC4FA] shadow-xs pointer-events-none"
+            />
+          )}
+          <span className="relative z-10">Masuk</span>
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={tab === "register"}
           onClick={() => switchTab("register")}
-          className={`h-9 rounded-full border-0 text-[13px] font-medium cursor-pointer transition-colors ${
+          className={`relative h-9 rounded-full border-0 text-[13px] font-medium cursor-pointer transition-colors ${
             tab === "register"
-              ? "bg-[#1F2714] text-[#F6F8F2] dark:bg-[#B4E338] dark:text-[#141A0C] shadow-xs"
+              ? "text-[#F5F9FD] dark:text-[#0D1622]"
               : "bg-transparent text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white"
           }`}
         >
-          Daftarkan Komputer
+          {tab === "register" && (
+            <motion.span
+              layoutId="nomia-auth-mode-pill"
+              transition={PILL_SPRING}
+              aria-hidden="true"
+              className="absolute inset-0 rounded-full bg-[#182B40] dark:bg-[#7CC4FA] shadow-xs pointer-events-none"
+            />
+          )}
+          <span className="relative z-10">Daftarkan Komputer</span>
         </button>
       </div>
 
@@ -193,7 +211,7 @@ export function LoginView({
         <div className="p-3.5 rounded-2xl bg-white/60 dark:bg-white/[0.05] border border-white/75 dark:border-white/12">
           <label className="block text-[12.5px] font-medium text-gray-700 dark:text-gray-300">
             <span className="inline-flex items-center gap-1.5">
-              <Server size={13} className="text-[#4E6E1E] dark:text-[#B4E338]" />
+              <Server size={13} className="text-[#2E6B9E] dark:text-[#7CC4FA]" />
               Alamat Server Nomia
             </span>
             <input
@@ -299,7 +317,7 @@ export function LoginView({
             <button
               type="button"
               onClick={() => switchTab("register")}
-              className="border-0 bg-transparent p-0 font-semibold text-[#4E6E1E] hover:text-[#3D5816] dark:text-[#B4E338] cursor-pointer"
+              className="border-0 bg-transparent p-0 font-semibold text-[#2E6B9E] hover:text-[#245680] dark:text-[#7CC4FA] cursor-pointer"
             >
               Daftar dengan kode
             </button>
@@ -309,7 +327,7 @@ export function LoginView({
         <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
           <label className="block text-[12.5px] font-medium text-gray-700 dark:text-gray-300">
             <span className="inline-flex items-center gap-1.5">
-              <KeyRound size={13} className="text-[#4E6E1E] dark:text-[#B4E338]" />
+              <KeyRound size={13} className="text-[#2E6B9E] dark:text-[#7CC4FA]" />
               Kode Registrasi dari Server
             </span>
             <input
