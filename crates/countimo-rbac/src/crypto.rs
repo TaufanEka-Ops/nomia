@@ -11,6 +11,7 @@ use rand::RngCore;
 use rand::rngs::OsRng;
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use ring::hkdf::{HKDF_SHA256, KeyType, Salt};
+#[cfg(debug_assertions)]
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 

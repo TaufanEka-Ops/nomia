@@ -463,8 +463,8 @@ async fn run_serve(config: &RuntimeConfig) -> Result<(), Box<dyn std::error::Err
     #[cfg(not(debug_assertions))]
     {
         let signing_raw = std::env::var("COUNTIMO_SERVER_SIGNING_KEY_HEX").unwrap_or_default();
-        let signing_bytes = hex::decode(signing_raw.trim()).ok();
-        if signing_bytes.as_ref().is_none_or(|b| b.len() != 32) {
+        let trimmed = signing_raw.trim();
+        if trimmed.len() != 64 || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(
                 "COUNTIMO_SERVER_SIGNING_KEY_HEX wajib diisi (64 karakter hex / 32 byte) pada build produksi"
                     .into(),

@@ -29,7 +29,9 @@ jobs:
           COUNTIMO_SPECS_SIGNING_KEY_HEX: ${{ secrets.COUNTIMO_SPECS_SIGNING_KEY_HEX }}
         run: |
           cargo build --release --bin countimo-server
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo run --release --bin countimo-codegen -- --specs-dir specs bundle --out-file dist/specs.bundle.gz
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build Nomia Desktop (Tauri v2)
         working-directory: apps/desktop
@@ -37,8 +39,11 @@ jobs:
           RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/nomia
         run: |
           npm ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npx tauri build --no-bundle
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Download & Strip Portable PostgreSQL 16 (Windows x64)
         shell: pwsh
