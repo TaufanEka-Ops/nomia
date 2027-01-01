@@ -38,7 +38,7 @@ Name: "client"; Description: "PC Klien Saja (Staf / Kasir Tambahan — Terhubung
 [Components]
 Name: "desktop"; Description: "Nomia Desktop (Aplikasi Antarmuka)"; Types: full client; Flags: fixed
 Name: "server"; Description: "Nomia Server + Database PostgreSQL 16 Terisolasi (Port 5439)"; Types: full
-Name: "lanfirewall"; Description: "Buka Akses Jaringan Kantor / LAN (Port 8443 — pasang di jaringan privat / reverse proxy TLS)"; Types: custom
+Name: "lanfirewall"; Description: "Buka Akses Jaringan Kantor / LAN (Port 8443 — pasang di jaringan privat / reverse proxy TLS)"
 
 [Files]
 Source: "..\..\apps\desktop\src-tauri\target\release\{#MyAppExeName}"; DestDir: "{app}\desktop"; Components: desktop; Flags: ignoreversion
