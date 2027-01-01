@@ -1,15 +1,17 @@
 use std::collections::BTreeMap;
 use std::str::FromStr;
 
+use chrono::Utc;
 use countimo_metadata::DoctypeSpec;
 use countimo_rbac::{
-    AuthStore, CustomDocPermRecord, ModuleProfileRecord, PolicyDecision, PolicyGate, RlsCompiler,
-    UserPermissionScope,
+    AuditLogEntry, AuthStore, CustomDocPermRecord, ModuleProfileRecord, PolicyDecision, PolicyGate,
+    RlsCompiler, UserPermissionScope,
 };
 use countimo_types::{AuthPrincipal, PermissionAction};
 use rust_decimal::Decimal;
 use serde_json::{Map, Value};
 use sqlx::{PgConnection, Postgres, QueryBuilder, Transaction};
+use uuid::Uuid;
 
 use crate::AppState;
 use crate::error::ServerError;
@@ -245,6 +247,40 @@ pub async fn verify_row_rls_access_on(
         return Err(ServerError::Forbidden(denied_msg.to_owned()));
     }
     Ok(())
+}
+
+/// Records an immutable ERP mutation event (`DOC_SUBMIT`, `DOC_CANCEL`, `DOC_DELETE`)
+/// into `security_audit_log` (best-effort warn on storage failure after committed tx).
+pub async fn record_erp_audit_event(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    event_type: &str,
+    target_doctype: &str,
+    target_name: &str,
+) {
+    let entry = AuditLogEntry {
+        audit_id: Uuid::new_v4().to_string(),
+        event_time: Utc::now(),
+        event_type: event_type.to_owned(),
+        actor_account_id: Some(principal.auth_account_id.clone()),
+        actor_username: Some(principal.username.clone()),
+        actor_tier: Some(principal.tier),
+        target_doctype: Some(target_doctype.to_owned()),
+        target_name: Some(target_name.to_owned()),
+        remote_addr: None,
+        success: true,
+        reason: None,
+        metadata: serde_json::json!({ "session_id": principal.session_id }),
+    };
+    if let Err(err) = state.auth_store.append_audit_log(entry).await {
+        tracing::warn!(
+            event_type,
+            target_doctype,
+            target_name,
+            error = %err,
+            "gagal mencatat audit log mutasi ERP"
+        );
+    }
 }
 
 #[cfg(test)]

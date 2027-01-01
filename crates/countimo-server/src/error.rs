@@ -70,22 +70,81 @@ impl From<RbacError> for ServerError {
 
 impl IntoResponse for ServerError {
     fn into_response(self) -> Response {
-        let (status, code) = match &self {
-            Self::Unauthorized(_) => (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
-            Self::Forbidden(_) => (StatusCode::FORBIDDEN, "FORBIDDEN"),
-            Self::TooManyRequests(_) => (StatusCode::TOO_MANY_REQUESTS, "TOO_MANY_REQUESTS"),
-            Self::NotFound(_) => (StatusCode::NOT_FOUND, "NOT_FOUND"),
-            Self::BadRequest(_) => (StatusCode::BAD_REQUEST, "BAD_REQUEST"),
-            Self::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "VALIDATION_FAILED"),
-            Self::Conflict(_) => (StatusCode::CONFLICT, "CONFLICT"),
-            Self::Database(err) => classify_database_error(err),
-            Self::NotImplemented(_) => (StatusCode::NOT_IMPLEMENTED, "NOT_IMPLEMENTED"),
-            Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"),
+        let (status, code, public_msg, error_id) = match &self {
+            Self::Unauthorized(_) => (
+                StatusCode::UNAUTHORIZED,
+                "UNAUTHORIZED",
+                self.to_string(),
+                None,
+            ),
+            Self::Forbidden(_) => (StatusCode::FORBIDDEN, "FORBIDDEN", self.to_string(), None),
+            Self::TooManyRequests(_) => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "TOO_MANY_REQUESTS",
+                self.to_string(),
+                None,
+            ),
+            Self::NotFound(_) => (StatusCode::NOT_FOUND, "NOT_FOUND", self.to_string(), None),
+            Self::BadRequest(_) => (
+                StatusCode::BAD_REQUEST,
+                "BAD_REQUEST",
+                self.to_string(),
+                None,
+            ),
+            Self::Validation(_) => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "VALIDATION_FAILED",
+                self.to_string(),
+                None,
+            ),
+            Self::Conflict(_) => (StatusCode::CONFLICT, "CONFLICT", self.to_string(), None),
+            Self::NotImplemented(_) => (
+                StatusCode::NOT_IMPLEMENTED,
+                "NOT_IMPLEMENTED",
+                self.to_string(),
+                None,
+            ),
+            Self::Database(err) => {
+                let (st, db_code) = classify_database_error(err);
+                let id = uuid::Uuid::new_v4().to_string();
+                tracing::error!(error_id = %id, status = %st, code = db_code, error = %err, "database error");
+                let msg = match db_code {
+                    "DUPLICATE_KEY" => {
+                        "data duplikat terdeteksi; nilai unik sudah digunakan".to_owned()
+                    }
+                    "VALIDATION_FAILED" => {
+                        "data tidak memenuhi batasan skema basis data".to_owned()
+                    }
+                    "CONFLICT" => {
+                        "konflik transaksi basis data; silakan ulangi permintaan".to_owned()
+                    }
+                    _ => format!("kesalahan basis data internal (ref: {id})"),
+                };
+                (st, db_code, msg, Some(id))
+            }
+            Self::Internal(detail) => {
+                let id = uuid::Uuid::new_v4().to_string();
+                tracing::error!(error_id = %id, error = %detail, "internal server error");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "INTERNAL_ERROR",
+                    format!("kesalahan internal server (ref: {id})"),
+                    Some(id),
+                )
+            }
         };
-        let body = Json(json!({
-            "code": code,
-            "error": self.to_string(),
-        }));
+        let body = if let Some(id) = error_id {
+            Json(json!({
+                "code": code,
+                "error": public_msg,
+                "error_id": id,
+            }))
+        } else {
+            Json(json!({
+                "code": code,
+                "error": public_msg,
+            }))
+        };
         (status, body).into_response()
     }
 }
@@ -135,5 +194,21 @@ mod tests {
             classify_database_code(Some("XX000")),
             (StatusCode::INTERNAL_SERVER_ERROR, "DATABASE_ERROR")
         );
+    }
+
+    #[tokio::test]
+    async fn internal_errors_do_not_leak_sensitive_details() {
+        use axum::response::IntoResponse;
+        let resp = super::ServerError::Internal(
+            "SQLSTATE 42P01 relation sys_auth_account column totp_secret_enc".to_owned(),
+        )
+        .into_response();
+        assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let bytes = axum::body::to_bytes(resp.into_body(), 4096).await.unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(!text.contains("relation"));
+        assert!(!text.contains("SQLSTATE"));
+        assert!(!text.contains("totp_secret_enc"));
+        assert!(text.contains("error_id"));
     }
 }

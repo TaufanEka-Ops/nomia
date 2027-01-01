@@ -6,7 +6,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use countimo_metadata::{DoctypeSpec, EntityKind, FieldSpec, FieldType, MetadataRegistry};
-use countimo_rbac::{AuthorizedTx, RlsCompiler};
+use countimo_rbac::{AuthorizedTx, PURPOSE_DOC_PASSWORD, RlsCompiler, SecretCipher};
 use countimo_types::{AuthPrincipal, DocStatus, DoctypeSlug, PermissionAction};
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -286,6 +286,7 @@ fn push_typed_bind<'a>(
     fieldtype: FieldType,
     fieldname: &str,
     val: &Value,
+    cipher: &SecretCipher,
 ) -> Result<(), ServerError> {
     match fieldtype {
         FieldType::Currency | FieldType::Float | FieldType::Percent => {
@@ -351,10 +352,10 @@ fn push_typed_bind<'a>(
             qb.push_bind(opt);
         }
         FieldType::Password => {
-            let bytes = val
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .map(|s| s.as_bytes().to_vec());
+            let bytes = match val.as_str().filter(|s| !s.is_empty()) {
+                Some(s) => Some(cipher.encrypt_str(PURPOSE_DOC_PASSWORD, s)?.into_bytes()),
+                None => None,
+            };
             qb.push_bind(bytes);
         }
         _ => {
@@ -506,6 +507,7 @@ pub(crate) async fn insert_physical_row(
     payload: &Map<String, Value>,
     owner_user_id: &str,
     parent_ctx: Option<(&str, &str, &str, i32)>,
+    cipher: &SecretCipher,
 ) -> Result<(), ServerError> {
     let table = format!("doc_{}", spec.slug);
     let field_map: BTreeMap<&str, &FieldSpec> = physical_field_specs(spec)
@@ -611,7 +613,7 @@ pub(crate) async fn insert_physical_row(
     }
     for (fspec, v) in &col_binds {
         qb.push(", ");
-        push_typed_bind(&mut qb, fspec.fieldtype, &fspec.fieldname, v)?;
+        push_typed_bind(&mut qb, fspec.fieldtype, &fspec.fieldname, v, cipher)?;
     }
     qb.push(")");
 
@@ -673,6 +675,7 @@ pub(crate) async fn replace_children(
                 row_map,
                 owner_user_id,
                 Some((parent_name, &parent_spec.name, &f.fieldname, (i + 1) as i32)),
+                state.auth_service.cipher(),
             )
             .await?;
         }
@@ -738,6 +741,7 @@ async fn upsert_single_doc(
     spec: &DoctypeSpec,
     payload: &Map<String, Value>,
     modified_by: &str,
+    cipher: &SecretCipher,
 ) -> Result<Map<String, Value>, ServerError> {
     let allowed: BTreeMap<&str, &FieldSpec> = spec
         .fields
@@ -760,6 +764,10 @@ async fn upsert_single_doc(
             FieldType::Int | FieldType::Duration => {
                 Some(value_as_i64(val, &fspec.fieldname)?.to_string())
             }
+            FieldType::Password => match val.as_str().filter(|s| !s.is_empty()) {
+                Some(s) => Some(cipher.encrypt_str(PURPOSE_DOC_PASSWORD, s)?),
+                None => None,
+            },
             _ => value_as_opt_string(val),
         };
         sqlx::query(
@@ -994,6 +1002,174 @@ async fn v1_get_doc_inner(
     Ok(Json(Value::Object(doc)))
 }
 
+const IMMUTABLE_LEDGER_SLUGS: &[&str] = &[
+    "gl_entry",
+    "stock_ledger_entry",
+    "payment_ledger_entry",
+    "bin",
+    "repost_item_valuation_log",
+];
+
+const COMMERCIAL_TOTAL_SLUGS: &[&str] = &[
+    "sales_invoice",
+    "purchase_invoice",
+    "sales_order",
+    "purchase_order",
+];
+
+const READ_ONLY_CLIENT_ALLOWLIST: &[&str] = &["amended_from", "return_against"];
+
+pub fn is_immutable_ledger_slug(slug: &str) -> bool {
+    IMMUTABLE_LEDGER_SLUGS.contains(&slug)
+}
+
+pub(crate) fn ensure_not_immutable_ledger(spec: &DoctypeSpec) -> Result<(), ServerError> {
+    if is_immutable_ledger_slug(&spec.slug) {
+        return Err(ServerError::Forbidden(format!(
+            "tabel ledger '{}' bersifat permanen dan tidak boleh diubah langsung melalui Generic CRUD; gunakan endpoint submit/cancel/repost resmi",
+            spec.slug
+        )));
+    }
+    Ok(())
+}
+
+/// Strips client-supplied tree interval fields (`lft`/`rgt`) and `read_only` metadata fields
+/// (except the narrow workflow-link allowlist) so server engines remain the sole source of truth.
+pub(crate) fn strip_protected_fields(spec: &DoctypeSpec, payload: &mut Map<String, Value>) {
+    if spec.kind == EntityKind::Tree {
+        payload.remove("lft");
+        payload.remove("rgt");
+    }
+    let read_only_fields: Vec<String> = spec
+        .fields
+        .iter()
+        .filter(|f| f.read_only && !READ_ONLY_CLIENT_ALLOWLIST.contains(&f.fieldname.as_str()))
+        .map(|f| f.fieldname.clone())
+        .collect();
+    for field in read_only_fields {
+        payload.remove(&field);
+    }
+}
+
+fn json_to_decimal_or_zero(value: Option<&Value>) -> Decimal {
+    match value {
+        Some(Value::String(s)) => s.trim().parse::<Decimal>().unwrap_or(Decimal::ZERO),
+        Some(Value::Number(n)) => n.to_string().parse::<Decimal>().unwrap_or(Decimal::ZERO),
+        _ => Decimal::ZERO,
+    }
+}
+
+/// Recomputes commercial header totals from child `items` and `taxes` using exact `Decimal`.
+pub(crate) fn recalculate_commercial_totals(
+    spec: &DoctypeSpec,
+    payload: &mut Map<String, Value>,
+    existing_doc: Option<&Map<String, Value>>,
+    doc_status: DocStatus,
+) {
+    if !COMMERCIAL_TOTAL_SLUGS.contains(&spec.slug.as_str()) {
+        return;
+    }
+
+    let items_source = payload
+        .get("items")
+        .or_else(|| existing_doc.and_then(|d| d.get("items")));
+    let mut items_total = Decimal::ZERO;
+    let mut total_qty = Decimal::ZERO;
+    if let Some(Value::Array(items)) = items_source {
+        for item in items {
+            if let Some(obj) = item.as_object() {
+                let qty = json_to_decimal_or_zero(obj.get("qty"));
+                let rate = json_to_decimal_or_zero(obj.get("rate"));
+                let has_qty_and_rate = obj.contains_key("qty") && obj.contains_key("rate");
+                let line_amount = if has_qty_and_rate {
+                    (qty * rate).round_dp(4)
+                } else {
+                    json_to_decimal_or_zero(obj.get("amount")).round_dp(4)
+                };
+                total_qty += qty;
+                items_total += line_amount;
+            }
+        }
+    }
+
+    let disc_amount_raw = json_to_decimal_or_zero(
+        payload
+            .get("discount_amount")
+            .or_else(|| existing_doc.and_then(|d| d.get("discount_amount"))),
+    );
+    let disc_pct_raw = json_to_decimal_or_zero(
+        payload
+            .get("additional_discount_percentage")
+            .or_else(|| existing_doc.and_then(|d| d.get("additional_discount_percentage"))),
+    );
+    let discount = if disc_amount_raw > Decimal::ZERO {
+        disc_amount_raw
+    } else if disc_pct_raw > Decimal::ZERO {
+        (items_total * disc_pct_raw / Decimal::from(100)).round_dp(4)
+    } else {
+        Decimal::ZERO
+    };
+    let net_total = (items_total - discount).max(Decimal::ZERO);
+
+    let taxes_source = payload
+        .get("taxes")
+        .or_else(|| existing_doc.and_then(|d| d.get("taxes")));
+    let mut total_taxes = Decimal::ZERO;
+    if let Some(Value::Array(taxes)) = taxes_source {
+        for tax in taxes {
+            if let Some(obj) = tax.as_object() {
+                let row_tax = json_to_decimal_or_zero(obj.get("tax_amount")).round_dp(4);
+                let is_deduct = obj
+                    .get("add_deduct_tax")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| s.trim().eq_ignore_ascii_case("Deduct"));
+                if is_deduct {
+                    total_taxes -= row_tax;
+                } else {
+                    total_taxes += row_tax;
+                }
+            }
+        }
+    }
+
+    let conversion_rate = {
+        let cr = json_to_decimal_or_zero(
+            payload
+                .get("conversion_rate")
+                .or_else(|| existing_doc.and_then(|d| d.get("conversion_rate"))),
+        );
+        if cr > Decimal::ZERO { cr } else { Decimal::ONE }
+    };
+
+    let grand_total = (net_total + total_taxes).round_dp(2);
+    let base_total = (items_total * conversion_rate).round_dp(2);
+    let base_net_total = (net_total * conversion_rate).round_dp(2);
+    let base_total_taxes = (total_taxes * conversion_rate).round_dp(2);
+    let base_grand_total = (grand_total * conversion_rate).round_dp(2);
+
+    let has_field = |name: &str| spec.fields.iter().any(|f| f.fieldname == name);
+    let set_dec = |map: &mut Map<String, Value>, name: &str, val: Decimal| {
+        if has_field(name) {
+            map.insert(name.to_owned(), Value::String(val.normalize().to_string()));
+        }
+    };
+
+    if doc_status == DocStatus::Draft {
+        set_dec(payload, "total_qty", total_qty);
+        set_dec(payload, "total", items_total.round_dp(2));
+        set_dec(payload, "net_total", net_total.round_dp(2));
+        set_dec(payload, "total_taxes_and_charges", total_taxes.round_dp(2));
+        set_dec(payload, "grand_total", grand_total);
+        set_dec(payload, "base_total", base_total);
+        set_dec(payload, "base_net_total", base_net_total);
+        set_dec(payload, "base_total_taxes_and_charges", base_total_taxes);
+        set_dec(payload, "base_grand_total", base_grand_total);
+        if matches!(spec.slug.as_str(), "sales_invoice" | "purchase_invoice") {
+            set_dec(payload, "outstanding_amount", grand_total);
+        }
+    }
+}
+
 pub async fn v1_create_doc(
     State(state): State<AppState>,
     Path(slug): Path<String>,
@@ -1010,6 +1186,7 @@ async fn v1_create_doc_inner(
     body: Value,
 ) -> Result<(StatusCode, Json<Value>), ServerError> {
     let spec = resolve_spec(state, slug)?;
+    ensure_not_immutable_ledger(spec)?;
     let perm =
         authz::authorize_doctype_action(state, principal, spec, PermissionAction::Create).await?;
     if spec.kind == EntityKind::Virtual {
@@ -1024,14 +1201,22 @@ async fn v1_create_doc_inner(
         .ok_or_else(|| ServerError::Validation("body JSON harus berupa objek".to_owned()))?;
 
     RlsCompiler::check_writable_fields(&payload, spec, perm.max_writable_permlevel)?;
+    strip_protected_fields(spec, &mut payload);
+    recalculate_commercial_totals(spec, &mut payload, None, DocStatus::Draft);
     authz::enforce_authorization_rules(state, principal, spec, &payload, None).await?;
 
     if spec.kind == EntityKind::Single {
         let mut auth_tx = AuthorizedTx::begin(&state.pool, principal).await?;
         FetchFromResolver::resolve_for_write(auth_tx.tx_mut(), &state.registry, spec, &mut payload)
             .await?;
-        let mut saved =
-            upsert_single_doc(auth_tx.tx_mut(), spec, &payload, &principal.user_id).await?;
+        let mut saved = upsert_single_doc(
+            auth_tx.tx_mut(),
+            spec,
+            &payload,
+            &principal.user_id,
+            state.auth_service.cipher(),
+        )
+        .await?;
         auth_tx.commit().await?;
         RlsCompiler::redact_document_fields(&mut saved, spec, perm.max_readable_permlevel);
         return Ok((StatusCode::CREATED, Json(Value::Object(saved))));
@@ -1127,6 +1312,7 @@ async fn v1_create_doc_inner(
         &payload,
         &principal.user_id,
         parent_ref,
+        state.auth_service.cipher(),
     )
     .await?;
     replace_children(
@@ -1152,6 +1338,7 @@ async fn v1_create_doc_inner(
     .await?;
 
     auth_tx.commit().await?;
+    authz::record_erp_audit_event(state, principal, "DOC_CREATE", &spec.name, &name).await;
 
     let Json(created) = v1_get_doc_inner(state, slug, &name, principal).await?;
     crate::messaging_routes::emit_document_webhooks(
@@ -1182,6 +1369,7 @@ async fn v1_update_doc_inner(
     body: Value,
 ) -> Result<Json<Value>, ServerError> {
     let spec = resolve_spec(state, slug)?;
+    ensure_not_immutable_ledger(spec)?;
     let perm =
         authz::authorize_doctype_action(state, principal, spec, PermissionAction::Write).await?;
     if spec.kind == EntityKind::Virtual {
@@ -1196,6 +1384,7 @@ async fn v1_update_doc_inner(
         .ok_or_else(|| ServerError::Validation("body JSON harus berupa objek".to_owned()))?;
 
     RlsCompiler::check_writable_fields(&payload, spec, perm.max_writable_permlevel)?;
+    strip_protected_fields(spec, &mut payload);
 
     if spec.kind == EntityKind::Single {
         let mut auth_tx = AuthorizedTx::begin(&state.pool, principal).await?;
@@ -1210,8 +1399,14 @@ async fn v1_update_doc_inner(
         .await?;
         FetchFromResolver::resolve_for_write(auth_tx.tx_mut(), &state.registry, spec, &mut payload)
             .await?;
-        let mut saved =
-            upsert_single_doc(auth_tx.tx_mut(), spec, &payload, &principal.user_id).await?;
+        let mut saved = upsert_single_doc(
+            auth_tx.tx_mut(),
+            spec,
+            &payload,
+            &principal.user_id,
+            state.auth_service.cipher(),
+        )
+        .await?;
         auth_tx.commit().await?;
         RlsCompiler::redact_document_fields(&mut saved, spec, perm.max_readable_permlevel);
         return Ok(Json(Value::Object(saved)));
@@ -1240,7 +1435,15 @@ async fn v1_update_doc_inner(
     )
     .await?;
 
-    let existing_doc = row_to_json(&existing_row, spec)?;
+    let mut existing_doc = row_to_json(&existing_row, spec)?;
+    attach_children(
+        auth_tx.tx_mut(),
+        &state.registry,
+        spec,
+        &mut existing_doc,
+        name,
+    )
+    .await?;
     let current_status = DocStatus::try_from(existing_row.get::<i16, _>("docstatus"))
         .map_err(|e| ServerError::Internal(e.to_string()))?;
 
@@ -1263,6 +1466,7 @@ async fn v1_update_doc_inner(
         }
     }
 
+    recalculate_commercial_totals(spec, &mut payload, Some(&existing_doc), current_status);
     authz::enforce_authorization_rules(state, principal, spec, &payload, Some(&existing_doc))
         .await?;
 
@@ -1337,35 +1541,27 @@ async fn v1_update_doc_inner(
 
     let mut tree_parent_to_move: Option<Option<String>> = None;
     if spec.kind == EntityKind::Tree {
-        if let Some(v) = payload.get("lft") {
-            qb.push(", \"lft\" = ");
-            qb.push_bind(value_as_i64(v, "lft")? as i32);
-        }
-        if let Some(v) = payload.get("rgt") {
-            qb.push(", \"rgt\" = ");
-            qb.push_bind(value_as_i64(v, "rgt")? as i32);
-        }
         if let Some(v) = payload.get("is_group") {
             qb.push(", \"is_group\" = ");
             qb.push_bind(value_as_bool(v));
         }
         if let Some(ref p_col) = spec.tree_parent_field
             && let Some(v) = payload.get(p_col)
-            && !payload.contains_key("lft")
         {
             tree_parent_to_move = Some(value_as_opt_string(v));
-        } else if let Some(ref p_col) = spec.tree_parent_field
-            && let Some(v) = payload.get(p_col)
-        {
-            qb.push(format!(", \"{p_col}\" = "));
-            qb.push_bind(value_as_opt_string(v));
         }
     }
 
     for (key, val) in &payload {
         if let Some(fspec) = physical_map.get(key.as_str()) {
             qb.push(format!(", \"{key}\" = "));
-            push_typed_bind(&mut qb, fspec.fieldtype, key, val)?;
+            push_typed_bind(
+                &mut qb,
+                fspec.fieldtype,
+                key,
+                val,
+                state.auth_service.cipher(),
+            )?;
         }
     }
 
@@ -1400,6 +1596,7 @@ async fn v1_update_doc_inner(
     .await?;
 
     auth_tx.commit().await?;
+    authz::record_erp_audit_event(state, principal, "DOC_UPDATE", &spec.name, name).await;
 
     let Json(updated) = v1_get_doc_inner(state, slug, name, principal).await?;
     crate::messaging_routes::emit_document_webhooks(
@@ -1428,6 +1625,7 @@ async fn v1_delete_doc_inner(
     principal: &AuthPrincipal,
 ) -> Result<Json<Value>, ServerError> {
     let spec = resolve_spec(state, slug)?;
+    ensure_not_immutable_ledger(spec)?;
     let perm =
         authz::authorize_doctype_action(state, principal, spec, PermissionAction::Delete).await?;
     if matches!(spec.kind, EntityKind::Single | EntityKind::Virtual) {
@@ -1509,6 +1707,7 @@ async fn v1_delete_doc_inner(
         .await?;
 
     auth_tx.commit().await?;
+    authz::record_erp_audit_event(state, principal, "DOC_DELETE", &spec.name, name).await;
     let deleted_doc = Value::Object(existing_doc);
     crate::messaging_routes::emit_document_webhooks(
         state,
@@ -1519,4 +1718,101 @@ async fn v1_delete_doc_inner(
     )
     .await;
     Ok(Json(json!({ "deleted": name })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn crud_integrity_locks_ledger_readonly_tree_and_recalculates_totals() {
+        for slug in [
+            "gl_entry",
+            "stock_ledger_entry",
+            "payment_ledger_entry",
+            "bin",
+            "repost_item_valuation_log",
+        ] {
+            assert!(is_immutable_ledger_slug(slug), "{slug} must be immutable");
+        }
+        assert!(!is_immutable_ledger_slug("sales_invoice"));
+
+        let specs_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs");
+        let registry = countimo_metadata::MetadataRegistry::load_from_dir(&specs_dir).unwrap();
+        let account_spec = registry.get_by_name("Account").unwrap();
+        let mut tree_payload = json!({
+            "account_name": "Kas",
+            "lft": 999,
+            "rgt": 1000
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        strip_protected_fields(account_spec, &mut tree_payload);
+        assert!(!tree_payload.contains_key("lft"));
+        assert!(!tree_payload.contains_key("rgt"));
+
+        let si_spec = registry.get_by_name("Sales Invoice").unwrap();
+        let mut si_payload = json!({
+            "company": "PT Uji",
+            "amended_from": "SI-OLD-001",
+            "grand_total": "1",
+            "outstanding_amount": "0",
+            "conversion_rate": "1",
+            "items": [
+                { "item_code": "A", "qty": "2", "rate": "500000", "amount": "1" }
+            ],
+            "taxes": [
+                { "charge_type": "On Net Total", "tax_amount": "110000" }
+            ]
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        strip_protected_fields(si_spec, &mut si_payload);
+        assert_eq!(si_payload.get("amended_from"), Some(&json!("SI-OLD-001")));
+        assert!(!si_payload.contains_key("grand_total"));
+        assert!(!si_payload.contains_key("outstanding_amount"));
+        recalculate_commercial_totals(si_spec, &mut si_payload, None, DocStatus::Draft);
+        assert_eq!(si_payload["net_total"], json!("1000000"));
+        assert_eq!(si_payload["total_taxes_and_charges"], json!("110000"));
+        assert_eq!(si_payload["grand_total"], json!("1110000"));
+        assert_eq!(si_payload["outstanding_amount"], json!("1110000"));
+
+        // Verify discount_amount + Deduct tax (e.g. PPh 23) match MetadataFormView.
+        let mut disc_payload = json!({
+            "company": "PT Uji",
+            "discount_amount": "100000",
+            "items": [{ "item_code": "A", "qty": "2", "rate": "500000" }],
+            "taxes": [
+                { "charge_type": "On Net Total", "add_deduct_tax": "Add", "tax_amount": "99000" },
+                { "charge_type": "On Net Total", "add_deduct_tax": "Deduct", "tax_amount": "18000" }
+            ]
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        recalculate_commercial_totals(si_spec, &mut disc_payload, None, DocStatus::Draft);
+        assert_eq!(disc_payload["total"], json!("1000000"));
+        assert_eq!(disc_payload["net_total"], json!("900000"));
+        assert_eq!(disc_payload["total_taxes_and_charges"], json!("81000"));
+        assert_eq!(disc_payload["grand_total"], json!("981000"));
+        assert_eq!(disc_payload["outstanding_amount"], json!("981000"));
+
+        // Verify additional_discount_percentage works when discount_amount is absent.
+        let mut pct_payload = json!({
+            "company": "PT Uji",
+            "additional_discount_percentage": "10",
+            "items": [{ "item_code": "A", "qty": "1", "rate": "500000" }],
+            "taxes": []
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        recalculate_commercial_totals(si_spec, &mut pct_payload, None, DocStatus::Draft);
+        assert_eq!(pct_payload["total"], json!("500000"));
+        assert_eq!(pct_payload["net_total"], json!("450000"));
+        assert_eq!(pct_payload["grand_total"], json!("450000"));
+    }
 }

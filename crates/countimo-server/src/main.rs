@@ -67,6 +67,8 @@ enum Command {
         #[arg(long)]
         yes: bool,
     },
+    /// Mengenkripsi ulang secrets legacy plaintext (TOTP, SMTP, Webhook) ke format AEAD `v1:`.
+    EncryptSecrets,
     /// Menampilkan versi server.
     Version,
 }
@@ -136,9 +138,17 @@ async fn run_bootstrap(
     }
 
     let username = args.username.unwrap_or_else(|| "admin_server".to_owned());
-    let password = args
-        .password
-        .ok_or("argumen --password wajib diisi saat menjalankan CLI bootstrap")?;
+    let password = if let Some(pw) = args.password {
+        tracing::warn!(
+            "penggunaan --password pada argumen CLI tidak disarankan; gunakan env COUNTIMO_BOOTSTRAP_PASSWORD"
+        );
+        pw
+    } else {
+        std::env::var("COUNTIMO_BOOTSTRAP_PASSWORD")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .ok_or("set env COUNTIMO_BOOTSTRAP_PASSWORD (disarankan) atau argumen --password saat menjalankan CLI bootstrap")?
+    };
     let device_name = args
         .device_name
         .unwrap_or_else(|| "PC Server Lokal".to_owned());
@@ -146,14 +156,19 @@ async fn run_bootstrap(
         .device_pubkey
         .ok_or("argumen --device-pubkey (Ed25519 base64) wajib diisi")?;
 
-    let (secret_b32, code) = match (args.totp_secret, args.totp_code) {
+    let totp_secret_opt = args.totp_secret.or_else(|| {
+        std::env::var("COUNTIMO_BOOTSTRAP_TOTP_SECRET")
+            .ok()
+            .filter(|v| !v.is_empty())
+    });
+    let (secret_b32, code) = match (totp_secret_opt, args.totp_code) {
         (Some(secret), Some(code)) => (secret, code),
         _ => {
             let enroll = auth.generate_totp_enrollment(&username)?;
             println!("COUNTIMO_TOTP_URL={}", enroll.otpauth_url);
             println!("COUNTIMO_TOTP_SECRET={}", enroll.secret_base32);
             return Err(
-                "sertakan --totp-secret dan --totp-code hasil aplikasi authenticator untuk menyelesaikan bootstrap"
+                "set COUNTIMO_BOOTSTRAP_TOTP_SECRET dan --totp-code hasil aplikasi authenticator untuk menyelesaikan bootstrap"
                     .into(),
             );
         }
@@ -206,7 +221,8 @@ async fn run_doctor(config: &RuntimeConfig) -> Result<(), Box<dyn std::error::Er
     let specs_ok = config.specs_dir.is_dir();
     let mut doctype_count = 0usize;
     if specs_ok {
-        match MetadataRegistry::load_from_dir(&config.specs_dir) {
+        let specs_pk = std::env::var("COUNTIMO_SPECS_PUBLIC_KEY_HEX").ok();
+        match MetadataRegistry::load_auto(&config.specs_dir, specs_pk.as_deref()) {
             Ok(registry) => doctype_count = registry.len(),
             Err(err) => {
                 healthy = false;
@@ -350,8 +366,116 @@ async fn shutdown_signal() {
     tracing::info!("sinyal berhenti diterima; menutup server dengan rapi");
 }
 
+async fn run_encrypt_secrets(config: &RuntimeConfig) -> Result<(), Box<dyn std::error::Error>> {
+    use countimo_rbac::{PURPOSE_DOC_PASSWORD, PURPOSE_TOTP, PURPOSE_WEBHOOK_SECRET, SecretCipher};
+    use sqlx::Row;
+
+    let cipher = SecretCipher::from_env_checked()?;
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect(&config.database_url)
+        .await?;
+
+    let mut migrated_totp = 0usize;
+    let totp_rows = sqlx::query(
+        "SELECT \"auth_account_id\"::text AS \"id\", \"totp_secret_enc\" FROM \"sys_auth_account\" WHERE \"totp_secret_enc\" IS NOT NULL",
+    )
+    .fetch_all(&pool)
+    .await?;
+    for row in totp_rows {
+        let id: String = row.try_get("id")?;
+        let raw: String = row.try_get("totp_secret_enc")?;
+        if !SecretCipher::is_encrypted(&raw) && !raw.trim().is_empty() {
+            let enc = cipher.encrypt_str(PURPOSE_TOTP, raw.trim())?;
+            sqlx::query(
+                "UPDATE \"sys_auth_account\" SET \"totp_secret_enc\" = $1 WHERE \"auth_account_id\" = $2::uuid",
+            )
+            .bind(enc)
+            .bind(id)
+            .execute(&pool)
+            .await?;
+            migrated_totp += 1;
+        }
+    }
+
+    let mut migrated_email = 0usize;
+    let mut rls_tx = pool.begin().await?;
+    sqlx::query("SELECT set_config('countimo.bypass_rls', 'on', true)")
+        .execute(&mut *rls_tx)
+        .await?;
+    if let Ok(email_rows) = sqlx::query(
+        "SELECT \"name\", \"password\" FROM \"doc_email_account\" WHERE \"password\" IS NOT NULL",
+    )
+    .fetch_all(&mut *rls_tx)
+    .await
+    {
+        for row in email_rows {
+            let name: String = row.try_get("name")?;
+            let raw: Vec<u8> = row.try_get("password")?;
+            if !raw.is_empty() && !std::str::from_utf8(&raw).is_ok_and(SecretCipher::is_encrypted) {
+                let enc = cipher.encrypt(PURPOSE_DOC_PASSWORD, &raw)?;
+                sqlx::query(
+                    "UPDATE \"doc_email_account\" SET \"password\" = $1 WHERE \"name\" = $2",
+                )
+                .bind(enc.into_bytes())
+                .bind(name)
+                .execute(&mut *rls_tx)
+                .await?;
+                migrated_email += 1;
+            }
+        }
+    }
+
+    let mut migrated_webhook = 0usize;
+    if let Ok(wh_rows) = sqlx::query(
+        "SELECT \"name\", \"webhook_secret\" FROM \"doc_webhook\" WHERE \"webhook_secret\" IS NOT NULL",
+    )
+    .fetch_all(&mut *rls_tx)
+    .await
+    {
+        for row in wh_rows {
+            let name: String = row.try_get("name")?;
+            let raw: Vec<u8> = row.try_get("webhook_secret")?;
+            if !raw.is_empty()
+                && !std::str::from_utf8(&raw).is_ok_and(SecretCipher::is_encrypted)
+            {
+                let enc = cipher.encrypt(PURPOSE_WEBHOOK_SECRET, &raw)?;
+                sqlx::query("UPDATE \"doc_webhook\" SET \"webhook_secret\" = $1 WHERE \"name\" = $2")
+                    .bind(enc.into_bytes())
+                    .bind(name)
+                    .execute(&mut *rls_tx)
+                    .await?;
+                migrated_webhook += 1;
+            }
+        }
+    }
+    rls_tx.commit().await?;
+
+    println!(
+        "Enkripsi secrets selesai: TOTP={migrated_totp}, Email={migrated_email}, Webhook={migrated_webhook}"
+    );
+    Ok(())
+}
+
 async fn run_serve(config: &RuntimeConfig) -> Result<(), Box<dyn std::error::Error>> {
-    let registry = Arc::new(MetadataRegistry::load_from_dir(&config.specs_dir)?);
+    // Fail-fast key validation before binding or encrypting any persistent DB secrets.
+    let _cipher = countimo_rbac::SecretCipher::from_env_checked()?;
+    #[cfg(not(debug_assertions))]
+    {
+        let signing_raw = std::env::var("COUNTIMO_SERVER_SIGNING_KEY_HEX").unwrap_or_default();
+        let signing_bytes = hex::decode(signing_raw.trim()).ok();
+        if signing_bytes.as_ref().is_none_or(|b| b.len() != 32) {
+            return Err(
+                "COUNTIMO_SERVER_SIGNING_KEY_HEX wajib diisi (64 karakter hex / 32 byte) pada build produksi"
+                    .into(),
+            );
+        }
+    }
+    let specs_pk = std::env::var("COUNTIMO_SPECS_PUBLIC_KEY_HEX").ok();
+    let registry = Arc::new(MetadataRegistry::load_auto(
+        &config.specs_dir,
+        specs_pk.as_deref(),
+    )?);
     let pool = PgPoolOptions::new()
         .min_connections(2)
         .max_connections(20)
@@ -374,20 +498,26 @@ async fn run_serve(config: &RuntimeConfig) -> Result<(), Box<dyn std::error::Err
 
     let state = countimo_server::AppState::new(pool.clone(), registry.clone())
         .with_backup_manager(Arc::clone(&backup_manager));
-    if let Ok(ks) = state.auth_store.get_kill_switch().await {
-        state.session_gate.set_kill_switch(ks);
+    if let Err(err) = state.auth_service.hydrate_session_gate().await {
+        tracing::warn!(error = %err, "gagal menghidrasi SessionGate dari database saat startup");
     }
     if !state.auth_store.get_bootstrap_state().await?.is_locked
         && state.auth_store.count_tier0_accounts().await? == 0
-        && let Ok(token) = state
+        && let Ok(_token) = state
             .auth_service
             .issue_setup_token(config.setup_token_file.as_deref())
             .await
     {
-        tracing::warn!(
-            setup_token = %token,
-            "Tier 0 Admin Server belum di-bootstrap. Gunakan One-Time Setup Token ini pada koneksi loopback."
-        );
+        if let Some(ref path) = config.setup_token_file {
+            tracing::warn!(
+                token_file = %path.display(),
+                "Tier 0 Admin Server belum di-bootstrap. One-Time Setup Token telah ditulis ke berkas mode 0600 (tidak dicetak ke log)."
+            );
+        } else {
+            tracing::warn!(
+                "Tier 0 Admin Server belum di-bootstrap. Jalankan `countimo-server bootstrap --issue-token` atau set COUNTIMO_SETUP_TOKEN_FILE untuk mendapatkan One-Time Setup Token."
+            );
+        }
     }
 
     tracing::info!(
@@ -409,6 +539,58 @@ async fn run_serve(config: &RuntimeConfig) -> Result<(), Box<dyn std::error::Err
     let repost_worker =
         countimo_server::repost_worker::RepostItemValuationWorker::new(state.pool.clone())
             .spawn_with_interval(StdDuration::from_secs(repost_interval_secs));
+    config.validate_tls_binding()?;
+    let mut license_expired = false;
+    let require_license = std::env::var("COUNTIMO_REQUIRE_LICENSE")
+        .ok()
+        .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE"));
+    let lic_path_opt = std::env::var("COUNTIMO_LICENSE_PATH")
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    if require_license && lic_path_opt.is_none() {
+        return Err(
+            "COUNTIMO_REQUIRE_LICENSE=true tetapi COUNTIMO_LICENSE_PATH belum dikonfigurasi".into(),
+        );
+    }
+    if let Some(lic_path) = lic_path_opt {
+        let env_pk = std::env::var("COUNTIMO_LICENSE_PUBLIC_KEY_HEX").ok();
+        let pubkey_hex = countimo_rbac::resolve_license_verifying_key_hex(env_pk.as_deref())
+            .ok_or(
+                "kunci publik lisensi Ed25519 tidak tersedia (embed NOMIA_EMBEDDED_LICENSE_PUBKEY_HEX atau set COUNTIMO_LICENSE_PUBLIC_KEY_HEX)",
+            )?;
+        let raw = std::fs::read_to_string(&lic_path)?;
+        let verified = countimo_rbac::verify_license_json(&raw, &pubkey_hex, chrono::Utc::now())?;
+        match verified.status {
+            countimo_rbac::LicenseStatus::Valid => {
+                tracing::info!(
+                    org = %verified.payload.org_name,
+                    max_devices = verified.payload.max_active_devices,
+                    expires_at = %verified.payload.expires_at,
+                    "lisensi Nomia terverifikasi"
+                );
+            }
+            countimo_rbac::LicenseStatus::GracePeriod { days_remaining } => {
+                tracing::warn!(
+                    org = %verified.payload.org_name,
+                    days_remaining,
+                    "lisensi Nomia dalam masa tenggang — harap segera perpanjang"
+                );
+            }
+            countimo_rbac::LicenseStatus::Expired => {
+                license_expired = true;
+                tracing::error!(
+                    org = %verified.payload.org_name,
+                    "lisensi Nomia telah kedaluwarsa melewati masa tenggang; mode BACA-SAJA diaktifkan"
+                );
+            }
+        }
+    }
+    if license_expired {
+        state
+            .license_read_only
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
     let app = countimo_server::build_app_with_state(state);
     let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;
     axum::serve(
@@ -458,6 +640,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Command::Migrate => run_migrate(&config).await,
         Command::Backup { out } => run_backup(&config, out).await,
         Command::Restore { file, sha256, yes } => run_restore(&config, file, sha256, yes).await,
+        Command::EncryptSecrets => run_encrypt_secrets(&config).await,
         Command::Version => {
             println!("countimo-server {}", env!("CARGO_PKG_VERSION"));
             Ok(())

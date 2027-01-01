@@ -78,7 +78,7 @@ pub fn canonical_payload_hash_hex(value: &Value) -> String {
 
 /// Canonical byte message signed by both Server Ed25519 key and Desktop Device Ed25519 key.
 pub fn challenge_signing_message(challenge_id: &str, canonical_payload_hash_hex: &str) -> Vec<u8> {
-    format!("{challenge_id}:{canonical_payload_hash_hex}").into_bytes()
+    format!("nomia-ai-confirm:{challenge_id}:{canonical_payload_hash_hex}").into_bytes()
 }
 
 /// Signs arbitrary message bytes with an Ed25519 signing key and encodes signature as Base64.

@@ -1,0 +1,68 @@
+rules:
+  - id: nomia-no-raw-pool-in-operational-handlers
+    message: >-
+      Operational handlers must run inside `AuthorizedTx::begin(&state.pool, &principal)`
+      to enforce `SET LOCAL ROLE countimo_app` and PostgreSQL RLS, not raw `&state.pool`.
+    severity: ERROR
+    languages: [rust]
+    paths:
+      include:
+        - crates/countimo-server/src/
+      exclude:
+        - crates/countimo-server/src/auth_routes.rs
+        - crates/countimo-server/src/admin_routes.rs
+        - crates/countimo-server/src/main.rs
+        - crates/countimo-server/src/migration.rs
+        - crates/countimo-server/src/repost_worker.rs
+        - crates/countimo-server/src/automation_runner.rs
+    pattern-either:
+      - pattern: sqlx::query(...).fetch_all(&state.pool)
+      - pattern: sqlx::query(...).fetch_one(&state.pool)
+      - pattern: sqlx::query(...).fetch_optional(&state.pool)
+      - pattern: sqlx::query(...).execute(&state.pool)
+
+  - id: nomia-no-direct-reqwest-client-outside-net-guard
+    message: >-
+      Outbound HTTP clients in `countimo-server` must use `crate::net_guard::validate_outbound_url`
+      and `build_safe_http_client` to prevent SSRF.
+    severity: WARNING
+    languages: [rust]
+    paths:
+      include:
+        - crates/countimo-server/src/
+      exclude:
+        - crates/countimo-server/src/net_guard.rs
+        - crates/countimo-server/src/ai_gate.rs
+    pattern: reqwest::Client::builder(...)
+
+  - id: nomia-no-shell-exec-in-tauri-commands
+    message: >-
+      Avoid invoking `sh`, `bash`, or `cmd` in Tauri desktop commands (command injection / curl|sh risk).
+    severity: ERROR
+    languages: [rust]
+    paths:
+      include:
+        - apps/desktop/src-tauri/src/
+    pattern-either:
+      - pattern: Command::new("sh")
+      - pattern: Command::new("bash")
+      - pattern: Command::new("cmd")
+
+  - id: nomia-no-tauri-csp-null
+    message: 'Tauri CSP must never be disabled (`"csp": null`).'
+    severity: ERROR
+    languages: [json]
+    paths:
+      include:
+        - apps/desktop/src-tauri/tauri*.conf.json
+    pattern-regex: '"csp"\s*:\s*null'
+
+  - id: nomia-no-initdb-trust
+    message: 'PostgreSQL installer must use scram-sha-256 with random password, never `-A trust`.'
+    severity: ERROR
+    languages: [generic]
+    paths:
+      include:
+        - packaging/
+        - deploy/
+    pattern-regex: 'initdb[^\n]*-A\s+trust'

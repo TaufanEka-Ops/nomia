@@ -20,11 +20,18 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Build Nomia Server (release)
-        run: cargo build --release --bin countimo-server
+      - name: Build Nomia Server (release) & Signed Specs Bundle
+        env:
+          RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/nomia
+          COUNTIMO_SPECS_SIGNING_KEY_HEX: ${{ secrets.COUNTIMO_SPECS_SIGNING_KEY_HEX }}
+        run: |
+          cargo build --release --bin countimo-server
+          cargo run --release --bin countimo-codegen -- --specs-dir specs bundle --out-file dist/specs.bundle.gz
 
       - name: Build Nomia Desktop (Tauri v2)
         working-directory: apps/desktop
+        env:
+          RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/nomia
         run: |
           npm ci
           npm run build
@@ -32,9 +39,19 @@ jobs:
 
       - name: Download & Strip Portable PostgreSQL 16 (Windows x64)
         shell: pwsh
+        env:
+          EXPECTED_PG16_SHA256: ${{ vars.PG16_WINDOWS_ZIP_SHA256 }}
         run: |
           $url = "https://get.enterprisedb.com/postgresql/postgresql-16.4-1-windows-x64-binaries.zip"
           Invoke-WebRequest -Uri $url -OutFile "$env:TEMP\pg16.zip"
+          $actual = (Get-FileHash -Path "$env:TEMP\pg16.zip" -Algorithm SHA256).Hash.ToLower()
+          if (-not $env:EXPECTED_PG16_SHA256) {
+            throw "Variabel repositori PG16_WINDOWS_ZIP_SHA256 wajib diisi untuk memverifikasi integritas unduhan PostgreSQL 16! (SHA-256 terhitung: $actual)"
+          }
+          if ($actual -ne $env:EXPECTED_PG16_SHA256.Trim().ToLower()) {
+            throw "SHA-256 checksum PostgreSQL 16 tidak cocok! expected=$($env:EXPECTED_PG16_SHA256) actual=$actual"
+          }
+          Write-Host "PostgreSQL 16 SHA-256 terverifikasi: $actual"
           Expand-Archive "$env:TEMP\pg16.zip" -DestinationPath "$env:TEMP\pg16_extract" -Force
           New-Item -ItemType Directory -Force -Path "packaging\windows\vendor\pgsql" | Out-Null
           Copy-Item "$env:TEMP\pg16_extract\pgsql\bin" "packaging\windows\vendor\pgsql\bin" -Recurse -Force
@@ -42,11 +59,38 @@ jobs:
           Copy-Item "$env:TEMP\pg16_extract\pgsql\share" "packaging\windows\vendor\pgsql\share" -Recurse -Force
           Remove-Item "packaging\windows\vendor\pgsql\bin\pgAdmin*" -Recurse -Force -ErrorAction SilentlyContinue
 
+      - name: Compile Windows SCM Wrapper (CountimoService.exe)
+        shell: pwsh
+        run: |
+          $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          if (-not (Test-Path $csc)) { $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework\v4.0.30319\csc.exe" }
+          if (-not (Test-Path $csc)) { throw "csc.exe .NET Framework 4 tidak ditemukan" }
+          & $csc /nologo /target:exe /out:packaging\windows\CountimoService.exe /r:System.ServiceProcess.dll packaging\windows\CountimoService.cs
+          if ($LASTEXITCODE -ne 0) { throw "Gagal mengompilasi CountimoService.exe" }
+
       - name: Compile Inno Setup 6 GUI Wizard (Nomia-Setup-x64.exe)
         shell: pwsh
         run: |
-          choco install innosetup -y --no-progress
+          choco install innosetup --version=6.3.3 -y --no-progress
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "packaging\windows\nomia-setup.iss"
+
+      - name: Optional Authenticode Code Signing (when secrets configured)
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          if (-not $env:WINDOWS_CERT_PFX_BASE64) {
+            Write-Host "WINDOWS_CERT_PFX_BASE64 belum diset; melewati Authenticode code signing."
+            exit 0
+          }
+          $pfxPath = "$env:TEMP\nomia-signing.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter "signtool.exe" | Where-Object { $_.FullName -match "x64" } | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) { throw "signtool.exe tidak ditemukan" }
+          $targets = Get-ChildItem "dist\windows\Nomia-Setup-*-x64.exe" -ExpandProperty FullName
+          & $signtool sign /f $pfxPath /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr "https://timestamp.digicert.com" /td SHA256 $targets
+          Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
 
       - name: Upload Windows Installer Artifact
         uses: actions/upload-artifact@v4

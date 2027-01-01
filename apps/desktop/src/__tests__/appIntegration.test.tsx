@@ -55,6 +55,12 @@ describe("Phase 1 Integrated Desktop Shell (Auth + Boot + Admin + AI)", () => {
           { status: 200 },
         );
       }
+      if (url.endsWith("/api/v1/auth/challenge")) {
+        return new Response(
+          JSON.stringify({ challenge: "nomia-login:test-nonce", purpose: "login", expires_in_seconds: 60 }),
+          { status: 200 },
+        );
+      }
       if (url.endsWith("/api/v1/auth/login")) {
         return new Response(
           JSON.stringify({

@@ -50,8 +50,13 @@ fn ensure_company_scope(
     principal: &countimo_types::AuthPrincipal,
     company: &str,
 ) -> Result<(), ServerError> {
-    if principal.tier.is_admin_server() || principal.allowed_companies.is_empty() {
+    if principal.tier.is_admin_server() {
         return Ok(());
+    }
+    if principal.allowed_companies.is_empty() {
+        return Err(ServerError::Forbidden(
+            "akun ini tidak memiliki cakupan perusahaan yang diizinkan".to_owned(),
+        ));
     }
     let target = company.trim();
     if principal
@@ -531,7 +536,7 @@ fn fallback_preset(company: &str) -> Value {
     item
 }
 
-/// Fetches the active blueprint row for boot payload. Returns `None` when no blueprint is saved.
+/// Fetches the active blueprint row for boot payload inside `AuthorizedTx` (fail-closed for non-Tier 0).
 pub async fn load_boot_blueprint(
     pool: &PgPool,
     principal: &countimo_types::AuthPrincipal,
@@ -541,6 +546,10 @@ pub async fn load_boot_blueprint(
         .iter()
         .map(|c| c.trim())
         .find(|c| !c.is_empty());
+    if !principal.tier.is_admin_server() && company.is_none() {
+        return Ok(None);
+    }
+    let mut tx = AuthorizedTx::begin(pool, principal).await?;
     let row = if let Some(company) = company {
         sqlx::query(
             "SELECT \"company\", \"preset_id\", \"company_profile_json\", \"enabled_areas_json\", \
@@ -550,7 +559,7 @@ pub async fn load_boot_blueprint(
              FROM \"sys_company_blueprint\" WHERE \"company\" = $1 LIMIT 1",
         )
         .bind(company)
-        .fetch_optional(pool)
+        .fetch_optional(&mut **tx.tx_mut())
         .await?
     } else {
         sqlx::query(
@@ -560,9 +569,10 @@ pub async fn load_boot_blueprint(
                     \"created_at\", \"updated_at\" \
              FROM \"sys_company_blueprint\" ORDER BY \"updated_at\" DESC, \"company\" ASC LIMIT 1",
         )
-        .fetch_optional(pool)
+        .fetch_optional(&mut **tx.tx_mut())
         .await?
     };
+    tx.commit().await?;
     match row {
         Some(row) => Ok(Some(blueprint_row_to_json(&row)?)),
         None => Ok(None),
@@ -583,7 +593,12 @@ async fn get_blueprint(
     });
     if let Some(ref comp) = company {
         ensure_company_scope(&principal, comp)?;
+    } else if !principal.tier.is_admin_server() {
+        return Err(ServerError::Forbidden(
+            "akun ini tidak memiliki cakupan perusahaan yang diizinkan".to_owned(),
+        ));
     }
+    let mut tx = AuthorizedTx::begin(&state.pool, &principal).await?;
     let row = if let Some(ref comp) = company {
         sqlx::query(
             "SELECT \"company\", \"preset_id\", \"company_profile_json\", \"enabled_areas_json\", \
@@ -593,7 +608,7 @@ async fn get_blueprint(
              FROM \"sys_company_blueprint\" WHERE \"company\" = $1 LIMIT 1",
         )
         .bind(comp)
-        .fetch_optional(&state.pool)
+        .fetch_optional(&mut **tx.tx_mut())
         .await?
     } else {
         sqlx::query(
@@ -603,9 +618,10 @@ async fn get_blueprint(
                     \"created_at\", \"updated_at\" \
              FROM \"sys_company_blueprint\" ORDER BY \"updated_at\" DESC, \"company\" ASC LIMIT 1",
         )
-        .fetch_optional(&state.pool)
+        .fetch_optional(&mut **tx.tx_mut())
         .await?
     };
+    tx.commit().await?;
     let item = match row {
         Some(row) => blueprint_row_to_json(&row)?,
         None => {
@@ -929,6 +945,7 @@ fn ensure_required_tabs(tabs: Vec<String>) -> Vec<String> {
 
 async fn sync_production_stages(
     conn: &mut PgConnection,
+    company: &str,
     workflow_rules: &Value,
 ) -> Result<(), ServerError> {
     let stages = workflow_rules
@@ -951,14 +968,15 @@ async fn sync_production_stages(
             .cloned()
             .unwrap_or_default();
         sqlx::query(
-            "INSERT INTO \"sys_production_stage\" (\"id\", \"name\", \"sort_order\", \"sub_processes\", \"updated_at\") \
-             VALUES ($1, $2, $3, $4, NOW()) \
-             ON CONFLICT (\"name\") DO UPDATE SET \
+            "INSERT INTO \"sys_production_stage\" (\"id\", \"company\", \"name\", \"sort_order\", \"sub_processes\", \"updated_at\") \
+             VALUES ($1, $2, $3, $4, $5, NOW()) \
+             ON CONFLICT (\"company\", \"name\") DO UPDATE SET \
                 \"sort_order\" = EXCLUDED.\"sort_order\", \
                 \"sub_processes\" = EXCLUDED.\"sub_processes\", \
                 \"updated_at\" = NOW()",
         )
         .bind(Uuid::new_v4().to_string())
+        .bind(company)
         .bind(name)
         .bind(idx as i32)
         .bind(json!(subs))
@@ -1164,7 +1182,7 @@ async fn put_blueprint(
         .fetch_one(&mut *conn)
         .await?;
         if req.apply_production_stages {
-            sync_production_stages(&mut *conn, &workflow_rules).await?;
+            sync_production_stages(&mut *conn, &company, &workflow_rules).await?;
         }
         blueprint_row_to_json(&row)?
     };
@@ -1210,7 +1228,12 @@ async fn list_snapshots(
     });
     if let Some(ref comp) = company {
         ensure_company_scope(&principal, comp)?;
+    } else if !principal.tier.is_admin_server() {
+        return Err(ServerError::Forbidden(
+            "akun ini tidak memiliki cakupan perusahaan yang diizinkan".to_owned(),
+        ));
     }
+    let mut tx = AuthorizedTx::begin(&state.pool, &principal).await?;
     let rows = if let Some(ref comp) = company {
         sqlx::query(
             "SELECT \"id\"::text AS \"id\", \"company\", \"version\", \"summary\", \"created_by\", \"created_at\" \
@@ -1218,7 +1241,7 @@ async fn list_snapshots(
              ORDER BY \"created_at\" DESC, \"version\" DESC LIMIT 50",
         )
         .bind(comp)
-        .fetch_all(&state.pool)
+        .fetch_all(&mut **tx.tx_mut())
         .await?
     } else {
         sqlx::query(
@@ -1226,9 +1249,10 @@ async fn list_snapshots(
              FROM \"sys_company_blueprint_snapshot\" \
              ORDER BY \"created_at\" DESC, \"version\" DESC LIMIT 50",
         )
-        .fetch_all(&state.pool)
+        .fetch_all(&mut **tx.tx_mut())
         .await?
     };
+    tx.commit().await?;
     let mut items = Vec::with_capacity(rows.len());
     for row in &rows {
         items.push(snapshot_row_to_json(row)?);

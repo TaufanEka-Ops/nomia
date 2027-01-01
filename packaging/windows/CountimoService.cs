@@ -12,17 +12,26 @@ public class CountimoService : ServiceBase
     private readonly string dataDir;
     private readonly string configPath;
 
-    public CountimoService()
+    public CountimoService(string explicitConfigPath)
     {
         ServiceName = "CountimoServer";
         CanStop = true;
         CanShutdown = true;
         AutoLog = true;
         baseDir = AppDomain.CurrentDomain.BaseDirectory;
-        dataDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-            "Countimo");
-        configPath = Path.Combine(dataDir, "countimo.env");
+        string commonAppData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        if (!string.IsNullOrWhiteSpace(explicitConfigPath))
+        {
+            configPath = explicitConfigPath;
+            dataDir = Path.GetDirectoryName(configPath) ?? Path.Combine(commonAppData, "Nomia");
+        }
+        else
+        {
+            string nomiaEnv = Path.Combine(Path.Combine(commonAppData, "Nomia"), "nomia.env");
+            string countimoEnv = Path.Combine(Path.Combine(commonAppData, "Countimo"), "countimo.env");
+            configPath = File.Exists(nomiaEnv) ? nomiaEnv : countimoEnv;
+            dataDir = Path.GetDirectoryName(configPath) ?? Path.Combine(commonAppData, "Countimo");
+        }
     }
 
     protected override void OnStart(string[] args)
@@ -153,6 +162,15 @@ public class CountimoService : ServiceBase
 
     public static void Main(string[] args)
     {
-        ServiceBase.Run(new CountimoService());
+        string configArg = null;
+        for (int i = 0; i < args.Length - 1; i++)
+        {
+            if (string.Equals(args[i], "--config", StringComparison.OrdinalIgnoreCase))
+            {
+                configArg = args[i + 1];
+                break;
+            }
+        }
+        ServiceBase.Run(new CountimoService(configArg));
     }
 }

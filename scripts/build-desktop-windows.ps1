@@ -39,6 +39,7 @@ if (-not $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) {
     }
 }
 $env:CARGO_NET_OFFLINE = "true"
+$env:RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=/build --remap-path-prefix=$Root=/nomia"
 $ConfigArgs = @()
 if ($env:COUNTIMO_WINDOWS_CERT_THUMBPRINT) {
     $SigningConfig = @{
@@ -46,7 +47,7 @@ if ($env:COUNTIMO_WINDOWS_CERT_THUMBPRINT) {
             windows = @{
                 certificateThumbprint = $env:COUNTIMO_WINDOWS_CERT_THUMBPRINT
                 digestAlgorithm       = "sha256"
-                timestampUrl          = "http://timestamp.digicert.com"
+                timestampUrl          = "https://timestamp.digicert.com"
             }
         }
     } | ConvertTo-Json -Depth 5 -Compress

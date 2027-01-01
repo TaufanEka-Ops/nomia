@@ -14,8 +14,8 @@ use axum::extract::{Path, State};
 use axum::routing::{get, post, put};
 use chrono::{DateTime, Utc};
 use countimo_agent_core::FLOW_TOOLS;
-use countimo_rbac::AuthorizedTx;
-use reqwest::Client;
+use countimo_rbac::{AuthorizedTx, PolicyGate};
+use countimo_types::PermissionAction;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
@@ -24,6 +24,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::ServerError;
 use crate::auth_routes::ApiV1Principal;
+use crate::authz;
 
 fn nonempty(raw: Option<String>) -> Option<String> {
     raw.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
@@ -572,36 +573,32 @@ async fn ping_mcp(
             Some("Transport stdio dijalankan dari host klien/desktop saat sesi aktif.".to_owned()),
         )
     } else if endpoint.starts_with("http://") || endpoint.starts_with("https://") {
-        let mut builder = Client::builder().timeout(Duration::from_secs(5));
-        let lower = endpoint.to_ascii_lowercase();
-        if lower.contains("127.0.0.1") || lower.contains("localhost") {
-            builder = builder.no_proxy();
-        }
-        match builder.build() {
-            Ok(client) => {
-                let probe = json!({
-                    "jsonrpc": "2.0",
-                    "id": 1,
-                    "method": "initialize",
-                    "params": {
-                        "protocolVersion": "2025-03-26",
-                        "clientInfo": { "name": "countimo-erp", "version": "0.1.0" },
-                        "capabilities": {}
-                    }
-                });
-                match client.post(&endpoint).json(&probe).send().await {
-                    Ok(resp) if resp.status().is_success() => ("connected".to_owned(), None),
-                    Ok(resp) => (
-                        "error".to_owned(),
-                        Some(format!("Server merespons HTTP {}", resp.status())),
-                    ),
-                    Err(err) => (
-                        "offline".to_owned(),
-                        Some(format!("Gagal terhubung: {err}")),
-                    ),
-                }
+        let (client, validated) = crate::net_guard::build_pinned_http_client(
+            &endpoint,
+            crate::net_guard::allow_loopback_outbound(),
+            Duration::from_secs(5),
+        )
+        .await?;
+        let probe = json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "clientInfo": { "name": "countimo-erp", "version": "0.1.0" },
+                "capabilities": {}
             }
-            Err(err) => ("error".to_owned(), Some(err.to_string())),
+        });
+        match client.post(validated).json(&probe).send().await {
+            Ok(resp) if resp.status().is_success() => ("connected".to_owned(), None),
+            Ok(resp) => (
+                "error".to_owned(),
+                Some(format!("Server merespons HTTP {}", resp.status())),
+            ),
+            Err(err) => (
+                "offline".to_owned(),
+                Some(format!("Gagal terhubung: {err}")),
+            ),
         }
     } else {
         (
@@ -1197,6 +1194,7 @@ async fn handle_mcp_rpc(
     ApiV1Principal(principal): ApiV1Principal,
     Json(rpc): Json<JsonRpcRequest>,
 ) -> Result<Json<Value>, ServerError> {
+    PolicyGate::check_ai_policy(&principal, "cari_entitas", false, false, None)?;
     let id = rpc.id;
     let result = match rpc.method.as_str() {
         "initialize" => json!({
@@ -1289,6 +1287,15 @@ async fn handle_mcp_rpc(
                     })).collect::<Vec<_>>())
                 }
                 "countimo_list_print_formats" => {
+                    if let Some(spec) = state.registry.get("print_format") {
+                        authz::authorize_doctype_action(
+                            &state,
+                            &principal,
+                            spec,
+                            PermissionAction::Read,
+                        )
+                        .await?;
+                    }
                     let rows = sqlx::query(
                         "SELECT name, doc_type, paper_size, disabled FROM doc_print_format ORDER BY name LIMIT 50",
                     )

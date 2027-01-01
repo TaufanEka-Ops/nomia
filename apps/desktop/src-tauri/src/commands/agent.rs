@@ -297,6 +297,20 @@ pub fn save_llm_provider_config(
     }
     let key_ref = format!("llm_api_key:{pid}");
 
+    let has_new_key = input.api_key.as_ref().is_some_and(|s| !s.trim().is_empty());
+    let origin_changed = state
+        .configs
+        .lock()
+        .ok()
+        .and_then(|map| map.get(&pid).map(|old| old.base_url.trim().trim_end_matches('/').to_owned()))
+        .is_some_and(|old_url| {
+            let new_url = input.base_url.trim().trim_end_matches('/');
+            !old_url.eq_ignore_ascii_case(new_url)
+        });
+    if origin_changed && !has_new_key {
+        let _ = state.secrets.delete_secret(&key_ref);
+    }
+
     if let Some(ref raw_key) = input.api_key {
         let trimmed = raw_key.trim();
         if !trimmed.is_empty() {
@@ -307,7 +321,7 @@ pub fn save_llm_provider_config(
         }
     }
 
-    let stored_key_ref = if input.kind.requires_api_key() || input.api_key.as_ref().is_some_and(|s| !s.trim().is_empty()) {
+    let stored_key_ref = if (input.kind.requires_api_key() || has_new_key) && !(origin_changed && !has_new_key) {
         Some(key_ref.clone())
     } else {
         None
@@ -985,7 +999,7 @@ pub async fn install_and_connect_ollama(
         .filter(|s| !s.is_empty())
         .unwrap_or("http://127.0.0.1:11434")
         .to_owned();
-    let mut installed = is_ollama_binary_installed();
+    let installed = is_ollama_binary_installed();
 
     let manual_cmd = if cfg!(target_os = "windows") {
         "winget install --id Ollama.Ollama -e"
@@ -996,38 +1010,13 @@ pub async fn install_and_connect_ollama(
     };
 
     if !installed {
-        let status = if cfg!(target_os = "windows") {
-            std::process::Command::new("winget")
-                .args([
-                    "install",
-                    "--id",
-                    "Ollama.Ollama",
-                    "-e",
-                    "--accept-package-agreements",
-                    "--accept-source-agreements",
-                ])
-                .status()
-        } else if cfg!(target_os = "macos") {
-            std::process::Command::new("brew")
-                .args(["install", "ollama"])
-                .status()
-        } else {
-            std::process::Command::new("sh")
-                .args(["-c", "curl -fsSL https://ollama.com/install.sh | sh"])
-                .status()
-        };
-        match status {
-            Ok(s) if s.success() => installed = true,
-            _ => {
-                return Ok(OllamaInstallResult {
-                    ok: false,
-                    installed: false,
-                    running: false,
-                    message: "Instalasi otomatis memerlukan izin administrator/internet. Jalankan perintah berikut di terminal Anda lalu klik Scan Hardware lagi.".to_owned(),
-                    manual_command: Some(manual_cmd.to_owned()),
-                });
-            }
-        }
+        return Ok(OllamaInstallResult {
+            ok: false,
+            installed: false,
+            running: false,
+            message: "Demi keamanan, Nomia tidak mengeksekusi instalasi paket secara otomatis dari antarmuka WebView. Pasang Ollama secara manual menggunakan perintah berikut lalu klik Scan Hardware lagi.".to_owned(),
+            manual_command: Some(manual_cmd.to_owned()),
+        });
     }
 
     // Try launching `ollama serve` if not responding yet
@@ -1181,7 +1170,7 @@ mod tests {
 
         // Both login signature and AI confirmation signature verify under the exact same Ed25519 VerifyingKey
         let login_sig = login_mgr
-            .sign_challenge(None, "countimo-login:budi:dev")
+            .sign_challenge(None, "nomia-login:budi:dev")
             .unwrap();
         let ai_sig_b64 = agent_secrets
             .sign_challenge("chg-123", "deadbeef")
@@ -1200,7 +1189,7 @@ mod tests {
             .try_into()
             .unwrap();
         vk.verify(
-            b"countimo-login:budi:dev",
+            b"nomia-login:budi:dev",
             &Signature::from_bytes(&login_sig_bytes),
         )
         .unwrap();

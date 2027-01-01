@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Nomia",
   "version": "0.1.0",
-  "identifier": "id.countimo.desktop",
+  "identifier": "id.nomia.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -21,7 +21,7 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' http: https:; frame-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'"
     }
   },
   "bundle": {
@@ -48,7 +48,7 @@
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE0Q0U5QjM1MjM3NjEyRDMKUldUVEVuWWpOWnZPRkUwbXI5SmxiTTlkUVpwbEFCTVVnR2VjeVM5Njh1Z2I5NmpFbUVyZDNXYkcK",
-      "endpoints": ["https://updates.countimo.id/latest.json"]
+      "endpoints": ["https://updates.nomia.id/latest.json"]
     }
   }
 }

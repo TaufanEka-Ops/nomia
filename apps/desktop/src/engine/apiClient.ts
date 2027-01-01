@@ -522,6 +522,7 @@ async function authorizedFetch(
   const isAuthEndpoint =
     path.startsWith("/api/v1/auth/login") ||
     path.startsWith("/api/v1/auth/refresh") ||
+    path.startsWith("/api/v1/auth/challenge") ||
     path.startsWith("/api/v1/auth/bootstrap");
 
   if (resp.status === 401 && allowRetry && !isAuthEndpoint && sessionState.refreshToken) {
@@ -1025,6 +1026,17 @@ export const apiClient = {
       });
     },
 
+    authChallenge(purpose: "login" | "register" = "login"): Promise<{
+      challenge: string;
+      purpose: string;
+      expires_in_seconds: number;
+    }> {
+      return requestJson("/api/v1/auth/challenge", {
+        method: "POST",
+        body: JSON.stringify({ purpose }),
+      });
+    },
+
     registerWithCode(payload: {
       registration_code: string;
       username: string;
@@ -1065,17 +1077,21 @@ export const apiClient = {
     totpVerify(
       secret_base32: string,
       code: string,
+      current_totp_code?: string,
     ): Promise<{ totp_enabled: boolean; recovery_codes: string[] }> {
       return requestJson("/api/v1/auth/totp/verify", {
         method: "POST",
-        body: JSON.stringify({ secret_base32, code }),
+        body: JSON.stringify({
+          secret_base32,
+          code,
+          current_totp_code: current_totp_code?.trim() || undefined,
+        }),
       });
     },
 
     totpDisable(payload: {
-      password?: string;
-      security_pin?: string;
       totp_code?: string;
+      recovery_code?: string;
     }): Promise<{ totp_enabled: boolean }> {
       return requestJson("/api/v1/auth/totp/disable", {
         method: "POST",
@@ -1113,6 +1129,9 @@ export const apiClient = {
       device_name: string;
       public_key_ed25519_b64: string;
       is_server_device?: boolean;
+      password: string;
+      totp_code?: string;
+      security_pin?: string;
     }): Promise<DevicePublicKeyInfo> {
       return requestJson("/api/v1/auth/devices/register", {
         method: "POST",

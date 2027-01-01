@@ -22,6 +22,13 @@ impl<'a> AuthorizedTx<'a> {
             "off"
         };
         let companies = principal.allowed_companies.join(",");
+        let companies_json = serde_json::to_string(&principal.allowed_companies)
+            .map_err(|err| RbacError::Storage(err.to_string()))?;
+        let default_company = principal
+            .allowed_companies
+            .first()
+            .cloned()
+            .unwrap_or_default();
 
         sqlx::query("SET LOCAL ROLE countimo_app")
             .execute(&mut *tx)
@@ -30,9 +37,13 @@ impl<'a> AuthorizedTx<'a> {
 
         sqlx::query(
             "SELECT set_config('countimo.allowed_companies', $1, true), \
-                    set_config('countimo.bypass_rls', $2, true)",
+                    set_config('countimo.allowed_companies_json', $2, true), \
+                    set_config('countimo.default_company', $3, true), \
+                    set_config('countimo.bypass_rls', $4, true)",
         )
         .bind(companies)
+        .bind(companies_json)
+        .bind(default_company)
         .bind(bypass)
         .execute(&mut *tx)
         .await
@@ -54,11 +65,16 @@ impl<'a> AuthorizedTx<'a> {
             .execute(&mut *tx)
             .await
             .map_err(|err| RbacError::Storage(err.to_string()))?;
+        let companies_json =
+            serde_json::to_string(&[company]).map_err(|err| RbacError::Storage(err.to_string()))?;
         sqlx::query(
             "SELECT set_config('countimo.allowed_companies', $1, true), \
+                    set_config('countimo.allowed_companies_json', $2, true), \
+                    set_config('countimo.default_company', $1, true), \
                     set_config('countimo.bypass_rls', 'off', true)",
         )
         .bind(company)
+        .bind(companies_json)
         .execute(&mut *tx)
         .await
         .map_err(|err| RbacError::Storage(err.to_string()))?;

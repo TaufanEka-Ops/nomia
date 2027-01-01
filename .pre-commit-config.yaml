@@ -1,0 +1,29 @@
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks
+        args: ["protect", "--staged", "--redact", "--config=.gitleaks.toml"]
+
+  - repo: local
+    hooks:
+      - id: nomia-clean-room-guard
+        name: Block forbidden clean-room and secret paths
+        entry: >-
+          bash -c 'if git diff --cached --name-only | grep -qE "^(erpnext-harvest|\.secrets|backups)/"; then echo "BLOCKED forbidden path staged"; exit 1; fi'
+        language: system
+        pass_filenames: false
+
+      - id: nomia-no-csp-null
+        name: Block csp null in Tauri config
+        entry: >-
+          bash -c 'if grep -rnE "\"csp\"[[:space:]]*:[[:space:]]*null" apps/desktop/src-tauri/tauri*.conf.json; then echo "BLOCKED Tauri CSP cannot be null"; exit 1; fi'
+        language: system
+        pass_filenames: false
+
+      - id: nomia-no-pg-trust
+        name: Block initdb -A trust in packaging
+        entry: >-
+          bash -c 'if grep -rnE "initdb.*-A[[:space:]]+trust" packaging/ deploy/ 2>/dev/null; then echo "BLOCKED PostgreSQL trust auth forbidden"; exit 1; fi'
+        language: system
+        pass_filenames: false

@@ -162,6 +162,13 @@ describe("Domain desktop views (P4)", () => {
             has_proxy_headers: false,
           });
         }
+        if (url.endsWith("/api/v1/auth/challenge")) {
+          return jsonResponse({
+            challenge: "nomia-login:test-nonce",
+            purpose: "login",
+            expires_in_seconds: 60,
+          });
+        }
         if (url.endsWith("/api/v1/auth/login")) {
           return jsonResponse({
             principal,

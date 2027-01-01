@@ -10,18 +10,26 @@
 
 pub mod auth_service;
 pub mod authorized_tx;
+pub mod crypto;
 pub mod error;
+pub mod license;
 pub mod policy_gate;
 pub mod rls_compiler;
 pub mod session_gate;
 pub mod store;
 
 pub use auth_service::{
-    AuthService, BootstrapRequest, BootstrapResponse, LoginRequest, LoginResponse,
-    RegisterWithCodeRequest, RequestContext, TokenPair, TotpEnrollment, generate_registration_code,
+    AuthChallengeResponse, AuthService, BootstrapRequest, BootstrapResponse, LoginRequest,
+    LoginResponse, RegisterWithCodeRequest, RequestContext, TokenPair, TotpEnrollment,
+    generate_registration_code,
 };
 pub use authorized_tx::AuthorizedTx;
+pub use crypto::{PURPOSE_DOC_PASSWORD, PURPOSE_TOTP, PURPOSE_WEBHOOK_SECRET, SecretCipher};
 pub use error::RbacError;
+pub use license::{
+    LicenseEnvelope, LicensePayload, LicenseStatus, VerifiedLicense,
+    resolve_license_verifying_key_hex, sign_license_payload, verify_license_json,
+};
 pub use policy_gate::{PolicyDecision, PolicyGate};
 pub use rls_compiler::{CompiledRlsPredicate, RlsClause, RlsCompiler, UserPermissionScope};
 pub use session_gate::{SessionGate, SessionStatus};

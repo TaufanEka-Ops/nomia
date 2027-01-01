@@ -220,9 +220,26 @@ impl BackupBackend for HostPgCliBackend {
         out_path: &'a Path,
     ) -> BackupFuture<'a, ()> {
         Box::pin(async move {
-            let args = self.build_dump_args(database_url, out_path)?;
-            let output = Command::new(&self.pg_dump_bin)
-                .args(&args)
+            let parsed = parse_postgres_url(database_url)?;
+            let mut cmd = Command::new(&self.pg_dump_bin);
+            cmd.args(["--format=custom", "--no-owner", "--no-privileges", "--file"])
+                .arg(out_path);
+            if let Some(h) = parsed.host.as_deref() {
+                cmd.args(["-h", h]);
+            }
+            if let Some(p) = parsed.port {
+                cmd.args(["-p", &p.to_string()]);
+            }
+            if let Some(u) = parsed.user.as_deref() {
+                cmd.args(["-U", u]);
+            }
+            if let Some(d) = parsed.db_name.as_deref() {
+                cmd.args(["-d", d]);
+            }
+            if let Some(pw) = parsed.password.as_deref() {
+                cmd.env("PGPASSWORD", pw);
+            }
+            let output = cmd
                 .output()
                 .await
                 .map_err(|e| ServerError::Internal(format!("gagal menjalankan pg_dump: {e}")))?;
@@ -244,9 +261,26 @@ impl BackupBackend for HostPgCliBackend {
         dump_path: &'a Path,
     ) -> BackupFuture<'a, ()> {
         Box::pin(async move {
-            let args = self.build_restore_args(database_url, dump_path)?;
-            let output = Command::new(&self.pg_restore_bin)
-                .args(&args)
+            let parsed = parse_postgres_url(database_url)?;
+            let mut cmd = Command::new(&self.pg_restore_bin);
+            cmd.args(["--clean", "--if-exists", "--no-owner", "--no-privileges"]);
+            if let Some(h) = parsed.host.as_deref() {
+                cmd.args(["-h", h]);
+            }
+            if let Some(p) = parsed.port {
+                cmd.args(["-p", &p.to_string()]);
+            }
+            if let Some(u) = parsed.user.as_deref() {
+                cmd.args(["-U", u]);
+            }
+            if let Some(d) = parsed.db_name.as_deref() {
+                cmd.args(["-d", d]);
+            }
+            cmd.arg(dump_path);
+            if let Some(pw) = parsed.password.as_deref() {
+                cmd.env("PGPASSWORD", pw);
+            }
+            let output = cmd
                 .output()
                 .await
                 .map_err(|e| ServerError::Internal(format!("gagal menjalankan pg_restore: {e}")))?;
@@ -307,9 +341,9 @@ impl ContainerPgCliBackend {
         let db = parsed.db_name.unwrap_or_else(|| self.db_name.clone());
 
         let mut args = vec!["exec".to_owned()];
-        if let Some(pw) = parsed.password {
+        if parsed.password.is_some() {
             args.push("-e".to_owned());
-            args.push(format!("PGPASSWORD={pw}"));
+            args.push("PGPASSWORD".to_owned());
         }
         args.push(self.container_name.clone());
         args.extend([
@@ -338,9 +372,9 @@ impl ContainerPgCliBackend {
         let db = parsed.db_name.unwrap_or_else(|| self.db_name.clone());
 
         let mut args = vec!["exec".to_owned(), "-i".to_owned()];
-        if let Some(pw) = parsed.password {
+        if parsed.password.is_some() {
             args.push("-e".to_owned());
-            args.push(format!("PGPASSWORD={pw}"));
+            args.push("PGPASSWORD".to_owned());
         }
         args.push(self.container_name.clone());
         args.extend([
@@ -389,17 +423,19 @@ impl BackupBackend for ContainerPgCliBackend {
         out_path: &'a Path,
     ) -> BackupFuture<'a, ()> {
         Box::pin(async move {
+            let parsed = parse_postgres_url(database_url)?;
             let args = self.build_dump_args(database_url)?;
-            let output = Command::new(&self.container_engine)
-                .args(&args)
-                .output()
-                .await
-                .map_err(|e| {
-                    ServerError::Internal(format!(
-                        "gagal menjalankan {} exec pg_dump: {e}",
-                        self.container_engine
-                    ))
-                })?;
+            let mut cmd = Command::new(&self.container_engine);
+            cmd.args(&args);
+            if let Some(pw) = parsed.password.as_deref() {
+                cmd.env("PGPASSWORD", pw);
+            }
+            let output = cmd.output().await.map_err(|e| {
+                ServerError::Internal(format!(
+                    "gagal menjalankan {} exec pg_dump: {e}",
+                    self.container_engine
+                ))
+            })?;
 
             if !output.status.success() {
                 let stderr = String::from_utf8_lossy(&output.stderr);
@@ -422,23 +458,26 @@ impl BackupBackend for ContainerPgCliBackend {
         dump_path: &'a Path,
     ) -> BackupFuture<'a, ()> {
         Box::pin(async move {
+            let parsed = parse_postgres_url(database_url)?;
             let args = self.build_restore_args(database_url)?;
             let bytes = tokio::fs::read(dump_path)
                 .await
                 .map_err(|e| ServerError::Internal(format!("gagal membaca berkas backup: {e}")))?;
 
-            let mut child = Command::new(&self.container_engine)
-                .args(&args)
+            let mut cmd = Command::new(&self.container_engine);
+            cmd.args(&args)
                 .stdin(std::process::Stdio::piped())
                 .stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::piped())
-                .spawn()
-                .map_err(|e| {
-                    ServerError::Internal(format!(
-                        "gagal menjalankan {} exec pg_restore: {e}",
-                        self.container_engine
-                    ))
-                })?;
+                .stderr(std::process::Stdio::piped());
+            if let Some(pw) = parsed.password.as_deref() {
+                cmd.env("PGPASSWORD", pw);
+            }
+            let mut child = cmd.spawn().map_err(|e| {
+                ServerError::Internal(format!(
+                    "gagal menjalankan {} exec pg_restore: {e}",
+                    self.container_engine
+                ))
+            })?;
 
             if let Some(mut stdin) = child.stdin.take() {
                 stdin.write_all(&bytes).await.map_err(|e| {
@@ -596,6 +635,11 @@ impl BackupManager {
         let dump_path: PathBuf = out_dir.join(&filename);
 
         self.backend.dump_database(database_url, &dump_path).await?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&dump_path, std::fs::Permissions::from_mode(0o600));
+        }
 
         let bytes = tokio::fs::read(&dump_path)
             .await
@@ -607,6 +651,11 @@ impl BackupManager {
         tokio::fs::write(&sidecar_path, format!("{sha256}  {filename}\n"))
             .await
             .map_err(|e| ServerError::Internal(format!("gagal menulis checksum sha256: {e}")))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&sidecar_path, std::fs::Permissions::from_mode(0o600));
+        }
 
         Ok(BackupArtifact {
             backup_id,
@@ -650,6 +699,28 @@ impl BackupManager {
     }
 }
 
+/// Ensures `target` resolves strictly inside `base_dir` (blocking `..` and symlink traversal).
+pub fn resolve_path_within_dir(base_dir: &Path, target: &Path) -> Result<PathBuf, ServerError> {
+    let base_canon = std::fs::canonicalize(base_dir).map_err(|_| {
+        ServerError::Validation(
+            "direktori backup dasar tidak ditemukan atau tidak valid".to_owned(),
+        )
+    })?;
+    let candidate = if target.is_absolute() {
+        target.to_path_buf()
+    } else {
+        base_canon.join(target)
+    };
+    let target_canon = std::fs::canonicalize(&candidate)
+        .map_err(|_| ServerError::NotFound("berkas/direktori backup tidak ditemukan".to_owned()))?;
+    if !target_canon.starts_with(&base_canon) {
+        return Err(ServerError::Forbidden(
+            "akses path di luar direktori backup resmi ditolak".to_owned(),
+        ));
+    }
+    Ok(target_canon)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -683,6 +754,9 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, ServerError::Validation(_)));
+
+        // Path traversal outside backup dir MUST be rejected
+        assert!(resolve_path_within_dir(&dir, Path::new("../../etc/passwd")).is_err());
 
         let _ = tokio::fs::remove_dir_all(&dir).await;
     }
@@ -736,7 +810,7 @@ mod tests {
             vec![
                 "exec",
                 "-e",
-                "PGPASSWORD=s3cr3t",
+                "PGPASSWORD",
                 "countimo-pg16",
                 "pg_dump",
                 "--format=custom",

@@ -1,0 +1,111 @@
+name: Security Gate (CI)
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+  schedule:
+    - cron: "0 2 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  secret-scan:
+    name: Secret Scanning (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITLEAKS_CONFIG: .gitleaks.toml
+
+  sast-semgrep:
+    name: SAST (Semgrep + Nomia Rules)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: returntocorp/semgrep-action@v1
+        with:
+          config: >-
+            p/rust
+            p/typescript
+            p/owasp-top-ten
+            .semgrep/nomia-security.yml
+
+  sca-rust-node:
+    name: SCA (cargo-audit, cargo-deny, npm audit) — Workspace & Tauri Desktop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          arguments: --manifest-path apps/desktop/src-tauri/Cargo.toml --config deny.toml
+      - uses: rustsec/audit-check@v2
+      - name: cargo-audit desktop Tauri Cargo.lock
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit -f apps/desktop/src-tauri/Cargo.lock
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: npm audit (production dependencies)
+        run: npm --prefix apps/desktop audit --omit=dev --audit-level=high
+
+  trivy-scan:
+    name: Trivy FS & IaC Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: config
+          scan-ref: deploy/docker
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+
+  security-pg16-tests:
+    name: Release Readiness & Full PG16 Integration Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: countimo
+          POSTGRES_PASSWORD: countimo_ci_password
+          POSTGRES_DB: countimo_dev
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd="pg_isready -U countimo -d countimo_dev"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=15
+    env:
+      DATABASE_URL: postgres://countimo:countimo_ci_password@127.0.0.1:5433/countimo_dev
+      NO_PROXY: 127.0.0.1,localhost
+      COUNTIMO_ALLOW_LOOPBACK_OUTBOUND: "true"
+      COUNTIMO_MASTER_KEY_HEX: "4242424242424242424242424242424242424242424242424242424242424242"
+      COUNTIMO_SERVER_SIGNING_KEY_HEX: "3333333333333333333333333333333333333333333333333333333333333333"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm --prefix apps/desktop ci
+      - run: scripts/release-readiness.sh

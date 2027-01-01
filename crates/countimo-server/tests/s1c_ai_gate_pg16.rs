@@ -123,10 +123,14 @@ async fn send_authed(
         .uri(uri)
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {jwt}"));
-    let req = match body {
+    let mut req = match body {
         Some(v) => builder.body(Body::from(v.to_string())).unwrap(),
         None => builder.body(Body::empty()).unwrap(),
     };
+    req.extensions_mut()
+        .insert(axum::extract::ConnectInfo::<std::net::SocketAddr>(
+            "127.0.0.1:50000".parse().unwrap(),
+        ));
     let resp = app.clone().oneshot(req).await.unwrap();
     let status = resp.status();
     let bytes = resp.into_body().collect().await.unwrap().to_bytes();

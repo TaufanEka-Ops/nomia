@@ -68,7 +68,8 @@ fi
 echo "==> Build bundle desktop macOS universal: ${BUNDLES}"
 (
   cd apps/desktop
-  CARGO_NET_OFFLINE=true "${TAURI_CMD[@]}" build --target "$TARGET" --bundles "$BUNDLES"
+  RUSTFLAGS="--remap-path-prefix=${HOME}=/build --remap-path-prefix=${ROOT_DIR}=/nomia" \
+    CARGO_NET_OFFLINE=true "${TAURI_CMD[@]}" build --target "$TARGET" --bundles "$BUNDLES"
 )
 
 mkdir -p "$OUT_DIR"

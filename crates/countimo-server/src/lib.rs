@@ -30,6 +30,7 @@ pub mod manufacturing_lifecycle_routes;
 pub mod mappers_routes;
 pub mod messaging_routes;
 pub mod migration;
+pub mod net_guard;
 pub mod network;
 pub mod operational_extra_routes;
 pub mod operational_lifecycle_routes;
@@ -41,6 +42,7 @@ pub mod report_engine;
 pub mod reports_routes;
 pub mod repost_worker;
 pub mod runtime_config;
+pub mod security_mw;
 pub mod setup_routes;
 pub mod subcontracting_lifecycle_routes;
 pub mod tree;
@@ -62,7 +64,7 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use sqlx::PgPool;
 use std::io::Write;
-use tower_http::cors::{AllowOrigin, Any, CorsLayer};
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
 
 pub use error::ServerError;
@@ -78,6 +80,7 @@ pub struct AppState {
     pub backup_manager: Arc<backup::BackupManager>,
     pub network_wizard: Arc<network::NetworkProfileWizard>,
     pub ai_runtime: Option<Arc<ai_gate::AiGateRuntime>>,
+    pub license_read_only: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl AppState {
@@ -101,7 +104,14 @@ impl AppState {
             backup_manager: Arc::new(backup::BackupManager::auto_detect()),
             network_wizard: Arc::new(network::NetworkProfileWizard::default()),
             ai_runtime: None,
+            license_read_only: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
+    }
+
+    pub fn with_license_read_only(self, read_only: bool) -> Self {
+        self.license_read_only
+            .store(read_only, std::sync::atomic::Ordering::Relaxed);
+        self
     }
 
     pub fn with_backup_manager(mut self, backup_manager: Arc<backup::BackupManager>) -> Self {
@@ -128,13 +138,20 @@ pub fn build_app(pool: PgPool, registry: Arc<MetadataRegistry>) -> Router {
 
 /// Builds the Axum router from an explicit `AppState` (allowing custom `SessionGate` / `DomainProvider` adapters).
 pub fn build_app_with_state(state: AppState) -> Router {
-    let allowed_origins = AllowOrigin::list([
-        HeaderValue::from_static("http://localhost:1420"),
-        HeaderValue::from_static("http://127.0.0.1:1420"),
+    let allow_dev_cors = cfg!(debug_assertions)
+        || std::env::var("COUNTIMO_DEV_CORS")
+            .ok()
+            .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE"));
+    let mut origins = vec![
         HeaderValue::from_static("tauri://localhost"),
         HeaderValue::from_static("http://tauri.localhost"),
         HeaderValue::from_static("https://tauri.localhost"),
-    ]);
+    ];
+    if allow_dev_cors {
+        origins.push(HeaderValue::from_static("http://localhost:1420"));
+        origins.push(HeaderValue::from_static("http://127.0.0.1:1420"));
+    }
+    let allowed_origins = AllowOrigin::list(origins);
 
     let cors = CorsLayer::new()
         .allow_origin(allowed_origins)
@@ -145,7 +162,15 @@ pub fn build_app_with_state(state: AppState) -> Router {
             Method::DELETE,
             Method::OPTIONS,
         ])
-        .allow_headers(Any);
+        .allow_headers([
+            header::AUTHORIZATION,
+            header::CONTENT_TYPE,
+            header::IF_NONE_MATCH,
+            header::HeaderName::from_static("x-countimo-security-pin"),
+        ]);
+
+    let rate_limiter = Arc::new(security_mw::AuthRateLimiter::from_env());
+    let license_read_only = Arc::clone(&state.license_read_only);
 
     Router::new()
         .route("/api/v0/health", get(crud::health))
@@ -183,6 +208,17 @@ pub fn build_app_with_state(state: AppState) -> Router {
         .merge(setup_routes::router())
         .merge(workflow_transition_routes::router())
         .merge(automation_runner::router())
+        .layer(middleware::from_fn_with_state(
+            license_read_only,
+            security_mw::license_read_only_middleware,
+        ))
+        .layer(middleware::from_fn_with_state(
+            rate_limiter,
+            security_mw::auth_rate_limit_middleware,
+        ))
+        .layer(middleware::from_fn(
+            security_mw::security_headers_middleware,
+        ))
         .layer(middleware::from_fn(gzip_json_middleware))
         .layer(cors)
         .layer(TraceLayer::new_for_http())

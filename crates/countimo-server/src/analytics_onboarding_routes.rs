@@ -5,7 +5,7 @@ use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use chrono::{NaiveDate, Utc};
 use countimo_metadata::{DoctypeSpec, FieldType};
-use countimo_rbac::AuthorizedTx;
+use countimo_rbac::{AuthorizedTx, RlsCompiler};
 use countimo_types::{AuthPrincipal, PermissionAction};
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -15,6 +15,7 @@ use sqlx::{PgConnection, Row};
 use crate::AppState;
 use crate::ServerError;
 use crate::auth_routes::ApiV1Principal;
+use crate::authz;
 use crate::lifecycle::ensure_policy;
 use crate::reports_routes::RunReportRequest;
 
@@ -111,12 +112,41 @@ fn build_where(
     }
 }
 
-fn ensure_numeric_field(spec: &DoctypeSpec, field: &str) -> Result<(), ServerError> {
+fn ensure_readable_field(
+    spec: &DoctypeSpec,
+    field: &str,
+    max_readable_permlevel: u32,
+) -> Result<(), ServerError> {
     let fspec = spec
         .fields
         .iter()
         .find(|f| f.fieldname == field)
         .ok_or_else(|| validation(format!("field '{}' tidak ada pada {}", field, spec.name)))?;
+    if fspec.permlevel > max_readable_permlevel {
+        return Err(ServerError::Forbidden(format!(
+            "kolom '{}' pada {} berada di luar permlevel akun Anda",
+            field, spec.name
+        )));
+    }
+    Ok(())
+}
+
+fn ensure_numeric_field(
+    spec: &DoctypeSpec,
+    field: &str,
+    max_readable_permlevel: u32,
+) -> Result<(), ServerError> {
+    let fspec = spec
+        .fields
+        .iter()
+        .find(|f| f.fieldname == field)
+        .ok_or_else(|| validation(format!("field '{}' tidak ada pada {}", field, spec.name)))?;
+    if fspec.permlevel > max_readable_permlevel {
+        return Err(ServerError::Forbidden(format!(
+            "kolom '{}' pada {} berada di luar permlevel akun Anda",
+            field, spec.name
+        )));
+    }
     if !matches!(
         fspec.fieldtype,
         FieldType::Currency | FieldType::Float | FieldType::Percent | FieldType::Int
@@ -294,8 +324,11 @@ async fn compute_chart(
             document_type
         ))
     })?;
+    let perm =
+        authz::authorize_doctype_action(state, principal, spec, PermissionAction::Read).await?;
+    let scopes = authz::load_user_permission_scopes(state, principal).await?;
     let mut bindings = Vec::new();
-    let where_clause = build_where(
+    let mut where_clause = build_where(
         spec,
         &filters,
         query.company.as_deref(),
@@ -303,6 +336,17 @@ async fn compute_chart(
         query.to_date,
         &mut bindings,
     )?;
+    let rls = RlsCompiler::compile_where_with_offset(
+        principal,
+        spec,
+        perm.if_owner_only,
+        &scopes,
+        bindings.len() + 1,
+    );
+    if !rls.sql_where_fragment.is_empty() {
+        where_clause = format!("({where_clause}) AND ({})", rls.sql_where_fragment);
+        bindings.extend(rls.bind_values);
+    }
     let table = format!("doc_{}", spec.slug);
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let conn: &mut PgConnection = tx.tx_mut();
@@ -322,12 +366,7 @@ async fn compute_chart(
         let group_field = group_by_based_on
             .or(based_on.clone())
             .ok_or_else(|| validation("chart Group By wajib memiliki group_by_based_on"))?;
-        if !spec.fields.iter().any(|f| f.fieldname == group_field) {
-            return Err(validation(format!(
-                "field grup '{}' tidak ada pada {}",
-                group_field, spec.name
-            )));
-        }
+        ensure_readable_field(spec, &group_field, perm.max_readable_permlevel)?;
         let aggregate = group_by_type.unwrap_or_else(|| "Count".to_owned());
         let value_expr = match aggregate.as_str() {
             "Sum" | "Average" => {
@@ -335,7 +374,7 @@ async fn compute_chart(
                     .or(value_based_on)
                     .or(based_on)
                     .ok_or_else(|| validation("chart Sum/Average wajib memiliki field agregasi"))?;
-                ensure_numeric_field(spec, &field)?;
+                ensure_numeric_field(spec, &field, perm.max_readable_permlevel)?;
                 if aggregate == "Sum" {
                     format!("COALESCE(SUM(\"{field}\"::numeric), 0)")
                 } else {
@@ -367,7 +406,7 @@ async fn compute_chart(
             .or(value_based_on)
             .or(based_on)
             .ok_or_else(|| validation("chart Sum/Average wajib memiliki field nilai"))?;
-        ensure_numeric_field(spec, &field)?;
+        ensure_numeric_field(spec, &field, perm.max_readable_permlevel)?;
         let expr = if effective_type == "Sum" {
             "SUM"
         } else {
@@ -555,8 +594,11 @@ async fn compute_document_card(
             document_type
         ))
     })?;
+    let perm =
+        authz::authorize_doctype_action(state, principal, spec, PermissionAction::Read).await?;
+    let scopes = authz::load_user_permission_scopes(state, principal).await?;
     let mut bindings = Vec::new();
-    let where_clause = build_where(
+    let mut where_clause = build_where(
         spec,
         filters,
         query.company.as_deref(),
@@ -564,13 +606,24 @@ async fn compute_document_card(
         query.to_date,
         &mut bindings,
     )?;
+    let rls = RlsCompiler::compile_where_with_offset(
+        principal,
+        spec,
+        perm.if_owner_only,
+        &scopes,
+        bindings.len() + 1,
+    );
+    if !rls.sql_where_fragment.is_empty() {
+        where_clause = format!("({where_clause}) AND ({})", rls.sql_where_fragment);
+        bindings.extend(rls.bind_values);
+    }
     let table = format!("doc_{}", spec.slug);
     let sql = match function {
         "Count" => format!("SELECT COUNT(*)::numeric AS val FROM \"{table}\" WHERE {where_clause}"),
         "Sum" | "Average" | "Minimum" | "Maximum" => {
             let field = aggregate_field
                 .ok_or_else(|| validation("aggregate_function_based_on wajib diisi"))?;
-            ensure_numeric_field(spec, field)?;
+            ensure_numeric_field(spec, field, perm.max_readable_permlevel)?;
             let expr = match function {
                 "Sum" => "SUM",
                 "Average" => "AVG",

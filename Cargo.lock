@@ -617,6 +617,9 @@ name = "countimo-metadata"
 version = "0.1.0"
 dependencies = [
  "countimo-types",
+ "ed25519-dalek",
+ "flate2",
+ "hex",
  "serde",
  "serde_json",
  "sha2",
@@ -659,6 +662,7 @@ dependencies = [
  "hex",
  "password-hash",
  "rand 0.8.8",
+ "ring",
  "rust_decimal",
  "serde",
  "serde_json",
@@ -704,6 +708,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

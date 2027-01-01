@@ -27,7 +27,8 @@ STAGE="$ROOT_DIR/target/package/deb/countimo-server_${VERSION}_${ARCH}"
 
 if [ "$SKIP_BUILD" -eq 0 ]; then
   echo "==> Build release countimo-server (offline)"
-  cargo build --offline --release -p countimo-server
+  RUSTFLAGS="--remap-path-prefix=${HOME}=/build --remap-path-prefix=${ROOT_DIR}=/nomia" \
+    cargo build --offline --release -p countimo-server
 fi
 
 if [ ! -x "$BINARY" ]; then
@@ -44,7 +45,7 @@ mkdir -p "$STAGE/DEBIAN" \
   "$STAGE/usr/share/doc/countimo-server"
 
 install -m 0755 "$BINARY" "$STAGE/usr/bin/countimo-server"
-cp -a "$ROOT_DIR/specs" "$STAGE/usr/lib/countimo/specs"
+cargo run --offline -p countimo-codegen -- --specs-dir "$ROOT_DIR/specs" bundle --out-file "$STAGE/usr/lib/countimo/specs.bundle.gz"
 install -m 0644 "$ROOT_DIR/packaging/linux/countimo-server.service" \
   "$STAGE/lib/systemd/system/countimo-server.service"
 install -m 0640 "$ROOT_DIR/packaging/linux/countimo.env.example" \
@@ -87,6 +88,10 @@ install -d -o root -g countimo -m 0750 /etc/countimo
 
 if [ ! -f "$ENV_FILE" ]; then
   cp /etc/countimo/countimo.env.example "$ENV_FILE"
+  master_key_hex="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+  signing_key_hex="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+  printf '\nCOUNTIMO_MASTER_KEY_HEX=%s\nCOUNTIMO_SERVER_SIGNING_KEY_HEX=%s\n' \
+    "$master_key_hex" "$signing_key_hex" >> "$ENV_FILE"
   chown root:countimo "$ENV_FILE"
   chmod 0640 "$ENV_FILE"
   countimo_created_env=yes
@@ -203,7 +208,7 @@ cat > "$STAGE/usr/share/doc/countimo-server/README-linux.md" <<'EOF'
 Paket ini memasang:
 
 - `/usr/bin/countimo-server`
-- `/usr/lib/countimo/specs` (826 DocType)
+- `/usr/lib/countimo/specs.bundle.gz` (826 DocType)
 - `/lib/systemd/system/countimo-server.service`
 - `/etc/countimo/countimo.env.example`
 

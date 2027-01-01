@@ -145,7 +145,14 @@ impl<A: DeviceKeyAdapter> DeviceKeyManager<A> {
         profile: Option<&str>,
         challenge: &str,
     ) -> Result<SignedDeviceChallenge, String> {
-        self.sign_bytes(profile, challenge.as_bytes())
+        let trimmed = challenge.trim();
+        if !trimmed.starts_with("nomia-login:") && !trimmed.starts_with("nomia-register:") {
+            return Err(
+                "challenge Device Key ditolak: hanya prefix nomia-login: atau nomia-register: yang diizinkan (domain separation)"
+                    .to_owned(),
+            );
+        }
+        self.sign_bytes(profile, trimmed.as_bytes())
     }
 
     pub fn sign_bytes(
@@ -207,8 +214,17 @@ mod tests {
         assert_eq!(first.fingerprint_sha256.len(), 64);
 
         let signed = mgr
-            .sign_challenge(Some("default"), "countimo-login:admin:desktop")
+            .sign_challenge(Some("default"), "nomia-login:nonce-abc123")
             .unwrap();
+        // Domain separation: AI confirmation payload MUST be rejected by auth challenge signer
+        assert!(
+            mgr.sign_challenge(Some("default"), "nomia-ai-confirm:123:deadbeef")
+                .is_err()
+        );
+        assert!(
+            mgr.sign_challenge(Some("default"), "123:deadbeef")
+                .is_err()
+        );
         let pk_bytes: [u8; 32] = B64_STD
             .decode(signed.public_key_ed25519_b64)
             .unwrap()
@@ -221,6 +237,6 @@ mod tests {
             .unwrap();
         let vk = VerifyingKey::from_bytes(&pk_bytes).unwrap();
         let sig = Signature::from_bytes(&sig_bytes);
-        vk.verify(b"countimo-login:admin:desktop", &sig).unwrap();
+        vk.verify(b"nomia-login:nonce-abc123", &sig).unwrap();
     }
 }

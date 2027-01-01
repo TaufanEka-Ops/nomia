@@ -724,7 +724,11 @@ async fn bulk_update(
         .registry
         .get_by_name(&document_type)
         .ok_or_else(|| validation(format!("DocType '{document_type}' tidak dikenal")))?;
-    ensure_policy(state, principal, &spec.slug, PermissionAction::Write).await?;
+    crate::crud::ensure_not_immutable_ledger(spec)?;
+    let perm =
+        crate::authz::authorize_doctype_action(state, principal, spec, PermissionAction::Write)
+            .await?;
+    let scopes = crate::authz::load_user_permission_scopes(state, principal).await?;
     let fspec = spec
         .fields
         .iter()
@@ -733,17 +737,23 @@ async fn bulk_update(
     if fspec.read_only
         || fspec.hidden
         || fspec.is_virtual
+        || fspec.fieldtype == FieldType::Password
         || fspec.fieldtype.is_layout_only()
         || fspec.fieldtype.is_child_table()
+        || (perm.max_writable_permlevel != u32::MAX
+            && fspec.permlevel > perm.max_writable_permlevel)
         || matches!(
             field.as_str(),
-            "name" | "docstatus" | "owner" | "creation" | "modified"
+            "name" | "docstatus" | "owner" | "creation" | "modified" | "lft" | "rgt"
         )
     {
-        return Err(validation(format!(
+        return Err(ServerError::Forbidden(format!(
             "field '{field}' tidak boleh diubah melalui bulk update"
         )));
     }
+    let mut rule_payload = serde_json::Map::new();
+    rule_payload.insert(field.clone(), update_value.clone());
+    crate::authz::enforce_authorization_rules(state, principal, spec, &rule_payload, None).await?;
     let typed_value = json_to_bind_value(fspec.fieldtype, &field, update_value)?;
     let names: Vec<String> = map
         .get("names")
@@ -848,6 +858,50 @@ async fn bulk_update(
             .await?;
             continue;
         }
+        if crate::authz::verify_row_rls_access_on(
+            &mut *conn,
+            principal,
+            spec,
+            &name,
+            perm.if_owner_only,
+            &scopes,
+            "dokumen berada di luar cakupan User Permission/pemilik",
+        )
+        .await
+        .is_err()
+        {
+            failed += 1;
+            insert_bulk_log(
+                &mut *conn,
+                &principal.user_id,
+                &spec.name,
+                &name,
+                "Failed",
+                Some("akses baris ditolak oleh RLS/User Permission"),
+            )
+            .await?;
+            continue;
+        }
+        let docstatus: i16 = sqlx::query_scalar(&format!(
+            "SELECT \"docstatus\" FROM \"{table}\" WHERE \"name\" = $1 FOR UPDATE"
+        ))
+        .bind(&name)
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap_or(2);
+        if docstatus == 2 || (docstatus == 1 && !fspec.allow_on_submit) {
+            failed += 1;
+            insert_bulk_log(
+                &mut *conn,
+                &principal.user_id,
+                &spec.name,
+                &name,
+                "Failed",
+                Some("dokumen berstatus Submitted/Cancelled tidak dapat diubah via bulk update"),
+            )
+            .await?;
+            continue;
+        }
         let result = sqlx::query(&format!(
             "UPDATE \"{table}\" SET \"{field}\" = $1::text::{} , modified = NOW(), \
                     modified_by = $2 WHERE name = $3",
@@ -900,6 +954,16 @@ async fn bulk_update(
         }
     }
     tx.commit().await?;
+    if updated > 0 {
+        crate::authz::record_erp_audit_event(
+            state,
+            principal,
+            "BULK_UPDATE",
+            &spec.name,
+            &format!("{field}:{updated}"),
+        )
+        .await;
+    }
     Ok(json!({
         "document_type": spec.name,
         "field": field,

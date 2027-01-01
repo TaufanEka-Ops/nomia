@@ -22,6 +22,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::RbacError;
+use crate::crypto::{PURPOSE_TOTP, SecretCipher};
 use crate::session_gate::{SessionGate, SessionStatus};
 use crate::store::{
     AuditLogEntry, AuthAccountRecord, AuthStore, Clock, DeviceKeyVerifier, DeviceSessionRecord,
@@ -33,6 +34,15 @@ pub const REFRESH_TOKEN_TTL_DAYS: i64 = 30;
 pub const MAX_FAILED_LOGIN_ATTEMPTS: u32 = 5;
 pub const MAX_REGISTER_FAILURES_PER_WINDOW: usize = 10;
 pub const REGISTER_RATE_WINDOW_SECS: i64 = 300;
+pub const AUTH_CHALLENGE_TTL_SECS: i64 = 60;
+pub const TOTP_ENROLL_TTL_SECS: i64 = 600;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuthChallengeResponse {
+    pub challenge: String,
+    pub purpose: String,
+    pub expires_in_seconds: u64,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RequestContext {
@@ -169,6 +179,8 @@ struct JwtClaims {
     exp: i64,
 }
 
+type TimedEntryMap = Arc<Mutex<HashMap<String, (String, DateTime<Utc>)>>>;
+
 /// Core authentication workflow seam (`S1A-1`).
 pub struct AuthService<S: AuthStore, C: Clock> {
     store: Arc<S>,
@@ -178,7 +190,11 @@ pub struct AuthService<S: AuthStore, C: Clock> {
     key_id: String,
     argon_semaphore: Arc<Semaphore>,
     device_verifier: Arc<dyn DeviceKeyVerifier>,
+    cipher: SecretCipher,
     register_failures: Arc<Mutex<HashMap<String, Vec<DateTime<Utc>>>>>,
+    auth_challenges: TimedEntryMap,
+    pending_totp: TimedEntryMap,
+    dummy_password_hash: String,
 }
 
 impl<S: AuthStore, C: Clock> AuthService<S, C> {
@@ -220,6 +236,14 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
     ) -> Self {
         let pk_hash = Sha256::digest(signing_key.verifying_key().as_bytes());
         let key_id = hex::encode(&pk_hash[..8]);
+        let dummy_password_hash = {
+            let salt = SaltString::generate(&mut OsRng);
+            let params = Params::new(19_456, 2, 1, None).expect("valid argon2 params");
+            Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+                .hash_password(b"nomia-dummy-timing-guard", &salt)
+                .expect("dummy argon2 hash")
+                .to_string()
+        };
         Self {
             store,
             clock,
@@ -228,8 +252,139 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
             key_id,
             argon_semaphore: Arc::new(Semaphore::new(4)),
             device_verifier,
+            cipher: SecretCipher::from_env(),
             register_failures: Arc::new(Mutex::new(HashMap::new())),
+            auth_challenges: Arc::new(Mutex::new(HashMap::new())),
+            pending_totp: Arc::new(Mutex::new(HashMap::new())),
+            dummy_password_hash,
         }
+    }
+
+    pub fn with_cipher(mut self, cipher: SecretCipher) -> Self {
+        self.cipher = cipher;
+        self
+    }
+
+    pub fn cipher(&self) -> &SecretCipher {
+        &self.cipher
+    }
+
+    pub fn encrypt_totp_secret(&self, secret_b32: &str) -> Result<String, RbacError> {
+        self.cipher.encrypt_str(PURPOSE_TOTP, secret_b32.trim())
+    }
+
+    pub fn decrypt_totp_secret(&self, stored: &str) -> Result<Zeroizing<String>, RbacError> {
+        self.cipher.decrypt_or_legacy(PURPOSE_TOTP, stored)
+    }
+
+    /// Issues a single-use random challenge (`TTL = 60s`) for Ed25519 device proof-of-possession.
+    pub fn issue_auth_challenge(&self, purpose: &str) -> Result<AuthChallengeResponse, RbacError> {
+        let norm_purpose = match purpose.trim().to_ascii_lowercase().as_str() {
+            "login" => "login",
+            "register" => "register",
+            other => {
+                return Err(RbacError::Validation(format!(
+                    "tujuan challenge tidak valid: '{other}' (login|register)"
+                )));
+            }
+        };
+        let now = self.clock.now();
+        let expires_at = now + Duration::seconds(AUTH_CHALLENGE_TTL_SECS);
+        let challenge = format!("nomia-{norm_purpose}:{}", generate_random_token());
+        let mut map = self.auth_challenges.lock().expect("auth challenge lock");
+        map.retain(|_, (_, exp)| *exp > now);
+        if map.len() >= 4096 {
+            return Err(RbacError::TooManyRequests(
+                "antrean challenge autentikasi penuh; coba lagi beberapa detik lagi".to_owned(),
+            ));
+        }
+        map.insert(challenge.clone(), (norm_purpose.to_owned(), expires_at));
+        Ok(AuthChallengeResponse {
+            challenge,
+            purpose: norm_purpose.to_owned(),
+            expires_in_seconds: AUTH_CHALLENGE_TTL_SECS as u64,
+        })
+    }
+
+    /// Atomically verifies and consumes a server-issued single-use Ed25519 challenge.
+    pub fn consume_auth_challenge(
+        &self,
+        challenge: &str,
+        expected_purpose: &str,
+    ) -> Result<String, RbacError> {
+        let now = self.clock.now();
+        let mut map = self.auth_challenges.lock().expect("auth challenge lock");
+        map.retain(|_, (_, exp)| *exp > now);
+        let trimmed = challenge.trim();
+        let Some((purpose, exp)) = map.remove(trimmed) else {
+            return Err(RbacError::Unauthorized(
+                "challenge autentikasi tidak valid, sudah dipakai, atau kedaluwarsa".to_owned(),
+            ));
+        };
+        if exp <= now || purpose != expected_purpose {
+            return Err(RbacError::Unauthorized(
+                "challenge autentikasi kedaluwarsa atau tidak sesuai tujuan".to_owned(),
+            ));
+        }
+        Ok(trimmed.to_owned())
+    }
+
+    /// Generates and stores a server-side encrypted pending TOTP enrollment secret (TTL 10 min).
+    pub fn issue_pending_totp_enrollment(
+        &self,
+        auth_account_id: &str,
+        username: &str,
+    ) -> Result<TotpEnrollment, RbacError> {
+        let enrollment = self.generate_totp_enrollment(username)?;
+        let enc = self.encrypt_totp_secret(&enrollment.secret_base32)?;
+        let now = self.clock.now();
+        let exp = now + Duration::seconds(TOTP_ENROLL_TTL_SECS);
+        let mut map = self.pending_totp.lock().expect("pending totp lock");
+        map.retain(|_, (_, e)| *e > now);
+        if map.len() >= 4096 && !map.contains_key(auth_account_id) {
+            return Err(RbacError::TooManyRequests(
+                "antrean pendaftaran TOTP penuh; coba lagi sebentar".to_owned(),
+            ));
+        }
+        map.insert(auth_account_id.to_owned(), (enc, exp));
+        Ok(enrollment)
+    }
+
+    pub fn get_pending_totp_secret(
+        &self,
+        auth_account_id: &str,
+    ) -> Result<Zeroizing<String>, RbacError> {
+        let now = self.clock.now();
+        let mut map = self.pending_totp.lock().expect("pending totp lock");
+        map.retain(|_, (_, e)| *e > now);
+        let Some((enc, _)) = map.get(auth_account_id) else {
+            return Err(RbacError::Validation(
+                "sesi pendaftaran 2FA TOTP tidak ditemukan atau kedaluwarsa; mulai ulang dari Enroll".to_owned(),
+            ));
+        };
+        self.decrypt_totp_secret(enc)
+    }
+
+    pub fn clear_pending_totp_secret(&self, auth_account_id: &str) {
+        let mut map = self.pending_totp.lock().expect("pending totp lock");
+        map.remove(auth_account_id);
+    }
+
+    /// Hydrates in-memory `SessionGate` from persistent PostgreSQL state on server startup.
+    pub async fn hydrate_session_gate(&self) -> Result<(), RbacError> {
+        let ks = self.store.get_kill_switch().await?;
+        self.session_gate.set_kill_switch(ks);
+        for sess_id in self.store.list_revoked_session_ids().await? {
+            self.session_gate.revoke_session(&sess_id);
+        }
+        for acc_id in self.store.list_inactive_account_ids().await? {
+            self.session_gate.revoke_account(&acc_id);
+        }
+        for (acc_id, generation) in self.store.list_account_token_generations().await? {
+            self.session_gate
+                .set_account_generation(&acc_id, generation);
+        }
+        Ok(())
     }
 
     pub fn store(&self) -> &S {
@@ -563,7 +718,7 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
                         "kode 2FA TOTP tidak valid".to_owned(),
                     ));
                 }
-                (Some(secret_b32.to_owned()), true)
+                (Some(self.encrypt_totp_secret(secret_b32)?), true)
             }
             None => (None, false),
         };
@@ -678,6 +833,10 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
     ) -> Result<LoginResponse, RbacError> {
         let now = self.clock.now();
         let Some(account) = self.store.get_account_by_username(&req.username).await? else {
+            // Timing guard: run Argon2 verification against a dummy hash to prevent user enumeration.
+            let _ = self
+                .verify_password(&req.password, &self.dummy_password_hash)
+                .await;
             self.write_audit(
                 "LOGIN_FAILED",
                 None,
@@ -696,15 +855,12 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
             ));
         };
 
-        if !account.is_active {
-            return Err(RbacError::Forbidden(
-                "akun dinonaktifkan oleh Admin Server".to_owned(),
-            ));
-        }
-
         if let Some(locked_until) = account.locked_until
             && locked_until > now
         {
+            let _ = self
+                .verify_password(&req.password, &self.dummy_password_hash)
+                .await;
             let remaining = (locked_until - now).num_seconds().max(1);
             return Err(RbacError::TooManyRequests(format!(
                 "akun terkunci sementara akibat gagal login berulang; coba lagi dalam {remaining} detik"
@@ -712,6 +868,9 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
         }
 
         if account.tier.is_admin_server() && (ctx.has_proxy_headers || !ctx.is_loopback) {
+            let _ = self
+                .verify_password(&req.password, &self.dummy_password_hash)
+                .await;
             self.write_audit(
                 "TIER0_NON_LOOPBACK_BLOCKED",
                 None,
@@ -769,14 +928,22 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
             ));
         }
 
+        if !account.is_active {
+            return Err(RbacError::Forbidden(
+                "akun dinonaktifkan oleh Admin Server".to_owned(),
+            ));
+        }
+
         let mut updated_recovery_hashes: Option<Vec<String>> = None;
         if account.totp_enabled {
             let mut mfa_ok = false;
-            if let (Some(secret), Some(code)) =
+            if let (Some(secret_stored), Some(code)) =
                 (account.totp_secret_enc.as_deref(), req.totp_code.as_deref())
-                && self.verify_totp_code(secret, &account.username, code)
             {
-                mfa_ok = true;
+                let decrypted = self.decrypt_totp_secret(secret_stored)?;
+                if self.verify_totp_code(&decrypted, &account.username, code) {
+                    mfa_ok = true;
+                }
             }
             if !mfa_ok && let Some(ref rec_code) = req.recovery_code {
                 let candidate_hash = sha256_hex(rec_code.trim().to_uppercase().as_bytes());
@@ -803,74 +970,56 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
             .get_device_session(&account.auth_account_id, &req.device_id)
             .await?;
 
-        if account.tier.is_admin_server() {
-            let Some(ref dev) = existing_device else {
-                return Err(RbacError::Forbidden(
-                    "Server Device Key terdaftar wajib untuk login Tier 0".to_owned(),
-                ));
-            };
-            if dev.revoked || !dev.is_server_device {
-                return Err(RbacError::Forbidden(
-                    "perangkat ini bukan Server Device Key aktif untuk Tier 0".to_owned(),
-                ));
-            }
-            let sig_b64 = req.device_signature_b64.as_deref().ok_or_else(|| {
-                RbacError::Unauthorized(
-                    "tanda tangan Server Device Key Ed25519 wajib disertakan".to_owned(),
-                )
-            })?;
-            let msg = req
-                .challenge
-                .clone()
-                .unwrap_or_else(|| format!("countimo-login:{}:{}", req.username, req.device_id));
-            self.device_verifier.verify_ed25519(
-                &dev.public_key_ed25519_b64,
-                msg.as_bytes(),
-                sig_b64,
-            )?;
-        }
-
-        let device_session = match existing_device {
-            Some(mut dev) => {
+        let mut dev = match existing_device {
+            Some(dev) => {
                 if dev.revoked {
                     return Err(RbacError::Unauthorized(
                         "sesi perangkat ini telah dicabut oleh Admin Server".to_owned(),
                     ));
                 }
-                if let Some(sig_b64) = req.device_signature_b64.as_deref() {
-                    let msg = req.challenge.clone().unwrap_or_else(|| {
-                        format!("countimo-login:{}:{}", req.username, req.device_id)
-                    });
-                    self.device_verifier.verify_ed25519(
-                        &dev.public_key_ed25519_b64,
-                        msg.as_bytes(),
-                        sig_b64,
-                    )?;
+                if account.tier.is_admin_server() && !dev.is_server_device {
+                    return Err(RbacError::Forbidden(
+                        "perangkat ini bukan Server Device Key aktif untuk Tier 0".to_owned(),
+                    ));
                 }
-                dev.last_ip = ctx.remote_ip.map(|ip| ip.to_string());
-                dev.last_seen_at = Some(now);
-                self.store.upsert_device_session(dev).await?
+                dev
             }
             None => {
-                let pubkey = req.device_public_key_ed25519_b64.clone().ok_or_else(|| {
-                    RbacError::Unauthorized(
-                        "perangkat belum terdaftar; sertakan public key Ed25519 desktop".to_owned(),
-                    )
-                })?;
-                let fingerprint = validate_ed25519_pubkey_and_fingerprint(&pubkey)?;
-                if let Some(sig_b64) = req.device_signature_b64.as_deref() {
-                    let msg = req.challenge.clone().unwrap_or_else(|| {
-                        format!("countimo-login:{}:{}", req.username, req.device_id)
-                    });
-                    self.device_verifier
-                        .verify_ed25519(&pubkey, msg.as_bytes(), sig_b64)?;
+                // Akun operasional (Tier 1..4) dapat masuk dari browser/PC baru cukup dengan
+                // username + password valid selama menyertakan Device Key & tanda tangan Ed25519
+                // atas challenge server. Tier 0 (Admin Server) tetap terkunci ke Server Device Key,
+                // dan perangkat yang sudah pernah dicabut (revoked) tetap ditolak pada cabang Some(dev).
+                let is_non_tier0 = !account.tier.is_admin_server();
+                let pk_b64 = req
+                    .device_public_key_ed25519_b64
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let has_sig = req
+                    .device_signature_b64
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty());
+                if !is_non_tier0 || pk_b64.is_none() || !has_sig {
+                    return Err(RbacError::Forbidden(
+                        "perangkat belum terdaftar; gunakan kode registrasi atau hubungi Admin Server"
+                            .to_owned(),
+                    ));
                 }
-                let rec = DeviceSessionRecord {
+                let pk_b64 = pk_b64.unwrap();
+                let fingerprint = validate_ed25519_pubkey_and_fingerprint(pk_b64)?;
+                let device_name = req
+                    .device_name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("Perangkat Pertama")
+                    .to_owned();
+                DeviceSessionRecord {
                     session_id: Uuid::new_v4().to_string(),
                     auth_account_id: account.auth_account_id.clone(),
                     device_id: req.device_id.clone(),
-                    device_name: req.device_name.unwrap_or_else(|| req.device_id.clone()),
-                    public_key_ed25519_b64: pubkey,
+                    device_name,
+                    public_key_ed25519_b64: pk_b64.to_owned(),
                     fingerprint_sha256: fingerprint,
                     is_server_device: false,
                     revoked: false,
@@ -878,10 +1027,27 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
                     last_ip: ctx.remote_ip.map(|ip| ip.to_string()),
                     last_seen_at: Some(now),
                     created_at: now,
-                };
-                self.store.upsert_device_session(rec).await?
+                }
             }
         };
+        let sig_b64 = req.device_signature_b64.as_deref().ok_or_else(|| {
+            RbacError::Unauthorized("tanda tangan Device Key Ed25519 wajib disertakan".to_owned())
+        })?;
+        let raw_challenge = req.challenge.as_deref().ok_or_else(|| {
+            RbacError::Unauthorized(
+                "challenge nonce server wajib disertakan (panggil POST /api/v1/auth/challenge)"
+                    .to_owned(),
+            )
+        })?;
+        let msg = self.consume_auth_challenge(raw_challenge, "login")?;
+        self.device_verifier.verify_ed25519(
+            &dev.public_key_ed25519_b64,
+            msg.as_bytes(),
+            sig_b64,
+        )?;
+        dev.last_ip = ctx.remote_ip.map(|ip| ip.to_string());
+        dev.last_seen_at = Some(now);
+        let device_session = self.store.upsert_device_session(dev).await?;
 
         self.session_gate
             .restore_session(&device_session.session_id);
@@ -990,10 +1156,13 @@ impl<S: AuthStore, C: Clock> AuthService<S, C> {
                 "tanda tangan Device Key Ed25519 wajib disertakan saat registrasi".to_owned(),
             )
         })?;
-        let msg = req
-            .challenge
-            .clone()
-            .unwrap_or_else(|| format!("countimo-register:{}:{}", code_norm, req.device_id));
+        let raw_challenge = req.challenge.as_deref().ok_or_else(|| {
+            RbacError::Unauthorized(
+                "challenge nonce server wajib disertakan saat registrasi (panggil POST /api/v1/auth/challenge)"
+                    .to_owned(),
+            )
+        })?;
+        let msg = self.consume_auth_challenge(raw_challenge, "register")?;
         self.device_verifier.verify_ed25519(
             &req.device_public_key_ed25519_b64,
             msg.as_bytes(),

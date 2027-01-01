@@ -1,6 +1,6 @@
 [Unit]
 Description=Nomia Server - ERP Software for Your Business
-Documentation=https://countimo.id/docs
+Documentation=https://nomia.id/docs
 After=network-online.target postgresql.service
 Wants=network-online.target
 

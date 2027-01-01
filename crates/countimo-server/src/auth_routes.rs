@@ -9,8 +9,8 @@ use chrono::Utc;
 use countimo_rbac::auth_service::validate_ed25519_pubkey_and_fingerprint;
 use countimo_rbac::store::DeviceSessionRecord;
 use countimo_rbac::{
-    AuthStore, BootstrapRequest, BootstrapResponse, LoginRequest, LoginResponse,
-    RegisterWithCodeRequest, RequestContext, TotpEnrollment,
+    AuthChallengeResponse, AuthStore, BootstrapRequest, BootstrapResponse, LoginRequest,
+    LoginResponse, RegisterWithCodeRequest, RequestContext, TotpEnrollment,
 };
 use countimo_types::{AuthPrincipal, DevicePublicKeyInfo};
 use serde::Deserialize;
@@ -111,6 +111,7 @@ pub fn router() -> Router<AppState> {
             post(bootstrap_totp_enroll),
         )
         .route("/api/v1/auth/bootstrap", post(bootstrap))
+        .route("/api/v1/auth/challenge", post(issue_auth_challenge))
         .route("/api/v1/auth/register", post(register_with_code))
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/totp/enroll", post(totp_enroll))
@@ -191,20 +192,42 @@ async fn login(
     Ok(Json(resp))
 }
 
+#[derive(Debug, Deserialize)]
+struct AuthChallengeRequest {
+    #[serde(default = "default_challenge_purpose")]
+    purpose: String,
+}
+
+fn default_challenge_purpose() -> String {
+    "login".to_owned()
+}
+
+async fn issue_auth_challenge(
+    State(state): State<AppState>,
+    Json(req): Json<AuthChallengeRequest>,
+) -> Result<Json<AuthChallengeResponse>, ServerError> {
+    let resp = state.auth_service.issue_auth_challenge(&req.purpose)?;
+    Ok(Json(resp))
+}
+
 async fn totp_enroll(
     State(state): State<AppState>,
     auth: AuthenticatedUser,
 ) -> Result<Json<TotpEnrollment>, ServerError> {
     let enrollment = state
         .auth_service
-        .generate_totp_enrollment(&auth.principal.username)?;
+        .issue_pending_totp_enrollment(&auth.principal.auth_account_id, &auth.principal.username)?;
     Ok(Json(enrollment))
 }
 
 #[derive(Debug, Deserialize)]
 struct TotpVerifyRequest {
-    secret_base32: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    secret_base32: Option<String>,
     code: String,
+    #[serde(default)]
+    current_totp_code: Option<String>,
 }
 
 async fn totp_verify(
@@ -212,21 +235,45 @@ async fn totp_verify(
     auth: AuthenticatedUser,
     Json(req): Json<TotpVerifyRequest>,
 ) -> Result<Json<Value>, ServerError> {
-    if !state
-        .auth_service
-        .verify_totp_code(&req.secret_base32, &auth.principal.username, &req.code)
-    {
-        return Err(ServerError::Unauthorized(
-            "kode verifikasi TOTP tidak cocok".to_owned(),
-        ));
-    }
     let mut account = state
         .auth_store
         .get_account_by_id(&auth.principal.auth_account_id)
         .await?
         .ok_or_else(|| ServerError::NotFound("akun tidak ditemukan".to_owned()))?;
+    if account.totp_enabled {
+        let Some(ref current_enc) = account.totp_secret_enc else {
+            return Err(ServerError::Unauthorized(
+                "2FA TOTP aktif tetapi rahasia lama tidak tersedia".to_owned(),
+            ));
+        };
+        let current_secret = state.auth_service.decrypt_totp_secret(current_enc)?;
+        let current_code = req.current_totp_code.as_deref().unwrap_or("");
+        if !state
+            .auth_service
+            .verify_totp_code(&current_secret, &account.username, current_code)
+        {
+            return Err(ServerError::Unauthorized(
+                "kode 2FA TOTP saat ini diperlukan untuk mengganti perangkat autentikator"
+                    .to_owned(),
+            ));
+        }
+    }
+    let pending_secret = state
+        .auth_service
+        .get_pending_totp_secret(&auth.principal.auth_account_id)?;
+    if !state
+        .auth_service
+        .verify_totp_code(&pending_secret, &auth.principal.username, &req.code)
+    {
+        return Err(ServerError::Unauthorized(
+            "kode verifikasi TOTP tidak cocok".to_owned(),
+        ));
+    }
+    state
+        .auth_service
+        .clear_pending_totp_secret(&auth.principal.auth_account_id);
     let (plain_codes, hashed_codes) = state.auth_service.generate_recovery_codes();
-    account.totp_secret_enc = Some(req.secret_base32);
+    account.totp_secret_enc = Some(state.auth_service.encrypt_totp_secret(&pending_secret)?);
     account.totp_enabled = true;
     account.recovery_code_hashes = hashed_codes;
     account.updated_at = Utc::now();
@@ -303,11 +350,15 @@ async fn set_security_pin(
 #[derive(Debug, Deserialize)]
 struct TotpDisableRequest {
     #[serde(default)]
+    totp_code: Option<String>,
+    #[serde(default)]
+    recovery_code: Option<String>,
+    #[serde(default)]
+    #[allow(dead_code)]
     password: Option<String>,
     #[serde(default)]
+    #[allow(dead_code)]
     security_pin: Option<String>,
-    #[serde(default)]
-    totp_code: Option<String>,
 }
 
 async fn totp_disable(
@@ -322,39 +373,34 @@ async fn totp_disable(
         .ok_or_else(|| ServerError::NotFound("akun tidak ditemukan".to_owned()))?;
 
     let mut verified = false;
-    if let (Some(secret), Some(code)) =
+    if let (Some(secret_enc), Some(code)) =
         (account.totp_secret_enc.as_deref(), req.totp_code.as_deref())
-        && state
-            .auth_service
-            .verify_totp_code(secret, &account.username, code)
     {
-        verified = true;
+        let decrypted = state.auth_service.decrypt_totp_secret(secret_enc)?;
+        if state
+            .auth_service
+            .verify_totp_code(&decrypted, &account.username, code)
+        {
+            verified = true;
+        }
     }
-    if !verified
-        && account.security_pin_hash.is_some()
-        && let Some(pin) = req.security_pin.as_deref()
-        && state
-            .auth_service
-            .verify_account_security_pin(&account, Some(pin))
-            .await
-            .is_ok()
-    {
-        verified = true;
-    }
-    if !verified
-        && let Some(pw) = req.password.as_deref()
-        && state
-            .auth_service
-            .verify_password(pw, &account.password_hash)
-            .await
-            .unwrap_or(false)
-    {
-        verified = true;
+    if !verified && let Some(ref rec_code) = req.recovery_code {
+        let candidate_hash =
+            countimo_rbac::auth_service::sha256_hex(rec_code.trim().to_uppercase().as_bytes());
+        if let Some(pos) = account
+            .recovery_code_hashes
+            .iter()
+            .position(|h| countimo_rbac::auth_service::constant_time_eq_str(&candidate_hash, h))
+        {
+            account.recovery_code_hashes.remove(pos);
+            verified = true;
+        }
     }
 
     if !verified {
         return Err(ServerError::Unauthorized(
-            "verifikasi diperlukan untuk menonaktifkan 2FA (masukkan kode TOTP, PIN 6-digit, atau password)".to_owned(),
+            "kode 2FA TOTP atau recovery code wajib untuk menonaktifkan 2FA (password saja tidak diizinkan)"
+                .to_owned(),
         ));
     }
 
@@ -418,6 +464,11 @@ struct RegisterDeviceRequest {
     public_key_ed25519_b64: String,
     #[serde(default)]
     is_server_device: bool,
+    password: String,
+    #[serde(default)]
+    totp_code: Option<String>,
+    #[serde(default)]
+    security_pin: Option<String>,
 }
 
 async fn register_device(
@@ -430,6 +481,41 @@ async fn register_device(
             "hanya Admin Server (Tier 0) dari loopback yang dapat mendaftarkan Server Device Key"
                 .to_owned(),
         ));
+    }
+    let account = state
+        .auth_store
+        .get_account_by_id(&auth.principal.auth_account_id)
+        .await?
+        .ok_or_else(|| ServerError::NotFound("akun tidak ditemukan".to_owned()))?;
+    if !state
+        .auth_service
+        .verify_password(&req.password, &account.password_hash)
+        .await?
+    {
+        return Err(ServerError::Unauthorized(
+            "kata sandi diperlukan untuk mendaftarkan perangkat baru".to_owned(),
+        ));
+    }
+    if account.totp_enabled {
+        let secret_enc = account.totp_secret_enc.as_deref().ok_or_else(|| {
+            ServerError::Unauthorized("2FA TOTP tidak tersedia untuk verifikasi".to_owned())
+        })?;
+        let decrypted = state.auth_service.decrypt_totp_secret(secret_enc)?;
+        let code = req.totp_code.as_deref().unwrap_or("");
+        if !state
+            .auth_service
+            .verify_totp_code(&decrypted, &account.username, code)
+        {
+            return Err(ServerError::Unauthorized(
+                "kode 2FA TOTP wajib valid untuk mendaftarkan perangkat baru".to_owned(),
+            ));
+        }
+    }
+    if account.security_pin_hash.is_some() {
+        state
+            .auth_service
+            .verify_account_security_pin(&account, req.security_pin.as_deref())
+            .await?;
     }
     let fingerprint = validate_ed25519_pubkey_and_fingerprint(&req.public_key_ed25519_b64)?;
     let now = Utc::now();

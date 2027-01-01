@@ -553,6 +553,7 @@ async fn http_insert_node(
         &payload,
         &principal.user_id,
         None,
+        state.auth_service.cipher(),
     )
     .await?;
 

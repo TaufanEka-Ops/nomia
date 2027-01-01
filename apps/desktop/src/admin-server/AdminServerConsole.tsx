@@ -107,9 +107,10 @@ export function AdminServerConsole() {
   const [totpEnroll, setTotpEnroll] = useState<TotpEnrollment | null>(null);
   const [totpQrDataUrl, setTotpQrDataUrl] = useState<string | null>(null);
   const [totpVerifyCode, setTotpVerifyCode] = useState("");
+  const [totpCurrentCode, setTotpCurrentCode] = useState("");
   const [totpRecoveryCodes, setTotpRecoveryCodes] = useState<string[] | null>(null);
-  const [disablePinInput, setDisablePinInput] = useState("");
-  const [disablePasswordInput, setDisablePasswordInput] = useState("");
+  const [disableTotpCode, setDisableTotpCode] = useState("");
+  const [disableRecoveryCode, setDisableRecoveryCode] = useState("");
 
   // Sensitive action PIN confirmation modal
   const [pinPrompt, setPinPrompt] = useState<{
@@ -368,11 +369,16 @@ export function AdminServerConsole() {
     setError(null);
     setNotice(null);
     try {
-      const res = await apiClient.auth.totpVerify(totpEnroll.secret_base32, totpVerifyCode.trim());
+      const res = await apiClient.auth.totpVerify(
+        totpEnroll.secret_base32,
+        totpVerifyCode.trim(),
+        adminHasTotp ? totpCurrentCode.trim() : undefined,
+      );
       setTotpRecoveryCodes(res.recovery_codes);
       setTotpEnroll(null);
       setTotpQrDataUrl(null);
       setTotpVerifyCode("");
+      setTotpCurrentCode("");
       setNotice("Google Authenticator (2FA) berhasil diaktifkan.");
       await loadTab("security_2fa");
     } catch (err) {
@@ -386,11 +392,11 @@ export function AdminServerConsole() {
     setNotice(null);
     try {
       await apiClient.auth.totpDisable({
-        security_pin: disablePinInput.trim() || undefined,
-        password: disablePasswordInput || undefined,
+        totp_code: disableTotpCode.trim() || undefined,
+        recovery_code: disableRecoveryCode.trim() || undefined,
       });
-      setDisablePinInput("");
-      setDisablePasswordInput("");
+      setDisableTotpCode("");
+      setDisableRecoveryCode("");
       setNotice("Google Authenticator (2FA) dinonaktifkan. Login kembali memakai username & kata sandi.");
       await loadTab("security_2fa");
     } catch (err) {
@@ -1238,6 +1244,21 @@ export function AdminServerConsole() {
                     </code>
                   </div>
                 </div>
+                {adminHasTotp && (
+                  <label className="block text-[12.5px] font-medium text-gray-700 dark:text-gray-300">
+                    Kode 6-Digit Saat Ini (Wajib untuk mengganti Authenticator)
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      required
+                      maxLength={6}
+                      value={totpCurrentCode}
+                      onChange={(e) => setTotpCurrentCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                      placeholder="123456"
+                      className="countimo-input mt-1 w-full h-10 px-3 font-mono tracking-[0.3em]"
+                    />
+                  </label>
+                )}
                 <label className="block text-[12.5px] font-medium text-gray-700 dark:text-gray-300">
                   Masukkan Kode 6-Digit dari Aplikasi Authenticator
                   <input
@@ -1287,24 +1308,24 @@ export function AdminServerConsole() {
             {adminHasTotp && (
               <form onSubmit={handleDisableTotp} className="space-y-3 pt-2 border-t border-gray-200 dark:border-gray-800">
                 <div className="text-[12.5px] font-medium text-gray-700 dark:text-gray-300">
-                  Nonaktifkan 2FA (verifikasi dengan PIN 6-Digit atau Kata Sandi)
+                  Nonaktifkan 2FA (verifikasi dengan Kode 6-Digit Authenticator atau Recovery Code)
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <input
-                    type="password"
+                    type="text"
                     inputMode="numeric"
                     maxLength={6}
-                    value={disablePinInput}
-                    onChange={(e) => setDisablePinInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                    placeholder="PIN 6-Digit (bila ada)"
+                    value={disableTotpCode}
+                    onChange={(e) => setDisableTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    placeholder="Kode 2FA 6-Digit"
                     className="countimo-input h-10 px-3 font-mono"
                   />
                   <input
-                    type="password"
-                    value={disablePasswordInput}
-                    onChange={(e) => setDisablePasswordInput(e.target.value)}
-                    placeholder="Atau Kata Sandi"
-                    className="countimo-input h-10 px-3"
+                    type="text"
+                    value={disableRecoveryCode}
+                    onChange={(e) => setDisableRecoveryCode(e.target.value)}
+                    placeholder="Atau Recovery Code (XXXX-YYYY)"
+                    className="countimo-input h-10 px-3 font-mono"
                   />
                 </div>
                 <button

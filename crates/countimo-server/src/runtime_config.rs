@@ -41,6 +41,7 @@ pub struct RuntimeConfig {
     pub scheduler_interval_secs: u64,
     pub setup_token_file: Option<PathBuf>,
     pub backup_before_migration: bool,
+    pub behind_tls_proxy: bool,
 }
 
 fn validation(message: impl Into<String>) -> ServerError {
@@ -126,6 +127,10 @@ impl RuntimeConfig {
             Some(raw) => parse_bool(&raw)?,
             None => true,
         };
+        let behind_tls_proxy = match get("COUNTIMO_BEHIND_TLS_PROXY") {
+            Some(raw) => parse_bool(&raw)?,
+            None => false,
+        };
         Ok(Self {
             config_file,
             database_url,
@@ -135,6 +140,7 @@ impl RuntimeConfig {
             scheduler_interval_secs,
             setup_token_file,
             backup_before_migration,
+            behind_tls_proxy,
         })
     }
 
@@ -190,6 +196,30 @@ impl RuntimeConfig {
             .as_deref()
             .map(|path| path.display().to_string())
             .unwrap_or_else(|| "(hanya environment)".to_owned())
+    }
+
+    /// Rejects non-loopback plaintext HTTP binds unless `COUNTIMO_BEHIND_TLS_PROXY=true` is configured.
+    pub fn validate_tls_binding(&self) -> Result<(), ServerError> {
+        let host = if self.bind_addr.starts_with('[') {
+            self.bind_addr
+                .split(']')
+                .next()
+                .map(|s| s.trim_start_matches('['))
+                .unwrap_or("")
+        } else {
+            self.bind_addr
+                .rsplit_once(':')
+                .map(|(h, _)| h)
+                .unwrap_or(self.bind_addr.as_str())
+        };
+        let is_loopback = matches!(host, "127.0.0.1" | "::1" | "localhost");
+        if !is_loopback && !self.behind_tls_proxy {
+            return Err(validation(format!(
+                "menolak bind plaintext non-loopback '{}' tanpa TLS; set COUNTIMO_BEHIND_TLS_PROXY=true bila berada di belakang reverse proxy / Cloudflared / Tailscale",
+                self.bind_addr
+            )));
+        }
+        Ok(())
     }
 }
 
@@ -274,5 +304,25 @@ mod tests {
         assert!(summary.contains("db=countimo_dev"));
         assert!(!summary.contains("countimo_dev@"));
         assert!(!summary.contains("countimo_dev:"));
+    }
+
+    #[test]
+    fn tls_binding_rejects_non_loopback_plaintext_without_proxy() {
+        let loopback = RuntimeConfig::from_sources(None, None, |_| None).unwrap();
+        assert!(loopback.validate_tls_binding().is_ok());
+
+        let lan_plain = RuntimeConfig::from_sources(None, None, |k| {
+            (k == "COUNTIMO_BIND").then(|| "0.0.0.0:8443".to_owned())
+        })
+        .unwrap();
+        assert!(lan_plain.validate_tls_binding().is_err());
+
+        let lan_proxy = RuntimeConfig::from_sources(None, None, |k| match k {
+            "COUNTIMO_BIND" => Some("0.0.0.0:8443".to_owned()),
+            "COUNTIMO_BEHIND_TLS_PROXY" => Some("true".to_owned()),
+            _ => None,
+        })
+        .unwrap();
+        assert!(lan_proxy.validate_tls_binding().is_ok());
     }
 }

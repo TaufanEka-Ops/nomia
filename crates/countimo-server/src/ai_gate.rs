@@ -134,6 +134,8 @@ fn extract_bearer_token(parts: &Parts) -> Result<&str, ServerError> {
 pub struct AuthenticatedAiPrincipal {
     pub principal: AuthPrincipal,
     pub runtime: Arc<AiGateRuntime>,
+    pub net: countimo_rbac::RequestContext,
+    pub headers: axum::http::HeaderMap,
 }
 
 impl FromRequestParts<AppState> for AuthenticatedAiPrincipal {
@@ -143,6 +145,10 @@ impl FromRequestParts<AppState> for AuthenticatedAiPrincipal {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
+        let net = crate::auth_routes::ClientNetContext::from_request_parts(parts, state)
+            .await?
+            .0;
+        let headers = parts.headers.clone();
         let has_custom_runtime =
             parts.extensions.get::<Arc<AiGateRuntime>>().is_some() || state.ai_runtime.is_some();
         let RuntimeExtractor(runtime) = RuntimeExtractor::from_request_parts(parts, state).await?;
@@ -214,7 +220,12 @@ impl FromRequestParts<AppState> for AuthenticatedAiPrincipal {
             }
         }
 
-        Ok(Self { principal, runtime })
+        Ok(Self {
+            principal,
+            runtime,
+            net,
+            headers,
+        })
     }
 }
 
@@ -527,30 +538,34 @@ async fn fetch_bounded_web_page(parsed: &reqwest::Url) -> Result<Value, ServerEr
         .trim_end_matches(']');
     let port = parsed.port_or_known_default().unwrap_or(443);
 
+    let mut builder = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(StdDuration::from_secs(5));
     if host.parse::<IpAddr>().is_err() {
         let resolved = tokio::net::lookup_host((host, port)).await.map_err(|e| {
             ServerError::Validation(format!("gagal menyelesaikan DNS untuk host '{host}': {e}"))
         })?;
-        let mut any_ip = false;
+        let mut pinned: Option<std::net::SocketAddr> = None;
         for addr in resolved {
-            any_ip = true;
-            if is_disallowed_ip(addr.ip()) {
+            if is_disallowed_ip(addr.ip()) || crate::net_guard::is_blocked_ip(addr.ip(), false) {
                 return Err(ServerError::Forbidden(format!(
                     "resolusi DNS '{host}' mengarah ke IP privat/loopback ({}) yang diblokir SSRF",
                     addr.ip()
                 )));
             }
+            if pinned.is_none() {
+                pinned = Some(addr);
+            }
         }
-        if !any_ip {
+        let Some(pinned_addr) = pinned else {
             return Err(ServerError::Validation(format!(
                 "tidak ada alamat IP yang ditemukan untuk '{host}'"
             )));
-        }
+        };
+        builder = builder.resolve(host, pinned_addr);
     }
 
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(StdDuration::from_secs(5))
+    let client = builder
         .build()
         .map_err(|e| ServerError::Internal(format!("gagal inisialisasi klien HTTP: {e}")))?;
 
@@ -569,17 +584,13 @@ async fn fetch_bounded_web_page(parsed: &reqwest::Url) -> Result<Value, ServerEr
         )));
     }
 
-    let bytes = resp.bytes().await.map_err(|e| {
-        ServerError::Validation(format!(
-            "gagal membaca respons HTTP '{}': {e}",
-            parsed.as_str()
-        ))
-    })?;
     const MAX_WEB_BYTES: usize = 65_536;
-    let slice = if bytes.len() > MAX_WEB_BYTES {
-        &bytes[..MAX_WEB_BYTES]
+    let raw = crate::net_guard::read_bounded_bytes(resp, MAX_WEB_BYTES + 1).await?;
+    let truncated = raw.len() > MAX_WEB_BYTES;
+    let slice = if truncated {
+        &raw[..MAX_WEB_BYTES]
     } else {
-        &bytes[..]
+        &raw[..]
     };
     let text = String::from_utf8_lossy(slice).into_owned();
     let fence = UntrustedDataFence::new_random();
@@ -587,7 +598,7 @@ async fn fetch_bounded_web_page(parsed: &reqwest::Url) -> Result<Value, ServerEr
     Ok(json!({
         "url": parsed.as_str(),
         "status": status.as_u16(),
-        "truncated": bytes.len() > MAX_WEB_BYTES,
+        "truncated": truncated,
         "content": fenced.wrapped_text,
         "tainted": true,
     }))
@@ -599,9 +610,10 @@ async fn verify_account_pin_or_totp<S: AuthStore, C: Clock>(
     code: &str,
 ) -> Result<(), ServerError> {
     if account.totp_enabled
-        && let Some(ref secret_b32) = account.totp_secret_enc
+        && let Some(ref secret_enc) = account.totp_secret_enc
     {
-        if auth_service.verify_totp_code(secret_b32, &account.username, code) {
+        let secret_b32 = auth_service.decrypt_totp_secret(secret_enc)?;
+        if auth_service.verify_totp_code(&secret_b32, &account.username, code) {
             return Ok(());
         }
         return Err(ServerError::Forbidden(
@@ -1618,8 +1630,7 @@ pub async fn execute_tool_handler(
         verify_account_pin_or_totp(&state.auth_service, &account, code).await?;
     }
 
-    // Atomically consume single-use challenge inside AuthorizedTx
-    let mut atx = AuthorizedTx::begin(&state.pool, principal).await?;
+    // Atomically consume single-use challenge on owner pool (`sys_ai_confirmation_challenge` is revoked from `countimo_app`).
     let consumed_row = sqlx::query(
         r#"UPDATE "sys_ai_confirmation_challenge"
            SET "consumed_at" = NOW()
@@ -1633,7 +1644,7 @@ pub async fn execute_tool_handler(
     .bind(&challenge_id_str)
     .bind(&account_id_str)
     .bind(&stored_hash)
-    .fetch_optional(&mut **atx.tx_mut())
+    .fetch_optional(&state.pool)
     .await?;
 
     if consumed_row.is_none() {
@@ -1642,6 +1653,8 @@ pub async fn execute_tool_handler(
                 .to_owned(),
         ));
     }
+
+    let mut atx = AuthorizedTx::begin(&state.pool, principal).await?;
 
     let exec_result = execute_confirmed_mutation(
         atx.tx_mut(),
@@ -1895,7 +1908,15 @@ async fn insert_draft_row(
     let max_write = decision.map(|d| d.max_writable_permlevel).unwrap_or(0);
     let if_owner_only = decision.is_some_and(|d| d.if_owner_only);
 
+    crate::crud::ensure_not_immutable_ledger(spec)?;
     RlsCompiler::check_writable_fields(&payload, spec, max_write)?;
+    crate::crud::strip_protected_fields(spec, &mut payload);
+    crate::crud::recalculate_commercial_totals(
+        spec,
+        &mut payload,
+        None,
+        countimo_types::DocStatus::Draft,
+    );
     authz::enforce_authorization_rules(state, principal, spec, &payload, None).await?;
     FetchFromResolver::resolve_for_write(tx, &state.registry, spec, &mut payload).await?;
 
@@ -1933,7 +1954,16 @@ async fn insert_draft_row(
         }
     }
 
-    insert_physical_row(tx, spec, &doc_name, &payload, &principal.user_id, None).await?;
+    insert_physical_row(
+        tx,
+        spec,
+        &doc_name,
+        &payload,
+        &principal.user_id,
+        None,
+        state.auth_service.cipher(),
+    )
+    .await?;
     replace_children(
         tx,
         state,
@@ -1972,7 +2002,10 @@ async fn update_draft_row(
 ) -> Result<(), ServerError> {
     let max_write = decision.map(|d| d.max_writable_permlevel).unwrap_or(0);
     let if_owner_only = decision.is_some_and(|d| d.if_owner_only);
+    crate::crud::ensure_not_immutable_ledger(spec)?;
     RlsCompiler::check_writable_fields(fields, spec, max_write)?;
+    let mut sanitized_fields = fields.clone();
+    crate::crud::strip_protected_fields(spec, &mut sanitized_fields);
 
     let table = format!("doc_{}", spec.slug);
     let cols = select_column_list(spec);
@@ -2005,9 +2038,22 @@ async fn update_draft_row(
     .await?;
 
     let existing_doc = row_to_json(&existing, spec)?;
-    authz::enforce_authorization_rules(state, principal, spec, fields, Some(&existing_doc)).await?;
+    crate::crud::recalculate_commercial_totals(
+        spec,
+        &mut sanitized_fields,
+        Some(&existing_doc),
+        countimo_types::DocStatus::Draft,
+    );
+    authz::enforce_authorization_rules(
+        state,
+        principal,
+        spec,
+        &sanitized_fields,
+        Some(&existing_doc),
+    )
+    .await?;
 
-    let mut resolved_fields = fields.clone();
+    let mut resolved_fields = sanitized_fields;
     FetchFromResolver::resolve_for_write(tx, &state.registry, spec, &mut resolved_fields).await?;
 
     let physical_map: BTreeMap<&str, &countimo_metadata::FieldSpec> = spec
@@ -2355,12 +2401,23 @@ pub async fn create_session_handler(
     })))
 }
 
+fn require_tier0_loopback(auth: &AuthenticatedAiPrincipal) -> Result<(), ServerError> {
+    PolicyGate::require_tier0(&auth.principal)?;
+    if auth.net.has_proxy_headers || !auth.net.is_loopback {
+        return Err(ServerError::Forbidden(
+            "endpoint Kill-Switch Admin Server (Tier 0) wajib diakses langsung dari loopback tanpa header proxy"
+                .to_owned(),
+        ));
+    }
+    Ok(())
+}
+
 pub async fn get_kill_switch_handler(
     auth: AuthenticatedAiPrincipal,
     State(state): State<AppState>,
 ) -> Result<Json<KillSwitchState>, ServerError> {
+    require_tier0_loopback(&auth)?;
     let ks = load_db_kill_switch(&state.pool).await?.unwrap_or_default();
-    let _ = auth;
     Ok(Json(ks))
 }
 
@@ -2369,7 +2426,21 @@ pub async fn set_kill_switch_handler(
     State(state): State<AppState>,
     Json(req): Json<SetKillSwitchRequest>,
 ) -> Result<Json<KillSwitchState>, ServerError> {
-    PolicyGate::require_tier0(&auth.principal)?;
+    require_tier0_loopback(&auth)?;
+    if let Ok(Some(account)) = state
+        .auth_store
+        .get_account_by_id(&auth.principal.auth_account_id)
+        .await
+    {
+        let pin = auth
+            .headers
+            .get("x-countimo-security-pin")
+            .and_then(|v| v.to_str().ok());
+        state
+            .auth_service
+            .verify_account_security_pin(&account, pin)
+            .await?;
+    }
 
     let new_state = KillSwitchState {
         global_disabled: req.global_disabled,
@@ -2381,7 +2452,8 @@ pub async fn set_kill_switch_handler(
 
     let disabled_accounts_json =
         serde_json::to_value(&new_state.disabled_accounts).unwrap_or_else(|_| json!([]));
-    let mut atx = AuthorizedTx::begin(&state.pool, &auth.principal).await?;
+    // Persist kill-switch on owner transaction (`sys_kill_switch` is revoked from `countimo_app`).
+    let mut owner_tx = state.pool.begin().await?;
     let res = sqlx::query(
         r#"INSERT INTO "sys_kill_switch" ("id", "global_disabled", "disabled_accounts", "reason", "updated_at", "updated_by")
            VALUES (1, $1, $2, $3, $4, $5)
@@ -2397,7 +2469,7 @@ pub async fn set_kill_switch_handler(
     .bind(&new_state.reason)
     .bind(new_state.updated_at)
     .bind(&new_state.updated_by)
-    .execute(&mut **atx.tx_mut())
+    .execute(&mut *owner_tx)
     .await;
 
     if let Err(err) = res
@@ -2410,7 +2482,7 @@ pub async fn set_kill_switch_handler(
     }
 
     write_security_audit(
-        atx.tx_mut(),
+        &mut owner_tx,
         &auth.principal,
         "ai_kill_switch_update",
         "sys_kill_switch",
@@ -2418,7 +2490,7 @@ pub async fn set_kill_switch_handler(
         serde_json::to_value(&new_state).unwrap_or(Value::Null),
     )
     .await?;
-    atx.commit().await?;
+    owner_tx.commit().await?;
 
     // < 1 ms instant in-memory invalidation via SessionGate
     state.session_gate.set_kill_switch(new_state.clone());

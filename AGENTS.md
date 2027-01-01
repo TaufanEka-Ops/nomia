@@ -25,4 +25,5 @@ Clean-room ERP Software for Your Business (**Rust / Axum / PostgreSQL 16 / Tauri
   - Daily login is Username + Password only; TOTP is prompted only when `account.totp_enabled == true`.
   - Browser dev mode (`import.meta.env.DEV`) uses Web Crypto Ed25519 in `DeviceKeyBridge.ts`; production requires Tauri OS Keyring.
 - **UI**: keep semantic `data-countimo-route` / `data-countimo-action` attributes intact; keep Tailwind v4 `dark:` synced with `data-theme="dark"` and `.dark`.
+- **Security**: follow mandatory rules in `.agents/rules/security.md` (`AuthorizedTx`, `net_guard`, AEAD `SecretCipher`, immutable ledger/audit, server-side totals, strict CSP, no raw SQL/error leaks, no `curl | sh`).
 - **Graphify**: run `graphify update .` after code edits; query `graphify-out/graph.json` before broad grep.

@@ -4,7 +4,7 @@
     "targets": ["msi", "nsis"],
     "windows": {
       "digestAlgorithm": "sha256",
-      "timestampUrl": "http://timestamp.digicert.com",
+      "timestampUrl": "https://timestamp.digicert.com",
       "wix": {
         "upgradeCode": "4dd965b8-6d6f-43bb-9360-76f31577b4f9"
       },

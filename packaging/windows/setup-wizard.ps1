@@ -1,4 +1,4 @@
-﻿# Wizard setup Countimo Server untuk Windows.
+﻿# Wizard setup Nomia Server untuk Windows.
 # Dipanggil otomatis oleh installer NSIS setelah berkas disalin, atau manual:
 #   powershell -ExecutionPolicy Bypass -File setup-wizard.ps1 -InstallDir "C:\Program Files\Countimo Server"
 param(
@@ -175,6 +175,8 @@ function Configure-Network([string]$ConfigPath, [string]$DataDir) {
     switch ($choice) {
         "2" {
             Set-EnvValue $ConfigPath "COUNTIMO_BIND" "0.0.0.0:8443"
+            Set-EnvValue $ConfigPath "COUNTIMO_BEHIND_TLS_PROXY" "true"
+            Write-Host "PERINGATAN: Gunakan mode LAN hanya pada jaringan privat atau di belakang reverse proxy TLS."
             Write-Host "Buka firewall privat untuk LAN:"
             Write-Host "  New-NetFirewallRule -DisplayName 'Nomia Server (LAN)' -Direction Inbound -Protocol TCP -LocalPort 8443 -Action Allow -Profile Private"
         }
@@ -231,7 +233,7 @@ function Build-ServiceWrapper([string]$InstallDir) {
     }
 }
 
-function Install-Service([string]$InstallDir) {
+function Install-Service([string]$InstallDir, [string]$ConfigPath, [string]$DataDir) {
     Build-ServiceWrapper $InstallDir
     $serviceExe = Join-Path $InstallDir "CountimoService.exe"
     $existing = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
@@ -243,7 +245,13 @@ function Install-Service([string]$InstallDir) {
         & sc.exe delete $ServiceName | Out-Null
         Start-Sleep -Seconds 1
     }
-    New-Service -Name $ServiceName -BinaryPathName "`"$serviceExe`"" -DisplayName "Nomia Server (ERP Software for Your Business)" -StartupType Automatic | Out-Null
+    New-Service -Name $ServiceName -BinaryPathName "`"$serviceExe`" --config `"$ConfigPath`"" -DisplayName "Nomia Server (ERP Software for Your Business)" -StartupType Automatic | Out-Null
+    & sc.exe sidtype $ServiceName unrestricted | Out-Null
+    & sc.exe config $ServiceName obj= "NT SERVICE\$ServiceName" | Out-Null
+    & icacls.exe $ConfigPath /grant "NT SERVICE\${ServiceName}:R" | Out-Null
+    & icacls.exe (Join-Path $DataDir "backups") /grant "NT SERVICE\${ServiceName}:(OI)(CI)(M)" | Out-Null
+    & icacls.exe (Join-Path $DataDir "logs") /grant "NT SERVICE\${ServiceName}:(OI)(CI)(M)" | Out-Null
+    & icacls.exe (Join-Path $DataDir "setup") /grant "NT SERVICE\${ServiceName}:(OI)(CI)(M)" | Out-Null
     & sc.exe description $ServiceName "Server self-hosted Nomia — ERP Software for Your Business (Axum + PostgreSQL 16)." | Out-Null
     & sc.exe failure $ServiceName reset= 86400 actions= restart/5000/restart/5000/restart/5000 | Out-Null
 }
@@ -281,6 +289,7 @@ Write-Host ""
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $DataDir "backups") | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $DataDir "logs") | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $DataDir "setup") | Out-Null
 
 if (-not (Test-Path $ConfigPath)) {
     $example = Join-Path $InstallDir "countimo.env.example"
@@ -291,12 +300,20 @@ if (-not (Test-Path $ConfigPath)) {
     }
     Set-EnvValue $ConfigPath "COUNTIMO_SPECS_DIR" (Join-Path $InstallDir "specs")
     Set-EnvValue $ConfigPath "COUNTIMO_BACKUP_DIR" (Join-Path $DataDir "backups")
+    Set-EnvValue $ConfigPath "COUNTIMO_SETUP_TOKEN_FILE" (Join-Path (Join-Path $DataDir "setup") "setup_token.txt")
     & icacls.exe $ConfigPath /inheritance:r /grant:r "SYSTEM:F" "Administrators:F" | Out-Null
+}
+
+if (-not (Get-EnvValue $ConfigPath "COUNTIMO_MASTER_KEY_HEX")) {
+    Set-EnvValue $ConfigPath "COUNTIMO_MASTER_KEY_HEX" (New-RandomHex 32)
+}
+if (-not (Get-EnvValue $ConfigPath "COUNTIMO_SERVER_SIGNING_KEY_HEX")) {
+    Set-EnvValue $ConfigPath "COUNTIMO_SERVER_SIGNING_KEY_HEX" (New-RandomHex 32)
 }
 
 $dbReady = Provision-Database $ConfigPath
 Configure-Network $ConfigPath $DataDir
-Install-Service $InstallDir
+Install-Service $InstallDir $ConfigPath $DataDir
 
 if ($dbReady) {
     Write-Host ""
@@ -307,7 +324,7 @@ if ($dbReady) {
     } else {
         Write-Host "==> Menjalankan migrasi aman (backup otomatis bila perlu)"
         Invoke-Server $serverExe $ConfigPath @("migrate") | Out-Null
-        $tokenFile = Join-Path $DataDir "setup_token.txt"
+        $tokenFile = Join-Path (Join-Path $DataDir "setup") "setup_token.txt"
         Write-Host "==> Membuat One-Time Setup Token Admin Server"
         $bootstrapCode = Invoke-Server $serverExe $ConfigPath @("bootstrap", "--issue-token", "--token-file", $tokenFile)
         if ($bootstrapCode -eq 0 -and (Test-Path $tokenFile)) {
@@ -333,7 +350,7 @@ Write-Host ""
 Write-Host "=== Selesai ==="
 Write-Host "Langkah berikutnya:"
 Write-Host "  1. Buka Nomia Desktop di PC server yang sama (koneksi loopback)."
-Write-Host "  2. Pilih Setup Awal Admin Server, tempel token dari: $((Join-Path $DataDir 'setup_token.txt'))"
-Write-Host "  3. Isi username, password kuat, kode TOTP, dan simpan 8 recovery codes."
+Write-Host "  2. Pilih Setup Awal Admin Server, tempel token dari: $((Join-Path (Join-Path $DataDir 'setup') 'setup_token.txt'))"
+Write-Host "  3. Isi username, password kuat, PIN Keamanan 6-Digit, dan simpan 8 recovery codes."
 Write-Host "  4. Periksa server: & `"$serverExe`" doctor (dengan COUNTIMO_CONFIG=$ConfigPath)"
 Read-Host "Tekan Enter untuk menutup wizard" | Out-Null

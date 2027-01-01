@@ -31,3 +31,10 @@ zeroize = "1.8"
 # crates.io untuk version-compare 0.2.1.
 [patch.crates-io]
 version-compare = { path = "vendor/version-compare" }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

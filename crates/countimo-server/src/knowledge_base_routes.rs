@@ -133,12 +133,14 @@ fn strip_html(raw: &str) -> String {
 }
 
 async fn fetch_url_content(url: &str) -> Result<String, ServerError> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
-        .build()
-        .map_err(|err| ServerError::Internal(format!("gagal membuat klien HTTP: {err}")))?;
+    let (client, pinned_url) = crate::net_guard::build_pinned_http_client(
+        url,
+        crate::net_guard::allow_loopback_outbound(),
+        Duration::from_secs(10),
+    )
+    .await?;
     let response = client
-        .get(url)
+        .get(pinned_url)
         .send()
         .await
         .map_err(|err| validation(format!("gagal mengambil URL '{url}': {err}")))?;
@@ -148,16 +150,16 @@ async fn fetch_url_content(url: &str) -> Result<String, ServerError> {
             response.status().as_u16()
         )));
     }
-    let text = response
-        .text()
-        .await
-        .map_err(|err| validation(format!("gagal membaca isi URL '{url}': {err}")))?;
+    const MAX_KB_URL_BYTES: usize = 256 * 1024;
+    let bytes = crate::net_guard::read_bounded_bytes(response, MAX_KB_URL_BYTES).await?;
+    let text = String::from_utf8_lossy(&bytes);
     Ok(strip_html(&text).trim().to_owned())
 }
 
 async fn load_doctype_content(
     conn: &mut PgConnection,
     state: &AppState,
+    principal: &AuthPrincipal,
     reference_doctype: &str,
     content_fields: Option<&str>,
     filters: &Value,
@@ -170,6 +172,15 @@ async fn load_doctype_content(
                 "DocType sumber '{reference_doctype}' tidak dikenal"
             ))
         })?;
+    let perm =
+        crate::authz::authorize_doctype_action(state, principal, spec, PermissionAction::Read)
+            .await?;
+    let scopes = crate::authz::load_user_permission_scopes(state, principal).await?;
+    let is_readable = |f: &countimo_metadata::FieldSpec| {
+        f.fieldtype != FieldType::Password
+            && (perm.max_readable_permlevel == u32::MAX
+                || f.permlevel <= perm.max_readable_permlevel)
+    };
     let fields: Vec<String> = if let Some(raw) = nonempty(content_fields.map(str::to_owned)) {
         let parsed: Vec<String> = raw
             .split([',', ';', '\n'])
@@ -178,9 +189,18 @@ async fn load_doctype_content(
             .map(str::to_owned)
             .collect();
         for field in &parsed {
-            if !spec.fields.iter().any(|f| f.fieldname == *field) {
-                return Err(validation(format!(
-                    "content_fields '{field}' tidak ada pada {reference_doctype}"
+            let fspec = spec
+                .fields
+                .iter()
+                .find(|f| f.fieldname == *field)
+                .ok_or_else(|| {
+                    validation(format!(
+                        "content_fields '{field}' tidak ada pada {reference_doctype}"
+                    ))
+                })?;
+            if !is_readable(fspec) {
+                return Err(ServerError::Forbidden(format!(
+                    "kolom '{field}' pada {reference_doctype} bersifat rahasia atau terkunci oleh permlevel"
                 )));
             }
         }
@@ -189,16 +209,17 @@ async fn load_doctype_content(
         spec.fields
             .iter()
             .filter(|field| {
-                matches!(
-                    field.fieldtype,
-                    FieldType::Data
-                        | FieldType::SmallText
-                        | FieldType::Text
-                        | FieldType::TextEditor
-                        | FieldType::LongText
-                        | FieldType::Select
-                        | FieldType::Link
-                )
+                is_readable(field)
+                    && matches!(
+                        field.fieldtype,
+                        FieldType::Data
+                            | FieldType::SmallText
+                            | FieldType::Text
+                            | FieldType::TextEditor
+                            | FieldType::LongText
+                            | FieldType::Select
+                            | FieldType::Link
+                    )
             })
             .take(12)
             .map(|field| field.fieldname.clone())
@@ -214,15 +235,37 @@ async fn load_doctype_content(
     let mut bindings = Vec::new();
     if let Some(filter_map) = filters.as_object() {
         for (key, value) in filter_map {
-            if key != "name" && !spec.fields.iter().any(|f| f.fieldname == *key) {
-                return Err(validation(format!(
-                    "filter '{}' tidak ada pada {}",
-                    key, reference_doctype
-                )));
+            if key != "name" {
+                let fspec = spec
+                    .fields
+                    .iter()
+                    .find(|f| f.fieldname == *key)
+                    .ok_or_else(|| {
+                        validation(format!(
+                            "filter '{}' tidak ada pada {}",
+                            key, reference_doctype
+                        ))
+                    })?;
+                if !is_readable(fspec) {
+                    return Err(ServerError::Forbidden(format!(
+                        "filter pada kolom terlarang '{key}' ditolak"
+                    )));
+                }
             }
             bindings.push(value_string(Some(value)).unwrap_or_else(|| value.to_string()));
             conditions.push(format!("\"{key}\"::text = ${}", bindings.len()));
         }
+    }
+    let rls = countimo_rbac::RlsCompiler::compile_where_with_offset(
+        principal,
+        spec,
+        perm.if_owner_only,
+        &scopes,
+        bindings.len() + 1,
+    );
+    if !rls.sql_where_fragment.is_empty() {
+        conditions.push(format!("({})", rls.sql_where_fragment));
+        bindings.extend(rls.bind_values);
     }
     let select_fields = fields
         .iter()
@@ -364,6 +407,7 @@ async fn ingest_knowledge_base(
             load_doctype_content(
                 conn,
                 state,
+                principal,
                 &reference_doctype,
                 body.content_fields.as_deref(),
                 &filters,

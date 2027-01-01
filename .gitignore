@@ -25,3 +25,11 @@ apps/desktop/src-tauri/target/
 
 # Local DB backups (jangan pernah di-commit)
 /backups/
+
+# Local-only AI agent configs, knowledge graph rules, audits, and marketing media
+/.agent/
+/.agents/
+/DESIGN.md
+/Video/
+/docs/security/
+/docs/marketing/

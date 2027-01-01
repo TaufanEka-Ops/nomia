@@ -660,6 +660,7 @@ pub async fn submit_stored_document(
     .await?;
     let outcome = submit_stock_doc_in_tx(tx.tx_mut(), principal, slug, name).await?;
     tx.commit().await?;
+    crate::authz::record_erp_audit_event(state, principal, "DOC_SUBMIT", slug, name).await;
     crate::messaging_routes::emit_lifecycle_webhook(state, principal, slug, "on_submit", name)
         .await;
     Ok(outcome)
@@ -686,6 +687,7 @@ pub async fn cancel_stored_document(
     .await?;
     let outcome = cancel_stock_doc_in_tx(tx.tx_mut(), principal, slug, name).await?;
     tx.commit().await?;
+    crate::authz::record_erp_audit_event(state, principal, "DOC_CANCEL", slug, name).await;
     crate::messaging_routes::emit_lifecycle_webhook(state, principal, slug, "on_cancel", name)
         .await;
     Ok(outcome)
@@ -841,6 +843,7 @@ pub async fn submit_generic_document(
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let outcome = submit_generic_document_in_tx(tx.tx_mut(), state, principal, slug, name).await?;
     tx.commit().await?;
+    crate::authz::record_erp_audit_event(state, principal, "DOC_SUBMIT", slug, name).await;
     crate::messaging_routes::emit_lifecycle_webhook(state, principal, slug, "on_submit", name)
         .await;
     Ok(outcome)
@@ -990,6 +993,7 @@ pub async fn cancel_generic_document(
     let mut tx = AuthorizedTx::begin(&state.pool, principal).await?;
     let outcome = cancel_generic_document_in_tx(tx.tx_mut(), state, principal, slug, name).await?;
     tx.commit().await?;
+    crate::authz::record_erp_audit_event(state, principal, "DOC_CANCEL", slug, name).await;
     crate::messaging_routes::emit_lifecycle_webhook(state, principal, slug, "on_cancel", name)
         .await;
     Ok(outcome)

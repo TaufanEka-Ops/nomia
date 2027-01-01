@@ -14,11 +14,11 @@
 - **Autentikasi & Pairing PC Klien**: Admin Server (Tier 0) menerbitkan **Kode Registrasi berkuota (`CT-XXXX-XXXX`)**; komputer klien mendaftar sekali (mengikat *Ed25519 Device Key* secara atomik), lalu login harian cukup **Username & Password** (2FA TOTP hanya bila diaktifkan per akun).
 
 ```text
-countimo/
+nomia/
 ├── GLOSSARY.md                     # Kamus domain & terminologi terkunci
-├── docs/                           # 12 dokumen SDLC + docs/adr/0001..0003
+├── docs/                           # 18 dokumen SDLC + docs/adr/0001..0008
 ├── specs/                          # 826 DocType aktif + index.json, rbac/ (52 Role, 5 Role Profile, Custom DocPerm, Tier Presets), navigation/ (24 Sidebar, 26 Workspace), i18n/ (71 glosarium ID)
-├── migrations/                     # Migrasi PostgreSQL 16 deterministik (0001..0043)
+├── migrations/                     # Migrasi PostgreSQL 16 deterministik (0001..0053)
 ├── crates/
 │   ├── countimo-types/             # Money/Quantity/Percent (rust_decimal), DocStatus, DoctypeSlug
 │   ├── countimo-metadata/          # 41 FieldType, SafeExpr AST (tanpa eval()), MetadataRegistry
@@ -58,7 +58,7 @@ Panduan lengkap ada di [docs/16-Sistem-Auto-Updater.md](./docs/16-Sistem-Auto-Up
 - Skrip build Linux/Windows/macOS otomatis menandatangani artefak updater memakai `.secrets/countimo-updater.key` (atau `TAURI_SIGNING_PRIVATE_KEY`).
 - Buat manifest rilis:
   ```bash
-  node scripts/generate-update-manifest.mjs --base-url https://updates.countimo.id --notes "Catatan rilis"
+  node scripts/generate-update-manifest.mjs --base-url https://updates.nomia.id --notes "Catatan rilis"
   ```
 
 

@@ -174,8 +174,7 @@ export function AuthProvider({
         params.username.trim().toLowerCase() === "admin_server"
           ? "server"
           : (getStoredDeviceProfile() ?? "client");
-      const dev = await deviceBridge.getOrCreateDeviceKey(profile);
-      const challenge = `countimo-login:${params.username}:${dev.device_id}`;
+      const { challenge } = await apiClient.auth.authChallenge("login");
       const signed = await deviceBridge.signChallenge(challenge, profile);
       const resp = await apiClient.auth.login({
         username: params.username,
@@ -202,8 +201,7 @@ export function AuthProvider({
       deviceName: string;
     }) => {
       const codeNorm = params.registrationCode.trim().toUpperCase();
-      const dev = await deviceBridge.getOrCreateDeviceKey("client");
-      const challenge = `countimo-register:${codeNorm}:${dev.device_id}`;
+      const { challenge } = await apiClient.auth.authChallenge("register");
       const signed = await deviceBridge.signChallenge(challenge, "client");
       const resp = await apiClient.auth.registerWithCode({
         registration_code: codeNorm,

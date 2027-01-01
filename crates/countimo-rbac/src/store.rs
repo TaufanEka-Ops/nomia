@@ -398,6 +398,23 @@ pub trait AuthStore: Send + Sync {
         device: DeviceSessionRecord,
     ) -> BoxFuture<'_, Option<RegistrationCodeRecord>>;
     fn revoke_registration_code(&self, code_id: &str) -> BoxFuture<'_, bool>;
+
+    /// Lists all revoked `session_id`s for hydrating `SessionGate` on server startup.
+    fn list_revoked_session_ids(&self) -> BoxFuture<'_, Vec<String>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    /// Lists `(auth_account_id, is_active)` for all inactive accounts.
+    fn list_inactive_account_ids(&self) -> BoxFuture<'_, Vec<String>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    /// Lists `(auth_account_id, token_generation)` for active generation hydration.
+    fn list_account_token_generations(&self) -> BoxFuture<'_, Vec<(String, u64)>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    /// Atomically increments persistent `token_generation` in storage and returns the new value.
+    fn bump_account_token_generation(&self, _auth_account_id: &str) -> BoxFuture<'_, u64> {
+        Box::pin(async { Ok(0) })
+    }
 }
 
 #[derive(Default)]
@@ -412,6 +429,7 @@ struct MemoryState {
     module_profiles: BTreeMap<String, ModuleProfileRecord>,
     user_permissions: BTreeMap<String, StoredUserPermission>,
     authorization_rules: BTreeMap<String, AuthorizationRuleRecord>,
+    account_generations: BTreeMap<String, u64>,
     registration_codes: BTreeMap<String, RegistrationCodeRecord>,
 }
 
@@ -986,6 +1004,48 @@ impl AuthStore for InMemoryAuthStore {
             } else {
                 Ok(false)
             }
+        })
+    }
+
+    fn list_revoked_session_ids(&self) -> BoxFuture<'_, Vec<String>> {
+        Box::pin(async move {
+            let g = self.inner.read().expect("auth store lock");
+            Ok(g.sessions
+                .values()
+                .filter(|s| s.revoked)
+                .map(|s| s.session_id.clone())
+                .collect())
+        })
+    }
+
+    fn list_inactive_account_ids(&self) -> BoxFuture<'_, Vec<String>> {
+        Box::pin(async move {
+            let g = self.inner.read().expect("auth store lock");
+            Ok(g.accounts
+                .values()
+                .filter(|a| !a.is_active)
+                .map(|a| a.auth_account_id.clone())
+                .collect())
+        })
+    }
+
+    fn list_account_token_generations(&self) -> BoxFuture<'_, Vec<(String, u64)>> {
+        Box::pin(async move {
+            let g = self.inner.read().expect("auth store lock");
+            Ok(g.account_generations
+                .iter()
+                .map(|(k, v)| (k.clone(), *v))
+                .collect())
+        })
+    }
+
+    fn bump_account_token_generation(&self, auth_account_id: &str) -> BoxFuture<'_, u64> {
+        let id = auth_account_id.to_owned();
+        Box::pin(async move {
+            let mut g = self.inner.write().expect("auth store lock");
+            let entry = g.account_generations.entry(id).or_insert(0);
+            *entry += 1;
+            Ok(*entry)
         })
     }
 }
@@ -2473,6 +2533,70 @@ impl AuthStore for PgAuthStore {
             .await
             .map_err(|e| RbacError::Storage(e.to_string()))?;
             Ok(res.rows_affected() > 0)
+        })
+    }
+
+    fn list_revoked_session_ids(&self) -> BoxFuture<'_, Vec<String>> {
+        Box::pin(async move {
+            let rows = sqlx::query(
+                "SELECT \"session_id\"::text AS \"session_id\" FROM \"sys_device_session\" WHERE \"revoked\" = TRUE",
+            )
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| RbacError::Storage(e.to_string()))?;
+            Ok(rows
+                .into_iter()
+                .filter_map(|r| r.try_get::<String, _>("session_id").ok())
+                .collect())
+        })
+    }
+
+    fn list_inactive_account_ids(&self) -> BoxFuture<'_, Vec<String>> {
+        Box::pin(async move {
+            let rows = sqlx::query(
+                "SELECT \"auth_account_id\"::text AS \"auth_account_id\" FROM \"sys_auth_account\" WHERE \"is_active\" = FALSE",
+            )
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| RbacError::Storage(e.to_string()))?;
+            Ok(rows
+                .into_iter()
+                .filter_map(|r| r.try_get::<String, _>("auth_account_id").ok())
+                .collect())
+        })
+    }
+
+    fn list_account_token_generations(&self) -> BoxFuture<'_, Vec<(String, u64)>> {
+        Box::pin(async move {
+            let rows = sqlx::query(
+                "SELECT \"auth_account_id\"::text AS \"auth_account_id\", \"token_generation\" FROM \"sys_auth_account\" WHERE \"token_generation\" > 0",
+            )
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| RbacError::Storage(e.to_string()))?;
+            Ok(rows
+                .into_iter()
+                .filter_map(|r| {
+                    let id = r.try_get::<String, _>("auth_account_id").ok()?;
+                    let generation = r.try_get::<i64, _>("token_generation").ok()?;
+                    Some((id, generation.max(0) as u64))
+                })
+                .collect())
+        })
+    }
+
+    fn bump_account_token_generation(&self, auth_account_id: &str) -> BoxFuture<'_, u64> {
+        let id = auth_account_id.to_owned();
+        Box::pin(async move {
+            let id = validate_uuid_str(&id, "auth_account_id")?;
+            let next: i64 = sqlx::query_scalar(
+                "UPDATE \"sys_auth_account\" SET \"token_generation\" = \"token_generation\" + 1, \"updated_at\" = NOW() WHERE \"auth_account_id\" = $1::uuid RETURNING \"token_generation\"",
+            )
+            .bind(id)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|e| RbacError::Storage(e.to_string()))?;
+            Ok(next.max(0) as u64)
         })
     }
 }

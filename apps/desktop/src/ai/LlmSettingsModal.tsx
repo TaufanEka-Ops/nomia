@@ -955,8 +955,8 @@ export function LlmProviderPanel({
                                       installed: false,
                                       running: false,
                                       message:
-                                        "Instalasi otomatis hanya tersedia di aplikasi desktop native. Jalankan perintah berikut di terminal Anda:",
-                                      manual_command: "curl -fsSL https://ollama.com/install.sh | sh",
+                                        "Instalasi otomatis hanya tersedia di aplikasi desktop native. Unduh Ollama secara resmi dari halaman berikut:",
+                                      manual_command: "https://ollama.com/download",
                                     });
                                   } else {
                                     const res = await invokeFn<OllamaInstallResult>(

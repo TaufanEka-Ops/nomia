@@ -428,7 +428,8 @@ async fn update_account(
     acc.updated_at = Utc::now();
 
     state.auth_store.update_account(acc.clone()).await?;
-    state.session_gate.bump_account_generation(&id);
+    let next_gen = state.auth_store.bump_account_token_generation(&id).await?;
+    state.session_gate.set_account_generation(&id, next_gen);
 
     state
         .auth_service
@@ -478,7 +479,8 @@ async fn revoke_account(
     require_security_pin_if_set(&state, &admin, &headers).await?;
     let now = Utc::now();
     state.session_gate.revoke_account(&id);
-    state.session_gate.bump_account_generation(&id);
+    let next_gen = state.auth_store.bump_account_token_generation(&id).await?;
+    state.session_gate.set_account_generation(&id, next_gen);
     state
         .auth_store
         .revoke_all_account_sessions(&id, now)
@@ -514,7 +516,8 @@ async fn update_ai_policy(
         .auth_store
         .update_ai_policy(&id, policy.clone(), now)
         .await?;
-    state.session_gate.bump_account_generation(&id);
+    let next_gen = state.auth_store.bump_account_token_generation(&id).await?;
+    state.session_gate.set_account_generation(&id, next_gen);
 
     state
         .auth_service
@@ -979,14 +982,37 @@ async fn create_backup(
     Tier0Admin(admin): Tier0Admin,
     Json(req): Json<CreateBackupRequest>,
 ) -> Result<Json<crate::backup::BackupArtifact>, ServerError> {
-    let out_dir = PathBuf::from(
-        req.out_dir
-            .or_else(|| std::env::var("COUNTIMO_BACKUP_DIR").ok())
-            .unwrap_or_else(|| "/tmp/countimo-backups".to_owned()),
-    );
-    let db_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
-        "postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev".to_owned()
-    });
+    let cfg = crate::runtime_config::RuntimeConfig::load()?;
+    let base_dir = cfg.backup_dir.clone();
+    std::fs::create_dir_all(&base_dir)
+        .map_err(|e| ServerError::Internal(format!("gagal menyiapkan direktori backup: {e}")))?;
+    let out_dir = match req
+        .out_dir
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(raw) => {
+            let requested = PathBuf::from(raw);
+            if requested.is_absolute()
+                || requested
+                    .components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir))
+            {
+                return Err(ServerError::Forbidden(
+                    "path out_dir harus berupa subdirektori relatif di dalam direktori backup resmi"
+                        .to_owned(),
+                ));
+            }
+            let joined = base_dir.join(requested);
+            std::fs::create_dir_all(&joined).map_err(|_| {
+                ServerError::Validation("direktori tujuan backup tidak valid".to_owned())
+            })?;
+            crate::backup::resolve_path_within_dir(&base_dir, &joined)?
+        }
+        None => base_dir,
+    };
+    let db_url = cfg.database_url;
     let artifact = state
         .backup_manager
         .create_backup(&db_url, &out_dir)
@@ -1036,10 +1062,12 @@ async fn restore_backup(
     Json(req): Json<RestoreBackupRequest>,
 ) -> Result<Json<Value>, ServerError> {
     require_security_pin_if_set(&state, &admin, &headers).await?;
-    let db_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
-        "postgres://countimo:countimo_dev@127.0.0.1:5433/countimo_dev".to_owned()
-    });
-    let path = PathBuf::from(&req.file_path);
+    let cfg = crate::runtime_config::RuntimeConfig::load()?;
+    let db_url = cfg.database_url;
+    let path = crate::backup::resolve_path_within_dir(
+        &cfg.backup_dir,
+        std::path::Path::new(&req.file_path),
+    )?;
     state
         .backup_manager
         .restore_backup(&db_url, &path, &req.expected_sha256_hex)

@@ -22,7 +22,10 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::ServerError;
 use crate::auth_routes::ApiV1Principal;
+use crate::authz;
 use crate::lifecycle::ensure_policy;
+use countimo_metadata::FieldType;
+use countimo_rbac::{PURPOSE_DOC_PASSWORD, PURPOSE_WEBHOOK_SECRET, RlsCompiler, SecretCipher};
 
 fn validation(message: impl Into<String>) -> ServerError {
     ServerError::Validation(message.into())
@@ -140,7 +143,14 @@ async fn resolve_smtp_config(
         from = nonempty(row.try_get("email_id")?);
         username = nonempty(row.try_get("login_id")?).or_else(|| from.clone());
         let password_bytes: Option<Vec<u8>> = row.try_get("password")?;
-        password = password_bytes.and_then(|bytes| String::from_utf8(bytes).ok());
+        if let Some(bytes) = password_bytes {
+            let cipher = SecretCipher::from_env_checked()?;
+            let plain = cipher.decrypt_bytes_or_legacy(PURPOSE_DOC_PASSWORD, &bytes)?;
+            password = Some(
+                String::from_utf8(plain.to_vec())
+                    .map_err(|_| validation("password SMTP tersimpan bukan UTF-8 valid"))?,
+            );
+        }
         no_auth = no_auth
             || row
                 .try_get::<bool, _>("no_smtp_authentication")
@@ -217,6 +227,15 @@ async fn write_smtp_line(
         .map_err(|err| format!("gagal menulis SMTP: {err}"))
 }
 
+fn reject_smtp_crlf(value: &str, field_name: &str) -> Result<(), String> {
+    if value.contains('\r') || value.contains('\n') || value.contains('\0') {
+        return Err(format!(
+            "karakter baris baru/kontrol terlarang terdeteksi pada kolom SMTP '{field_name}'"
+        ));
+    }
+    Ok(())
+}
+
 async fn send_smtp_message(
     config: &SmtpConfig,
     recipients: &[String],
@@ -224,6 +243,23 @@ async fn send_smtp_message(
     body: &str,
     raw_html: bool,
 ) -> Result<(), String> {
+    reject_smtp_crlf(&config.from, "from")?;
+    reject_smtp_crlf(subject, "subject")?;
+    for recipient in recipients {
+        reject_smtp_crlf(recipient, "recipient")?;
+    }
+    let allow_internal_smtp = std::env::var("COUNTIMO_ALLOW_INTERNAL_SMTP")
+        .ok()
+        .is_some_and(|v| v.trim() == "1" || v.trim().eq_ignore_ascii_case("true"))
+        || crate::net_guard::allow_loopback_outbound();
+    if !allow_internal_smtp {
+        crate::net_guard::validate_outbound_url(
+            &format!("http://{}:{}", config.host, config.port),
+            false,
+        )
+        .await
+        .map_err(|e| format!("host SMTP ditolak oleh anti-SSRF: {e}"))?;
+    }
     let operation = async {
         let stream = tokio::net::TcpStream::connect((config.host.as_str(), config.port))
             .await
@@ -1000,19 +1036,21 @@ async fn trigger_notification_endpoint(
             "document_type dan document_name wajib diisi untuk memicu Notification",
         ));
     };
-    let Some(slug) = slug_from_doctype(&document_type, Some(&state.registry)) else {
-        return Err(validation(format!(
-            "DocType '{document_type}' tidak dikenal"
-        )));
-    };
-    let table = format!("doc_{slug}");
+    let spec = state
+        .registry
+        .get_by_name(&document_type)
+        .ok_or_else(|| validation(format!("DocType '{document_type}' tidak dikenal")))?;
+    let perm =
+        authz::authorize_doctype_action(&state, &principal, spec, PermissionAction::Read).await?;
+    let scopes = authz::load_user_permission_scopes(&state, &principal).await?;
+    let table = format!("doc_{}", spec.slug);
     let doc_text: Option<String> = sqlx::query_scalar(&format!(
         "SELECT row_to_json(t)::text FROM (SELECT * FROM \"{table}\" WHERE name = $1) t"
     ))
     .bind(&document_name)
     .fetch_optional(&mut *conn)
     .await?;
-    let doc: Value = match doc_text {
+    let mut doc: Value = match doc_text {
         Some(text) => serde_json::from_str(&text)
             .map_err(|err| ServerError::Internal(format!("JSON dokumen tidak valid: {err}")))?,
         None => {
@@ -1021,6 +1059,24 @@ async fn trigger_notification_endpoint(
             )));
         }
     };
+    authz::verify_row_rls_access_on(
+        conn,
+        &principal,
+        spec,
+        &document_name,
+        perm.if_owner_only,
+        &scopes,
+        "dokumen ini berada di luar cakupan User Permission / kepemilikan akun Anda",
+    )
+    .await?;
+    if let Some(obj) = doc.as_object_mut() {
+        for field in &spec.fields {
+            if field.fieldtype == FieldType::Password {
+                obj.remove(&field.fieldname);
+            }
+        }
+        RlsCompiler::redact_document_fields(obj, spec, perm.max_readable_permlevel);
+    }
     let channel =
         nonempty(row.try_get("channel")?).unwrap_or_else(|| "System Notification".to_owned());
     let subject = nonempty(row.try_get("subject")?);
@@ -1311,23 +1367,34 @@ async fn deliver_webhook(
         header_map.insert(key.clone(), value.clone());
     }
     if config.security {
-        let secret = config.secret.clone().unwrap_or_default();
+        let cipher = SecretCipher::from_env_checked()?;
+        let secret_raw = config.secret.clone().unwrap_or_default();
+        if secret_raw.is_empty() {
+            return Err(validation(
+                "webhook bertanda tangan HMAC wajib memiliki webhook_secret yang terkonfigurasi",
+            ));
+        }
+        let secret = cipher
+            .decrypt_bytes_or_legacy(PURPOSE_WEBHOOK_SECRET, &secret_raw)
+            .or_else(|_| cipher.decrypt_bytes_or_legacy(PURPOSE_DOC_PASSWORD, &secret_raw))?;
         let signature = hmac_sha256_hex(&secret, body.as_bytes());
         header_map.insert(
             "X-Countimo-Signature".to_owned(),
             format!("sha256={signature}"),
         );
     }
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(config.timeout))
-        .build()
-        .map_err(|err| ServerError::Internal(format!("gagal membuat klien HTTP webhook: {err}")))?;
+    let (client, validated_url) = crate::net_guard::build_pinned_http_client(
+        &config.url,
+        crate::net_guard::allow_loopback_outbound(),
+        Duration::from_secs(config.timeout),
+    )
+    .await?;
     let method = match config.method.as_str() {
         "PUT" => reqwest::Method::PUT,
         "DELETE" => reqwest::Method::DELETE,
         _ => reqwest::Method::POST,
     };
-    let mut request = client.request(method, &config.url);
+    let mut request = client.request(method, validated_url);
     for (key, value) in &header_map {
         request = request.header(key, value);
     }
@@ -1338,11 +1405,33 @@ async fn deliver_webhook(
         .chars()
         .take(140)
         .collect();
-    let headers_json = serde_json::to_string(&header_map).unwrap_or_else(|_| "{}".to_owned());
+    let redacted_headers: BTreeMap<String, String> = header_map
+        .iter()
+        .map(|(k, v)| {
+            let kl = k.to_ascii_lowercase();
+            let val = if kl.contains("authorization")
+                || kl.contains("secret")
+                || kl.contains("signature")
+                || kl.contains("cookie")
+                || kl.contains("token")
+                || kl.contains("api-key")
+                || kl.contains("x-api-key")
+            {
+                "[REDACTED]".to_owned()
+            } else {
+                v.clone()
+            };
+            (k.clone(), val)
+        })
+        .collect();
+    let headers_json = serde_json::to_string(&redacted_headers).unwrap_or_else(|_| "{}".to_owned());
     match request.send().await {
         Ok(response) => {
             let status = response.status();
-            let text = response.text().await.unwrap_or_default();
+            let bytes = crate::net_guard::read_bounded_bytes(response, 8192)
+                .await
+                .unwrap_or_default();
+            let text = String::from_utf8_lossy(&bytes);
             let response_text: String = text.chars().take(4000).collect();
             sqlx::query(
                 "INSERT INTO doc_webhook_request_log \
@@ -1455,8 +1544,15 @@ pub async fn emit_lifecycle_webhook(
     .ok()
     .flatten();
     if let Some(text) = text
-        && let Ok(doc) = serde_json::from_str::<Value>(&text)
+        && let Ok(mut doc) = serde_json::from_str::<Value>(&text)
     {
+        if let Some(obj) = doc.as_object_mut() {
+            for field in &spec.fields {
+                if field.fieldtype == countimo_metadata::FieldType::Password {
+                    obj.remove(&field.fieldname);
+                }
+            }
+        }
         let _ = dispatch_webhooks_on_conn(tx.tx_mut(), &spec.name, event, &doc, &principal.user_id)
             .await;
     }
@@ -1546,6 +1642,7 @@ async fn trigger_webhooks_endpoint(
     Json(body): Json<TriggerWebhookRequest>,
 ) -> Result<Json<Value>, ServerError> {
     ensure_policy(&state, &principal, "webhook", PermissionAction::Read).await?;
+    let mut tx = AuthorizedTx::begin(&state.pool, &principal).await?;
     let doc = if let Some(data) = body.data {
         data
     } else {
@@ -1553,6 +1650,10 @@ async fn trigger_webhooks_endpoint(
             .registry
             .get_by_name(&body.doctype)
             .ok_or_else(|| validation(format!("DocType '{}' tidak dikenal", body.doctype)))?;
+        let perm =
+            authz::authorize_doctype_action(&state, &principal, spec, PermissionAction::Read)
+                .await?;
+        let scopes = authz::load_user_permission_scopes(&state, &principal).await?;
         let table = format!("doc_{}", spec.slug);
         let name = body
             .name
@@ -1562,14 +1663,32 @@ async fn trigger_webhooks_endpoint(
             "SELECT row_to_json(t)::text FROM (SELECT * FROM \"{table}\" WHERE name = $1) t"
         ))
         .bind(&name)
-        .fetch_optional(&state.pool)
+        .fetch_optional(&mut **tx.tx_mut())
         .await?;
         let text =
             text.ok_or_else(|| ServerError::NotFound(format!("dokumen '{name}' tidak ditemukan")))?;
-        serde_json::from_str(&text)
-            .map_err(|err| ServerError::Internal(format!("JSON dokumen tidak valid: {err}")))?
+        authz::verify_row_rls_access(
+            tx.tx_mut(),
+            &principal,
+            spec,
+            &name,
+            perm.if_owner_only,
+            &scopes,
+            "dokumen ini berada di luar cakupan User Permission / kepemilikan akun Anda",
+        )
+        .await?;
+        let mut doc: Value = serde_json::from_str(&text)
+            .map_err(|err| ServerError::Internal(format!("JSON dokumen tidak valid: {err}")))?;
+        if let Some(obj) = doc.as_object_mut() {
+            for field in &spec.fields {
+                if field.fieldtype == FieldType::Password {
+                    obj.remove(&field.fieldname);
+                }
+            }
+            RlsCompiler::redact_document_fields(obj, spec, perm.max_readable_permlevel);
+        }
+        doc
     };
-    let mut tx = AuthorizedTx::begin(&state.pool, &principal).await?;
     let count = dispatch_webhooks_on_conn(
         tx.tx_mut(),
         &body.doctype,
@@ -1650,4 +1769,18 @@ async fn list_webhook_logs(
         .collect();
     let total = items.len();
     Ok(Json(json!({ "items": items, "total": total })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reject_smtp_crlf;
+
+    #[test]
+    fn smtp_crlf_injection_is_rejected() {
+        assert!(reject_smtp_crlf("user@example.com", "recipient").is_ok());
+        assert!(reject_smtp_crlf("Invoice #001", "subject").is_ok());
+        assert!(reject_smtp_crlf("user@example.com\r\nBcc: evil@x.test", "recipient").is_err());
+        assert!(reject_smtp_crlf("Hi\nInjected: yes", "subject").is_err());
+        assert!(reject_smtp_crlf("a\0b", "from").is_err());
+    }
 }

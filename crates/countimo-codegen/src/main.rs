@@ -24,6 +24,11 @@ enum Commands {
     Generate,
     /// Verify generated outputs on disk match `specs/` with zero drift.
     Check,
+    /// Package `specs/` into a gzip-compressed bundle (`specs.bundle.gz`), optional Ed25519 `.sig`.
+    Bundle {
+        #[arg(long, default_value = "dist/specs.bundle.gz")]
+        out_file: PathBuf,
+    },
 }
 
 fn main() -> ExitCode {
@@ -62,6 +67,26 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Commands::Bundle { out_file } => {
+            let signing_key_hex = std::env::var("COUNTIMO_SPECS_SIGNING_KEY_HEX").ok();
+            match registry.save_signed_bundle(&out_file, signing_key_hex.as_deref()) {
+                Ok(sha256_hex) => {
+                    println!(
+                        "specs bundle dibuat: {} ({} DocType, sha256={sha256_hex}, signed={})",
+                        out_file.display(),
+                        registry.len(),
+                        signing_key_hex
+                            .as_deref()
+                            .is_some_and(|s| !s.trim().is_empty())
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("Gagal membuat bundel specs: {err}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Commands::Check => match check_outputs(&output, &cli.out_root) {
             Ok(()) => {
                 println!(

@@ -1,0 +1,23 @@
+name: DAST Baseline (OWASP ZAP)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: "Staging base URL (never run against production with destructive data)"
+        required: true
+        default: "http://host.docker.internal:8443"
+
+permissions:
+  contents: read
+
+jobs:
+  zap-baseline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: OWASP ZAP API Baseline Scan
+        uses: zaproxy/action-baseline@v0.12.0
+        with:
+          target: ${{ inputs.target_url }}
+          cmd_options: "-a"

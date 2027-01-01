@@ -64,6 +64,11 @@ impl SessionGate {
             .unwrap_or(0)
     }
 
+    pub fn set_account_generation(&self, auth_account_id: &str, generation: u64) {
+        self.account_generations
+            .insert(auth_account_id.to_owned(), generation);
+    }
+
     /// Bumps the account generation counter so previously minted tokens are invalidated in `<1 ms`
     /// (used on tier/role change, lockout, or forced re-login) while allowing newly issued tokens.
     pub fn bump_account_generation(&self, auth_account_id: &str) -> u64 {

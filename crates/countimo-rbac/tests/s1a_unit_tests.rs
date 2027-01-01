@@ -325,8 +325,6 @@ async fn s1a_1_tier0_bootstrap_loopback_totp_recovery_and_lock_invariants() {
     assert!(matches!(err2, RbacError::Conflict(_)));
 
     // 5. Daily Tier 0 login requires loopback + no proxy + TOTP/recovery + Server Device Key signature
-    let challenge = "countimo-login:admin_server:srv-dev-1";
-    let sig = sign_challenge(&server_sk, challenge);
     let totp_now = totp_code_at(
         &enrollment.secret_base32,
         "admin_server",
@@ -334,6 +332,7 @@ async fn s1a_1_tier0_bootstrap_loopback_totp_recovery_and_lock_invariants() {
     );
 
     // Missing device signature fails
+    let ch_nosig = auth.issue_auth_challenge("login").unwrap().challenge;
     let err_nosig = auth
         .login(
             LoginRequest {
@@ -343,7 +342,7 @@ async fn s1a_1_tier0_bootstrap_loopback_totp_recovery_and_lock_invariants() {
                 recovery_code: None,
                 device_id: "srv-dev-1".into(),
                 device_signature_b64: None,
-                challenge: Some(challenge.into()),
+                challenge: Some(ch_nosig),
                 device_name: None,
                 device_public_key_ed25519_b64: None,
             },
@@ -355,6 +354,8 @@ async fn s1a_1_tier0_bootstrap_loopback_totp_recovery_and_lock_invariants() {
 
     // Login using single-use recovery code succeeds once, fails on second use
     let rec_code = resp.recovery_codes[0].clone();
+    let ch_rec1 = auth.issue_auth_challenge("login").unwrap().challenge;
+    let sig_rec1 = sign_challenge(&server_sk, &ch_rec1);
     let login_ok = auth
         .login(
             LoginRequest {
@@ -363,8 +364,8 @@ async fn s1a_1_tier0_bootstrap_loopback_totp_recovery_and_lock_invariants() {
                 totp_code: None,
                 recovery_code: Some(rec_code.clone()),
                 device_id: "srv-dev-1".into(),
-                device_signature_b64: Some(sig.clone()),
-                challenge: Some(challenge.into()),
+                device_signature_b64: Some(sig_rec1.clone()),
+                challenge: Some(ch_rec1.clone()),
                 device_name: None,
                 device_public_key_ed25519_b64: None,
             },
@@ -377,6 +378,28 @@ async fn s1a_1_tier0_bootstrap_loopback_totp_recovery_and_lock_invariants() {
         .expect("jwt verified");
     assert_eq!(verified.username, "admin_server");
 
+    // Replaying the exact same challenge & signature MUST fail
+    let replay_ch_err = auth
+        .login(
+            LoginRequest {
+                username: "admin_server".into(),
+                password: "SangatKuat!2026".into(),
+                totp_code: Some(totp_now),
+                recovery_code: None,
+                device_id: "srv-dev-1".into(),
+                device_signature_b64: Some(sig_rec1),
+                challenge: Some(ch_rec1),
+                device_name: None,
+                device_public_key_ed25519_b64: None,
+            },
+            RequestContext::loopback(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(replay_ch_err, RbacError::Unauthorized(_)));
+
+    let ch_rec2 = auth.issue_auth_challenge("login").unwrap().challenge;
+    let sig_rec2 = sign_challenge(&server_sk, &ch_rec2);
     let reuse_rec = auth
         .login(
             LoginRequest {
@@ -385,8 +408,8 @@ async fn s1a_1_tier0_bootstrap_loopback_totp_recovery_and_lock_invariants() {
                 totp_code: None,
                 recovery_code: Some(rec_code),
                 device_id: "srv-dev-1".into(),
-                device_signature_b64: Some(sig),
-                challenge: Some(challenge.into()),
+                device_signature_b64: Some(sig_rec2),
+                challenge: Some(ch_rec2),
                 device_name: None,
                 device_public_key_ed25519_b64: None,
             },
@@ -415,10 +438,11 @@ async fn s1a_1_lockout_backoff_jwt_expiry_and_refresh_reuse_detection() {
     );
 
     let pw_hash = auth.hash_password("RahasiaStaf#2026").await.unwrap();
-    let (_dev_sk, dev_pk_b64) = new_device_keypair();
+    let (dev_sk, dev_pk_b64) = new_device_keypair();
+    let budi_acc_id = uuid::Uuid::new_v4().to_string();
     store
         .create_account(AuthAccountRecord {
-            auth_account_id: uuid::Uuid::new_v4().to_string(),
+            auth_account_id: budi_acc_id.clone(),
             user_id: "budi@umkm.id".into(),
             username: "budi".into(),
             password_hash: pw_hash,
@@ -441,6 +465,23 @@ async fn s1a_1_lockout_backoff_jwt_expiry_and_refresh_reuse_detection() {
             last_login_at: None,
             created_at: fixed_now,
             updated_at: fixed_now,
+        })
+        .await
+        .unwrap();
+    store
+        .upsert_device_session(countimo_rbac::DeviceSessionRecord {
+            session_id: uuid::Uuid::new_v4().to_string(),
+            auth_account_id: budi_acc_id,
+            device_id: "desktop-budi".into(),
+            device_name: "Laptop Kasir".into(),
+            public_key_ed25519_b64: dev_pk_b64.clone(),
+            fingerprint_sha256: "fp-budi".into(),
+            is_server_device: false,
+            revoked: false,
+            revoked_at: None,
+            last_ip: None,
+            last_seen_at: Some(fixed_now),
+            created_at: fixed_now,
         })
         .await
         .unwrap();
@@ -491,8 +532,10 @@ async fn s1a_1_lockout_backoff_jwt_expiry_and_refresh_reuse_detection() {
         .unwrap_err();
     assert!(matches!(locked_err, RbacError::TooManyRequests(_)));
 
-    // Advance clock past 30s backoff -> login succeeds
+    // Advance clock past 30s backoff -> login succeeds with server-issued challenge + device signature
     clock.advance(Duration::seconds(31));
+    let login_ch = auth.issue_auth_challenge("login").unwrap().challenge;
+    let login_sig = sign_challenge(&dev_sk, &login_ch);
     let login1 = auth
         .login(
             LoginRequest {
@@ -501,8 +544,8 @@ async fn s1a_1_lockout_backoff_jwt_expiry_and_refresh_reuse_detection() {
                 totp_code: None,
                 recovery_code: None,
                 device_id: "desktop-budi".into(),
-                device_signature_b64: None,
-                challenge: None,
+                device_signature_b64: Some(login_sig),
+                challenge: Some(login_ch),
                 device_name: Some("Laptop Kasir".into()),
                 device_public_key_ed25519_b64: Some(dev_pk_b64),
             },
@@ -963,6 +1006,8 @@ async fn s1a_3_registration_code_atomic_signature_policy_and_rate_limit() {
     assert!(matches!(missing_sig, RbacError::Unauthorized(_)));
 
     // 3. Valid registration succeeds, sets totp_enabled=false, consumes 1/2 quota
+    let challenge1 = auth.issue_auth_challenge("register").unwrap().challenge;
+    let sig1 = sign_challenge(&sk1, &challenge1);
     let reg1 = auth
         .register_with_code(
             RegisterWithCodeRequest {
@@ -987,9 +1032,9 @@ async fn s1a_3_registration_code_atomic_signature_policy_and_rate_limit() {
         .unwrap();
     assert_eq!(saved_code.used_count, 1);
 
-    // 4. Daily login with username + password ONLY (no TOTP) using same client key succeeds
-    let login_ch = "countimo-login:kasir1:pc-kasir-1";
-    let login_sig = sign_challenge(&sk1, login_ch);
+    // 4. Daily login with username + password + server-issued nonce signature (no TOTP) succeeds
+    let login_ch = auth.issue_auth_challenge("login").unwrap().challenge;
+    let login_sig = sign_challenge(&sk1, &login_ch);
     let login1 = auth
         .login(
             LoginRequest {
@@ -999,7 +1044,7 @@ async fn s1a_3_registration_code_atomic_signature_policy_and_rate_limit() {
                 recovery_code: None,
                 device_id: "pc-kasir-1".into(),
                 device_signature_b64: Some(login_sig),
-                challenge: Some(login_ch.into()),
+                challenge: Some(login_ch),
                 device_name: Some("PC Kasir 1".into()),
                 device_public_key_ed25519_b64: Some(pk1),
             },
@@ -1011,7 +1056,7 @@ async fn s1a_3_registration_code_atomic_signature_policy_and_rate_limit() {
 
     // 5. Duplicate username rejected WITHOUT consuming quota (stays 1/2)
     let (sk2, pk2) = new_device_keypair();
-    let ch2 = format!("countimo-register:{active_code}:pc-kasir-2");
+    let ch2 = auth.issue_auth_challenge("register").unwrap().challenge;
     let sig2 = sign_challenge(&sk2, &ch2);
     let dup_err = auth
         .register_with_code(
@@ -1022,8 +1067,8 @@ async fn s1a_3_registration_code_atomic_signature_policy_and_rate_limit() {
                 device_name: "PC Kasir 2".into(),
                 device_id: "pc-kasir-2".into(),
                 device_public_key_ed25519_b64: pk2.clone(),
-                device_signature_b64: Some(sig2.clone()),
-                challenge: Some(ch2.clone()),
+                device_signature_b64: Some(sig2),
+                challenge: Some(ch2),
             },
             ctx_pc1.clone(),
         )
@@ -1041,6 +1086,8 @@ async fn s1a_3_registration_code_atomic_signature_policy_and_rate_limit() {
     );
 
     // 6. Second PC succeeds (2/2), third PC rejected (quota full)
+    let ch2b = auth.issue_auth_challenge("register").unwrap().challenge;
+    let sig2b = sign_challenge(&sk2, &ch2b);
     auth.register_with_code(
         RegisterWithCodeRequest {
             registration_code: active_code.clone(),
@@ -1049,8 +1096,8 @@ async fn s1a_3_registration_code_atomic_signature_policy_and_rate_limit() {
             device_name: "PC Kasir 2".into(),
             device_id: "pc-kasir-2".into(),
             device_public_key_ed25519_b64: pk2,
-            device_signature_b64: Some(sig2),
-            challenge: Some(ch2),
+            device_signature_b64: Some(sig2b),
+            challenge: Some(ch2b),
         },
         ctx_pc1,
     )
@@ -1058,7 +1105,7 @@ async fn s1a_3_registration_code_atomic_signature_policy_and_rate_limit() {
     .expect("register pc2 should fill quota");
 
     let (sk3, pk3) = new_device_keypair();
-    let ch3 = format!("countimo-register:{active_code}:pc-kasir-3");
+    let ch3 = auth.issue_auth_challenge("register").unwrap().challenge;
     let sig3 = sign_challenge(&sk3, &ch3);
     let ctx_pc3 = RequestContext::from_socket("192.168.1.52".parse().unwrap(), false);
     let full_err = auth
@@ -1081,7 +1128,7 @@ async fn s1a_3_registration_code_atomic_signature_policy_and_rate_limit() {
 
     // 7. Revoked and expired codes rejected
     for bad_code in ["CT-REVK-0001", "CT-EXPD-0001"] {
-        let ch_bad = format!("countimo-register:{bad_code}:pc-kasir-3");
+        let ch_bad = auth.issue_auth_challenge("register").unwrap().challenge;
         let err = auth
             .register_with_code(
                 RegisterWithCodeRequest {
@@ -1105,7 +1152,7 @@ async fn s1a_3_registration_code_atomic_signature_policy_and_rate_limit() {
     let ctx_attacker = RequestContext::from_socket("10.0.0.99".parse().unwrap(), false);
     for idx in 0..10 {
         let bad = format!("CT-NOPE-00{idx:02}");
-        let ch = format!("countimo-register:{bad}:att");
+        let ch = auth.issue_auth_challenge("register").unwrap().challenge;
         let err = auth
             .register_with_code(
                 RegisterWithCodeRequest {
@@ -1124,7 +1171,7 @@ async fn s1a_3_registration_code_atomic_signature_policy_and_rate_limit() {
             .unwrap_err();
         assert!(matches!(err, RbacError::Forbidden(_)));
     }
-    let ch_lim = "countimo-register:CT-NOPE-9999:att";
+    let ch_lim = auth.issue_auth_challenge("register").unwrap().challenge;
     let throttled = auth
         .register_with_code(
             RegisterWithCodeRequest {
@@ -1134,8 +1181,8 @@ async fn s1a_3_registration_code_atomic_signature_policy_and_rate_limit() {
                 device_name: "Attacker".into(),
                 device_id: "att".into(),
                 device_public_key_ed25519_b64: pk3,
-                device_signature_b64: Some(sign_challenge(&sk3, ch_lim)),
-                challenge: Some(ch_lim.into()),
+                device_signature_b64: Some(sign_challenge(&sk3, &ch_lim)),
+                challenge: Some(ch_lim),
             },
             ctx_attacker,
         )
@@ -1146,7 +1193,7 @@ async fn s1a_3_registration_code_atomic_signature_policy_and_rate_limit() {
     // 9. Also verify revoking active client device blocks re-login
     let sess_id = reg1.principal.session_id.clone();
     store.revoke_device_session(&sess_id, now).await.unwrap();
-    let rev_ch = "countimo-login:kasir1:pc-kasir-1";
+    let rev_ch = auth.issue_auth_challenge("login").unwrap().challenge;
     let rev_err = auth
         .login(
             LoginRequest {
@@ -1155,8 +1202,8 @@ async fn s1a_3_registration_code_atomic_signature_policy_and_rate_limit() {
                 totp_code: None,
                 recovery_code: None,
                 device_id: "pc-kasir-1".into(),
-                device_signature_b64: Some(sign_challenge(&sk1, rev_ch)),
-                challenge: Some(rev_ch.into()),
+                device_signature_b64: Some(sign_challenge(&sk1, &rev_ch)),
+                challenge: Some(rev_ch),
                 device_name: Some("PC Kasir 1".into()),
                 device_public_key_ed25519_b64: None,
             },
@@ -1250,7 +1297,7 @@ async fn s1a_4_pin_bootstrap_login_without_totp_and_pin_verification() {
     assert!(acc.security_pin_hash.is_some());
 
     // 4. Daily login works with Username + Password + loopback + Server Device Key (no TOTP required)
-    let challenge = "countimo-login:admin_server:srv-pin-1";
+    let challenge = auth.issue_auth_challenge("login").unwrap().challenge;
     let login_ok = auth
         .login(
             LoginRequest {
@@ -1259,8 +1306,8 @@ async fn s1a_4_pin_bootstrap_login_without_totp_and_pin_verification() {
                 totp_code: None,
                 recovery_code: None,
                 device_id: "srv-pin-1".into(),
-                device_signature_b64: Some(sign_challenge(&server_sk, challenge)),
-                challenge: Some(challenge.into()),
+                device_signature_b64: Some(sign_challenge(&server_sk, &challenge)),
+                challenge: Some(challenge),
                 device_name: None,
                 device_public_key_ed25519_b64: None,
             },
@@ -1548,4 +1595,237 @@ fn tax_doctypes_are_accessible_to_tier0_tier1_pajak_admin_and_accounts_manager()
             }
         }
     }
+}
+
+#[tokio::test]
+async fn phase1_auth_hardening_aead_totp_nonce_purpose_no_autoenroll_and_gate_hydration() {
+    let fixed_now = Utc.with_ymd_and_hms(2026, 12, 31, 10, 0, 0).unwrap();
+    let clock = Arc::new(FixedClock::new(fixed_now));
+    let store = Arc::new(InMemoryAuthStore::new());
+    let gate = Arc::new(SessionGate::new());
+    let auth = AuthService::with_dependencies(
+        store.clone(),
+        clock.clone(),
+        gate.clone(),
+        SigningKey::from_bytes(&[11u8; 32]),
+        Arc::new(countimo_rbac::Ed25519DeviceKeyVerifier),
+    )
+    .with_cipher(countimo_rbac::SecretCipher::from_bytes([0x55u8; 32]));
+
+    // 1. Bootstrap encrypts TOTP secret at rest with v1: AEAD envelope
+    let setup_token = auth.issue_setup_token(None).await.unwrap();
+    let (srv_sk, srv_pk) = new_device_keypair();
+    let enroll = auth.generate_totp_enrollment("admin_server").unwrap();
+    let code = totp_code_at(&enroll.secret_base32, "admin_server", fixed_now.timestamp());
+    let boot = auth
+        .bootstrap_tier0(
+            BootstrapRequest {
+                setup_token,
+                username: "admin_server".into(),
+                password: "StrongPassword#2026".into(),
+                security_pin: Some("123456".into()),
+                totp_code: Some(code.clone()),
+                totp_secret_b32: Some(enroll.secret_base32.clone()),
+                device_name: "Server".into(),
+                device_public_key_ed25519_b64: srv_pk,
+                device_id: Some("srv-1".into()),
+            },
+            RequestContext::loopback(),
+        )
+        .await
+        .unwrap();
+    let acc = store
+        .get_account_by_id(&boot.principal.auth_account_id)
+        .await
+        .unwrap()
+        .unwrap();
+    let stored_totp = acc.totp_secret_enc.as_deref().unwrap();
+    assert!(
+        countimo_rbac::SecretCipher::is_encrypted(stored_totp),
+        "TOTP secret must be stored encrypted with v1: prefix"
+    );
+    assert!(!stored_totp.contains(&enroll.secret_base32));
+
+    // 2. Wrong-purpose nonce (register nonce used for login) MUST be rejected
+    let reg_nonce = auth.issue_auth_challenge("register").unwrap().challenge;
+    let wrong_purpose = auth
+        .login(
+            LoginRequest {
+                username: "admin_server".into(),
+                password: "StrongPassword#2026".into(),
+                totp_code: Some(code.clone()),
+                recovery_code: None,
+                device_id: "srv-1".into(),
+                device_signature_b64: Some(sign_challenge(&srv_sk, &reg_nonce)),
+                challenge: Some(reg_nonce),
+                device_name: None,
+                device_public_key_ed25519_b64: None,
+            },
+            RequestContext::loopback(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(wrong_purpose, RbacError::Unauthorized(_)));
+
+    // 3. Unknown device auto-enroll on /login MUST be rejected
+    let (_unk_sk, unk_pk) = new_device_keypair();
+    let staff_id = uuid::Uuid::new_v4().to_string();
+    let staff_pw = auth.hash_password("StaffPassword#2026").await.unwrap();
+    store
+        .create_account(AuthAccountRecord {
+            auth_account_id: staff_id.clone(),
+            user_id: "staf@umkm.id".into(),
+            username: "staf".into(),
+            password_hash: staff_pw,
+            security_pin_hash: None,
+            tier: UserTier::Tier3Staff,
+            totp_secret_enc: None,
+            totp_enabled: false,
+            recovery_code_hashes: vec![],
+            failed_attempts: 0,
+            locked_until: None,
+            is_active: true,
+            roles: vec!["Sales User".into()],
+            module_profile: None,
+            allowed_companies: vec!["PT Demo".into()],
+            ai_policy: AiAccountPolicy::default(),
+            last_login_at: None,
+            created_at: fixed_now,
+            updated_at: fixed_now,
+        })
+        .await
+        .unwrap();
+    let ch_unk = auth.issue_auth_challenge("login").unwrap().challenge;
+    let err_unk = auth
+        .login(
+            LoginRequest {
+                username: "staf".into(),
+                password: "StaffPassword#2026".into(),
+                totp_code: None,
+                recovery_code: None,
+                device_id: "rogue-laptop".into(),
+                device_signature_b64: None,
+                challenge: Some(ch_unk),
+                device_name: Some("Rogue".into()),
+                device_public_key_ed25519_b64: Some(unk_pk),
+            },
+            RequestContext::from_socket("192.168.1.99".parse().unwrap(), false),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err_unk, RbacError::Forbidden(_)));
+
+    // 3b. Signed non-Tier-0 login binds new browsers/PCs smoothly (demo usability),
+    //     while a revoked device stays blocked (401) and Tier 0 stays locked to its Server Device Key (403).
+    let ch_first = auth.issue_auth_challenge("login").unwrap().challenge;
+    let (first_pk, first_sig) =
+        countimo_rbac::auth_service::ed25519_sign_with_seed([41u8; 32], ch_first.as_bytes());
+    let first_login = auth
+        .login(
+            LoginRequest {
+                username: "staf".into(),
+                password: "StaffPassword#2026".into(),
+                totp_code: None,
+                recovery_code: None,
+                device_id: "staff-pc-1".into(),
+                device_signature_b64: Some(first_sig),
+                challenge: Some(ch_first),
+                device_name: Some("PC Kasir 1".into()),
+                device_public_key_ed25519_b64: Some(first_pk),
+            },
+            RequestContext::from_socket("192.168.1.50".parse().unwrap(), false),
+        )
+        .await
+        .expect("signed non-Tier-0 login should bind first device");
+    let ch_second = auth.issue_auth_challenge("login").unwrap().challenge;
+    let (second_pk, second_sig) =
+        countimo_rbac::auth_service::ed25519_sign_with_seed([42u8; 32], ch_second.as_bytes());
+    let second_login = auth
+        .login(
+            LoginRequest {
+                username: "staf".into(),
+                password: "StaffPassword#2026".into(),
+                totp_code: None,
+                recovery_code: None,
+                device_id: "staff-pc-2".into(),
+                device_signature_b64: Some(second_sig),
+                challenge: Some(ch_second),
+                device_name: Some("PC Kasir 2".into()),
+                device_public_key_ed25519_b64: Some(second_pk),
+            },
+            RequestContext::from_socket("192.168.1.51".parse().unwrap(), false),
+        )
+        .await
+        .expect("signed non-Tier-0 login from new browser/PC should bind cleanly");
+    store
+        .revoke_device_session(&first_login.principal.session_id, fixed_now)
+        .await
+        .unwrap();
+    let ch_revoked = auth.issue_auth_challenge("login").unwrap().challenge;
+    let (rev_pk, rev_sig) =
+        countimo_rbac::auth_service::ed25519_sign_with_seed([41u8; 32], ch_revoked.as_bytes());
+    let err_revoked = auth
+        .login(
+            LoginRequest {
+                username: "staf".into(),
+                password: "StaffPassword#2026".into(),
+                totp_code: None,
+                recovery_code: None,
+                device_id: "staff-pc-1".into(),
+                device_signature_b64: Some(rev_sig),
+                challenge: Some(ch_revoked),
+                device_name: Some("PC Kasir 1".into()),
+                device_public_key_ed25519_b64: Some(rev_pk),
+            },
+            RequestContext::from_socket("192.168.1.50".parse().unwrap(), false),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err_revoked, RbacError::Unauthorized(_)));
+    let ch_t0 = auth.issue_auth_challenge("login").unwrap().challenge;
+    let (t0_pk, t0_sig) =
+        countimo_rbac::auth_service::ed25519_sign_with_seed([43u8; 32], ch_t0.as_bytes());
+    let err_t0 = auth
+        .login(
+            LoginRequest {
+                username: "admin_server".into(),
+                password: "StrongPassword#2026".into(),
+                totp_code: None,
+                recovery_code: None,
+                device_id: "unregistered-laptop".into(),
+                device_signature_b64: Some(t0_sig),
+                challenge: Some(ch_t0),
+                device_name: Some("Unregistered".into()),
+                device_public_key_ed25519_b64: Some(t0_pk),
+            },
+            RequestContext::from_socket("192.168.1.99".parse().unwrap(), false),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err_t0, RbacError::Forbidden(_)));
+    let _ = second_login;
+
+    // 4. SessionGate hydration across simulated server restart preserves revoked sessions & generations
+    let old_token = boot.tokens.access_token.clone();
+    store
+        .revoke_device_session(&boot.principal.session_id, fixed_now)
+        .await
+        .unwrap();
+    store
+        .bump_account_token_generation(&boot.principal.auth_account_id)
+        .await
+        .unwrap();
+    let fresh_gate = Arc::new(SessionGate::new());
+    let restarted_auth = AuthService::with_dependencies(
+        store.clone(),
+        clock,
+        fresh_gate.clone(),
+        SigningKey::from_bytes(&[11u8; 32]),
+        Arc::new(countimo_rbac::Ed25519DeviceKeyVerifier),
+    );
+    restarted_auth.hydrate_session_gate().await.unwrap();
+    assert!(matches!(
+        restarted_auth.verify_access_token(&old_token).unwrap_err(),
+        RbacError::Unauthorized(_)
+    ));
 }

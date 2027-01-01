@@ -147,14 +147,23 @@ async fn s1a_3_tc_sec_01_tier0_isolation_insert_only_audit_and_instant_revoke() 
             .into_iter()
             .find(|a| a.tier == UserTier::Tier0AdminServer)
             .expect("tier0 exists");
-        let challenge = format!("countimo-login:{}:server-main", t0.username);
-        let (_, sig) = ed25519_sign_with_seed(seed, challenge.as_bytes());
-        let code = generate_totp_code(
-            &t0.totp_secret_enc.unwrap(),
-            &t0.username,
-            Utc::now().timestamp() as u64,
+        let (_, ch_val) = send_json(
+            &app,
+            Method::POST,
+            "/api/v1/auth/challenge",
+            loopback,
+            None,
+            Some(json!({ "purpose": "login" })),
         )
-        .unwrap();
+        .await;
+        let challenge = ch_val["challenge"].as_str().unwrap().to_owned();
+        let (_, sig) = ed25519_sign_with_seed(seed, challenge.as_bytes());
+        let plain_totp = state
+            .auth_service
+            .decrypt_totp_secret(&t0.totp_secret_enc.unwrap())
+            .unwrap();
+        let code =
+            generate_totp_code(&plain_totp, &t0.username, Utc::now().timestamp() as u64).unwrap();
         let (st_login, login_resp) = send_json(
             &app,
             Method::POST,
@@ -199,6 +208,37 @@ async fn s1a_3_tc_sec_01_tier0_isolation_insert_only_audit_and_instant_revoke() 
     assert_eq!(st_acc, StatusCode::CREATED, "create ops: {acc_resp}");
     let ops_id = acc_resp["auth_account_id"].as_str().unwrap().to_owned();
 
+    let ops_device_id = format!("desk-{tag}");
+    state
+        .auth_store
+        .upsert_device_session(countimo_rbac::DeviceSessionRecord {
+            session_id: Uuid::new_v4().to_string(),
+            auth_account_id: ops_id.clone(),
+            device_id: ops_device_id.clone(),
+            device_name: "Laptop Pemilik".to_owned(),
+            public_key_ed25519_b64: pk_b64.clone(),
+            fingerprint_sha256: "fp-ops-test".to_owned(),
+            is_server_device: false,
+            revoked: false,
+            revoked_at: None,
+            last_ip: None,
+            last_seen_at: Some(Utc::now()),
+            created_at: Utc::now(),
+        })
+        .await
+        .unwrap();
+    let (_, ops_ch_val) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/auth/challenge",
+        "192.168.1.55:51000".parse().unwrap(),
+        None,
+        Some(json!({ "purpose": "login" })),
+    )
+    .await;
+    let ops_ch = ops_ch_val["challenge"].as_str().unwrap().to_owned();
+    let (_, ops_sig) = ed25519_sign_with_seed(seed, ops_ch.as_bytes());
+
     let (st_ops_login, ops_login) = send_json(
         &app,
         Method::POST,
@@ -208,9 +248,11 @@ async fn s1a_3_tc_sec_01_tier0_isolation_insert_only_audit_and_instant_revoke() 
         Some(json!({
             "username": ops_user,
             "password": "OpsPassword!2026",
-            "device_id": format!("desk-{tag}"),
+            "device_id": ops_device_id,
             "device_name": "Laptop Pemilik",
-            "device_public_key_ed25519_b64": pk_b64
+            "device_public_key_ed25519_b64": pk_b64,
+            "device_signature_b64": ops_sig,
+            "challenge": ops_ch
         })),
     )
     .await;
@@ -904,7 +946,15 @@ async fn s1a_3_http_rbac_custom_docperm_user_perm_idor_auth_rule_and_boot_kill_s
             "selling_price_list": "Standar Jual",
             "plc_conversion_rate": "1",
             "debit_to": "1103 - Piutang Usaha",
-            "grand_total": gt
+            "items": [
+                {
+                    "item_code": "ITEM-AR-01",
+                    "item_name": "Jasa Uji",
+                    "qty": "1",
+                    "rate": gt,
+                    "amount": gt
+                }
+            ]
         })
     };
     let (st, _) = send_json_with_principal(

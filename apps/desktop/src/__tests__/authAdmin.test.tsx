@@ -20,7 +20,18 @@ describe("Sub-Milestone 1A Auth, Device Key, & Admin Server Console (S1A-4)", ()
   it("attaches Bearer token and automatically refreshes on 401 before retrying", async () => {
     const fetchMock = vi
       .fn()
-      // 1. Login response
+      // 1. Server-issued auth challenge
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            challenge: "nomia-login:test-nonce",
+            purpose: "login",
+            expires_in_seconds: 60,
+          }),
+          { status: 200 },
+        ),
+      )
+      // 2. Login response
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
@@ -109,16 +120,16 @@ describe("Sub-Milestone 1A Auth, Device Key, & Admin Server Console (S1A-4)", ()
     });
     fireEvent.click(screen.getByRole("button", { name: /^Masuk$/i }));
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
 
     let docs!: Awaited<ReturnType<typeof apiClient.listDocs>>;
     await act(async () => {
       docs = await apiClient.listDocs("sales_invoice");
     });
     expect(docs.total).toBe(1);
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
 
-    const lastCallHeaders = fetchMock.mock.calls[3][1]?.headers as Record<string, string>;
+    const lastCallHeaders = fetchMock.mock.calls[4][1]?.headers as Record<string, string>;
     expect(lastCallHeaders.Authorization).toBe("Bearer token-fresh");
   });
 
@@ -408,6 +419,12 @@ describe("Sub-Milestone 1A Auth, Device Key, & Admin Server Console (S1A-4)", ()
     );
 
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith("/api/v1/auth/challenge")) {
+        return new Response(
+          JSON.stringify({ challenge: "nomia-login:test-nonce", purpose: "login", expires_in_seconds: 60 }),
+          { status: 200 },
+        );
+      }
       return new Response(
         JSON.stringify({
           principal: {
@@ -459,8 +476,11 @@ describe("Sub-Milestone 1A Auth, Device Key, & Admin Server Console (S1A-4)", ()
     });
     fireEvent.click(screen.getByRole("button", { name: /^Masuk$/i }));
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(String(fetchMock.mock.calls[0][0])).toBe(
+      "http://192.168.10.50:8443/api/v1/auth/challenge",
+    );
+    expect(String(fetchMock.mock.calls[1][0])).toBe(
       "http://192.168.10.50:8443/api/v1/auth/login",
     );
   });
